@@ -11,12 +11,15 @@ import os
 import sys
 from decimal import Decimal
 
+import pytest
+
 current_dir = os.path.dirname(os.path.abspath(__file__))
 src_path = os.path.abspath(os.path.join(current_dir, "../../"))
 if src_path not in sys.path:
     sys.path.insert(0, src_path)
 
 from backend.helper.merchant_history import MerchantHistory  # noqa: E402
+from backend.routers import screenshot_import  # noqa: E402
 from backend.routers.screenshot_import import (  # noqa: E402
     UserContext,
     _build_draft,
@@ -25,6 +28,12 @@ from backend.routers.screenshot_import import (  # noqa: E402
 from backend.schemas.base import FieldSource  # noqa: E402
 
 GROCERIES, EATING_OUT, SALARY = 3, 7, 9
+TODAY = datetime.date(2026, 11, 15)
+
+
+@pytest.fixture(autouse=True)
+def _pin_today(monkeypatch):
+    monkeypatch.setattr(screenshot_import, "_today", lambda: TODAY)
 
 
 def _ctx(accounts=None):
@@ -251,3 +260,24 @@ def test_tag_link_rows_pairs_inserted_rows_with_requested_tags():
         {"transaction_id_fk": "t1", "tag_id_fk": 2, "user_id_fk": "user-1"},
         {"transaction_id_fk": "t3", "tag_id_fk": 2, "user_id_fk": "user-1"},
     ]
+
+
+def test_recent_date_is_not_flagged():
+    draft, _ = _build_draft(_item(date="2026-11-14"), _ctx())
+    assert draft.date == datetime.date(2026, 11, 14)
+    assert draft.field_sources["date"] == FieldSource.MODEL
+    assert not any("far from today" in w for w in draft.warnings)
+
+
+def test_wrong_year_date_is_flagged_for_review():
+    # "30. 11." resolved to the previous year by the model -- kept, but flagged.
+    draft, _ = _build_draft(_item(date="2025-11-14"), _ctx())
+    assert draft.date == datetime.date(2025, 11, 14)
+    assert draft.field_sources["date"] == FieldSource.NONE
+    assert any("far from today" in w for w in draft.warnings)
+
+
+def test_future_date_is_flagged_for_review():
+    draft, _ = _build_draft(_item(date="2027-11-14"), _ctx())
+    assert draft.field_sources["date"] == FieldSource.NONE
+    assert any("far from today" in w for w in draft.warnings)
