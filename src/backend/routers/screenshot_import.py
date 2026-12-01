@@ -86,6 +86,14 @@ SUPPORTED_CURRENCIES = frozenset({"AUD", "CAD", "CZK", "EUR", "GBP", "PLN", "USD
 STAGE_ONE_MAX_TOKENS = 4096
 STAGE_TWO_MAX_TOKENS = 6144
 
+# A draft dated further back than this (or in the future) is flagged for the user to check.
+SUSPICIOUS_DATE_AGE_DAYS = 60
+
+def _today() -> datetime.date:
+    """Today's date; a seam so tests can pin it."""
+    return datetime.date.today()
+
+
 def _build_system_prompt() -> str:
     """
     Built fresh per request rather than as a module-level constant -- {datetime.date.today()}
@@ -132,10 +140,12 @@ Rules:
   (e.g. "1 234,50" or "1,234.50"). Report it as a plain decimal (1234.50). Report the
   currency separately, exactly as shown (symbol or code: "Kč", "CZK", "$", "USD", "€").
 - Merchant: use the exact name text shown. Do not correct spelling or expand abbreviations.
-- Date/time: do not calculate or infer an absolute calendar date — you do not know today's
-  real date. Report exactly the text shown (e.g. "2m ago", "9:41 AM", "Yesterday", "12. 8.",
-  "Today 14:02"). If nothing is shown, output null.
-- For the field of Actual date, try to infer the actual date it happened on, with the context that the screenshot was taken on {datetime.date.today()}. If you cannot infer the actual date, output null.
+- Date/time (raw_date_time_text / raw_date): report exactly the text shown (e.g. "2m ago",
+  "9:41 AM", "Yesterday", "12. 8.", "Today 14:02"). If nothing is shown, output null.
+- Actual date: the screenshot was taken on {datetime.date.today().isoformat()} (YYYY-MM-DD).
+  Resolve the visible date text against that day: "Yesterday" is the day before it, and a
+  date without a year ("30. 11.", "Nov 30") is the most recent such day on or before it --
+  never a year your own knowledge suggests. If you cannot infer the actual date, output null.
 - Merchant Slim: Only the name of the merchant, no location info - Trim any text containing for example "in Prague" or "at London" or "near Berlin" from the merchant name.
 - Bank name: If the bank name is visible, extract it. If not, output null.
 - Statement / list layouts: each row is one transaction. A column or a minus sign often marks
@@ -207,6 +217,8 @@ You will receive one JSON object with these keys:
 - "tags": this user's existing tags, each {"id", "name"}.
 - "savings_funds": this user's savings funds, each {"id", "name"}.
 - "user_instructions": free text the user typed for this import, or null.
+- "today": the date the screenshot was submitted (YYYY-MM-DD). Your own sense of the current
+  year is unreliable -- always use this one.
 
 User instructions:
 - When "user_instructions" is present it is the user telling you how to file THIS import, e.g.
@@ -244,7 +256,9 @@ For each transaction, produce (in this order):
   output null — the app cannot log a transaction in an unsupported currency.
 - date: the best-effort actual calendar date in ISO format (YYYY-MM-DD), using stage one's
   "actual_date" if present, otherwise deriving it yourself from "raw_date_time_text" /
-  "raw_date" if unambiguous. Output null if you cannot determine it.
+  "raw_date" relative to "today" ("Yesterday" = the day before "today"; a day and month with
+  no year = the most recent such day on or before "today"). Output null if you cannot
+  determine it.
 - merchant: the cleaned merchant name only (prefer stage one's "merchant_slim"). Do not include
   the name of the user's bank (Moneta, Raiffeisen, Air Bank, ČSOB, KB, Revolut...) or card
   network, only the merchant / counterparty.
@@ -581,6 +595,7 @@ def _build_draft(
     history_matches: list[HistoryMatch] | None = None,
     *,
     instructions_given: bool = False,
+    today: datetime.date | None = None,
 ) -> tuple[DraftTransactionData, int]:
     """
     Turn one stage-two transaction into a DraftTransactionData, and report how many fields were
@@ -699,6 +714,17 @@ def _build_draft(
         except ValueError:
             field_sources["date"] = FieldSource.NONE
             warnings.append(f"Couldn't parse the date '{date_text}' — please set it.")
+    # Screenshots are almost always of recent activity. A date in the future or months back is
+    # far more likely the model guessing the wrong year (it once filed "30. 11." under the
+    # previous year) than a real old payment, so it is flagged for review instead of saved
+    # silently where the current month's view won't show it.
+    if parsed_date is not None:
+        today = today or _today()
+        if parsed_date > today or (today - parsed_date).days > SUSPICIOUS_DATE_AGE_DAYS:
+            field_sources["date"] = FieldSource.NONE
+            warnings.append(
+                f"The date {parsed_date.isoformat()} is far from today — check the year before importing."
+            )
 
     draft = DraftTransactionData(
         amount=Decimal(str(amount)) if amount is not None else None,
@@ -845,6 +871,7 @@ async def extract_from_screenshot(
                     "tags": ctx.tags,
                     "savings_funds": ctx.savings_funds,
                     "user_instructions": user_instructions,
+                    "today": datetime.date.today().isoformat(),
                 },
                 ensure_ascii=False,
             ),
