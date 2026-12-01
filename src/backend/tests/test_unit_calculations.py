@@ -352,3 +352,70 @@ def test_fund_metrics_future_dated_counts_in_amount_not_flow(past_and_future_tra
     metrics = calculate_fund_metrics(past_and_future_transactions)["fund-1"]
     assert metrics["current_amount"] == 600.0
     assert metrics["net_flow_30d"] == 100.0
+
+
+# ================================================================================================
+#                                   Budget: whole-month actuals + "Not in plan"
+# ================================================================================================
+
+from backend.helper.calculations.budgets_calc import _apply_month_actuals  # noqa: E402
+
+
+def _tx(tx_id, cat_id, amount, cat_type, cat_name="Cat"):
+    return {
+        "id_pk": tx_id,
+        "category_id_fk": cat_id,
+        "amount": Decimal(str(amount)),
+        "dim_categories_users": {"type": cat_type, "category_name": cat_name},
+    }
+
+
+def test_month_actuals_and_unplanned_rows():
+    plan = [
+        BudgetPlanRow(group="income", name="Salary", amount=Decimal("45000"), category_ids=[1]),
+        BudgetPlanRow(group="expense", name="Groceries", amount=Decimal("6000"), category_ids=[2]),
+        # Tag row: only claims tagged transactions in category 3
+        BudgetPlanRow(group="expense", name="Holiday fuel", amount=Decimal("1000"), category_ids=[3], tags=[7]),
+    ]
+    txs = [
+        _tx("a", 1, 46000, "income", "Salary"),
+        _tx("b", 2, -4000, "expense", "Groceries"),
+        _tx("c", 3, -800, "expense", "Fuel"),          # tagged -> covered by the tag row
+        _tx("d", 3, -500, "expense", "Fuel"),          # untagged -> unplanned
+        _tx("e", 4, -1450, "expense", "Gifts"),        # unplanned
+        _tx("f", 4, -200, "expense", "Gifts"),         # unplanned
+        _tx("g", 5, -300, "expense", "Refunded"),      # purchase ...
+        _tx("h", 5, 300, "expense", "Refunded"),       # ... and refund: nets to zero, hidden
+        _tx("i", 6, -2000, "saving", "Emergency"),     # unplanned saving
+        _tx("j", 8, -9999, "transfer", "Transfer"),    # never counted
+        _tx("k", 9, 500, "income", "Side gig"),        # unplanned income
+    ]
+    tag_map = {"c": {7}}
+
+    view = _calculate_budget_view(plan, {}, 12, 2026)
+    _apply_month_actuals(view, plan, txs, tag_map)
+
+    s = view.summary
+    assert s.actual_income == Decimal("46500")
+    assert s.actual_expense == Decimal("6950")  # 4000 + 800 + 500 + 1650 + 0
+    assert s.actual_savings == Decimal("2000")
+    assert s.actual_investments == Decimal("0")
+    assert s.actual_remaining == Decimal("46500") - Decimal("6950") - Decimal("2000")
+
+    by_cat = {r.category_id: r for r in view.unplanned_rows}
+    assert set(by_cat) == {3, 4, 6, 9}
+    assert by_cat[3].actual_amount == Decimal("500") and by_cat[3].transaction_count == 1
+    assert by_cat[4].actual_amount == Decimal("1650") and by_cat[4].name == "Gifts"
+    assert by_cat[6].group == "saving" and by_cat[6].actual_amount == Decimal("2000")
+    assert by_cat[9].group == "income" and by_cat[9].actual_amount == Decimal("500")
+    # Sorted by group, then biggest first
+    expense = [r.category_id for r in view.unplanned_rows if r.group == "expense"]
+    assert expense == [4, 3]
+
+
+def test_month_actuals_without_plan_lists_everything():
+    view = _calculate_budget_view([], {}, 1, 2027)
+    _apply_month_actuals(view, [], [_tx("a", 2, -100, "expense", "Groceries")], {})
+    assert [r.category_id for r in view.unplanned_rows] == [2]
+    assert view.summary.total_expense == 0
+    assert view.summary.actual_expense == Decimal("100")

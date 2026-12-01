@@ -3,7 +3,7 @@ import logging
 from decimal import Decimal
 
 from ...helper.columns import BUDGET_COLUMNS, TRANSACTION_TAGS_COLUMNS, TRANSACTIONS_COLUMNS
-from ...schemas.base import BudgetPlan, BudgetPlanRow
+from ...schemas.base import BudgetPlan, BudgetPlanRow, UnplannedRowResponse
 from ...schemas.responses import (
     BudgetResponse,
     BudgetSummaryResponse,
@@ -25,9 +25,13 @@ def get_month_budget_view(
     Fetch the budget plan for the given month/year, merge with actuals,
     and return the structured response. Actuals are converted into base_currency,
     since transaction amounts are stored in the currency of their account.
+
+    Every transaction of the month is read (not just the planned categories), so the response
+    also carries the month's real totals and the categories no plan row covers ("Not in plan").
     """
     from ...data.database import get_db_client
     from ..exchange_rates import get_rate
+    from .summary_calc import _fetch_summary_transactions
 
     try:
         supabase = get_db_client(access_token)
@@ -49,56 +53,28 @@ def get_month_budget_view(
                 plan_model = BudgetPlan(**raw_plan)
                 plan_rows = plan_model.rows
 
-        # 2. Collect category IDs and tag IDs needed
-        category_ids = list({cid for row in plan_rows if row.category_ids for cid in row.category_ids})
         tag_ids_needed = list({tid for row in plan_rows if row.tags for tid in row.tags})
 
-        # 3. Fetch transactions (actuals)
+        # 2. Every transaction of the month (paged; carries category type/name and account currency)
+        start_date = datetime.date(year, month, 1)
+        next_month = datetime.date(year + 1, 1, 1) if month == 12 else datetime.date(year, month + 1, 1)
+        end_date = next_month - datetime.timedelta(days=1)
+        tx_data = _fetch_summary_transactions(access_token, start_date, end_date)
+
         actuals_map: dict[int, Decimal] = {}  # category_id -> total_amount
-        tx_data: list[dict] = []
+        for tx in tx_data:
+            # Convert in place so the category, tag and unplanned paths all see base_currency.
+            account = tx.get("dim_accounts") or {}
+            rate = get_rate(account.get("currency") or base_currency, base_currency)
+            amt = Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value) or 0)) * Decimal(str(rate))
+            tx[TRANSACTIONS_COLUMNS.AMOUNT.value] = amt
+
+            c_id = tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
+            if c_id is not None:
+                actuals_map[c_id] = actuals_map.get(c_id, Decimal(0)) + amt
+
+        # 3. Transaction-tag mappings, only for the tags the plan uses
         tx_tag_map: dict[str, set[int]] = {}  # transaction_id -> set of tag_ids
-
-        if category_ids or tag_ids_needed:
-            start_date = datetime.date(year, month, 1)
-            if month == 12:
-                next_month = datetime.date(year + 1, 1, 1)
-            else:
-                next_month = datetime.date(year, month + 1, 1)
-            end_date = next_month - datetime.timedelta(days=1)
-
-            # Include id_pk when we need tag filtering
-            select_cols = (
-                f"{TRANSACTIONS_COLUMNS.CATEGORY_ID.value},{TRANSACTIONS_COLUMNS.AMOUNT.value},"
-                "dim_accounts(currency)"
-            )
-            if tag_ids_needed:
-                select_cols = f"id_pk,{select_cols}"
-
-            query = supabase.table("fct_transactions").select(select_cols)
-            query = query.gte(TRANSACTIONS_COLUMNS.DATE.value, start_date.isoformat())
-            query = query.lte(TRANSACTIONS_COLUMNS.DATE.value, end_date.isoformat())
-
-            # Filter by categories when any exist (avoids fetching all transactions when only tags are used)
-            if category_ids and not tag_ids_needed:
-                query = query.in_(TRANSACTIONS_COLUMNS.CATEGORY_ID.value, category_ids)
-
-            tx_response = query.execute()
-
-            if tx_response.data:
-                tx_data = tx_response.data
-                for tx in tx_data:
-                    # Convert in place so both the category and the tag path see base_currency.
-                    account = tx.get("dim_accounts") or {}
-                    rate = get_rate(account.get("currency") or base_currency, base_currency)
-                    amt = Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value) or 0)) * Decimal(str(rate))
-                    tx[TRANSACTIONS_COLUMNS.AMOUNT.value] = amt
-
-                    c_id = tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
-                    if c_id is not None:
-                        current = actuals_map.get(c_id, Decimal(0))
-                        actuals_map[c_id] = current + amt
-
-        # 4. Fetch transaction-tag mappings if needed
         if tag_ids_needed:
             tag_tx_response = (
                 supabase.table("fct_transaction_tags")
@@ -109,22 +85,111 @@ def get_month_budget_view(
                 .in_(TRANSACTION_TAGS_COLUMNS.TAG_ID.value, tag_ids_needed)
                 .execute()
             )
-            if tag_tx_response.data:
-                for item in tag_tx_response.data:
-                    tx_id = item.get(TRANSACTION_TAGS_COLUMNS.TRANSACTION_ID.value)
-                    tag_id = item.get(TRANSACTION_TAGS_COLUMNS.TAG_ID.value)
-                    if tx_id is not None and tag_id is not None:
-                        tx_tag_map.setdefault(tx_id, set()).add(tag_id)
+            for item in tag_tx_response.data or []:
+                tx_id = item.get(TRANSACTION_TAGS_COLUMNS.TRANSACTION_ID.value)
+                tag_id = item.get(TRANSACTION_TAGS_COLUMNS.TAG_ID.value)
+                if tx_id is not None and tag_id is not None:
+                    tx_tag_map.setdefault(tx_id, set()).add(tag_id)
 
-        return _calculate_budget_view(
+        view = _calculate_budget_view(
             plan_rows, actuals_map, month, year,
             tx_data=tx_data if tag_ids_needed else None,
             tx_tag_map=tx_tag_map if tag_ids_needed else None,
         )
+        _apply_month_actuals(view, plan_rows, tx_data, tx_tag_map)
+        return view
 
     except Exception as e:
         logger.error(f"Error formulating budget view: {str(e)}")
         raise e
+
+
+# category_type -> budget group. transfer and exclude never count towards a budget.
+_TYPE_TO_GROUP: dict[str, str] = {
+    "income": "income",
+    "expense": "expense",
+    "saving": "saving",
+    "investment": "investment",
+}
+
+
+def _row_covers(row: BudgetPlanRow, tx: dict, tx_tag_map: dict[str, set[int]]) -> bool:
+    """
+    Same rule the row's actual uses: categories only -> category in the list; tags (optionally
+    with categories) -> carries one of the tags (and is in one of the categories).
+    """
+    has_cats = bool(row.category_ids)
+    has_tags = bool(row.tags)
+    if not has_cats and not has_tags:
+        return False
+    if has_cats and tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value) not in row.category_ids:  # type: ignore[operator]
+        return False
+    if has_tags:
+        tags_on_tx = tx_tag_map.get(tx.get(TRANSACTIONS_COLUMNS.ID.value) or "")
+        return bool(tags_on_tx) and not set(row.tags).isdisjoint(tags_on_tx)  # type: ignore[arg-type]
+    return True
+
+
+def _apply_month_actuals(
+    view: BudgetResponse,
+    plan_rows: list[BudgetPlanRow],
+    tx_data: list[dict],
+    tx_tag_map: dict[str, set[int]],
+) -> None:
+    """
+    Fill the month's real totals into view.summary and list the categories with activity that
+    no plan row covers. Amounts must already be in base currency. Coverage is decided per
+    transaction, so a tag row only claims the transactions that carry its tag.
+    """
+    totals: dict[str, Decimal] = {g: Decimal(0) for g in _TYPE_TO_GROUP.values()}
+    uncovered: dict[int, dict] = {}  # category_id -> {name, group, amount, count}
+
+    for tx in tx_data:
+        category = tx.get("dim_categories_users") or {}
+        group = _TYPE_TO_GROUP.get(category.get("type") or "")
+        if group is None:
+            continue
+        amount = Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value) or 0))
+        # Same sign convention as plan rows: income positive, money going out positive elsewhere.
+        signed = amount if group == "income" else -amount
+        totals[group] += signed
+
+        if any(_row_covers(row, tx, tx_tag_map) for row in plan_rows):
+            continue
+        cat_id = tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
+        if cat_id is None:
+            continue
+        entry = uncovered.setdefault(cat_id, {
+            "name": category.get("category_name") or "",
+            "group": group,
+            "amount": Decimal(0),
+            "count": 0,
+        })
+        entry["amount"] += signed
+        entry["count"] += 1
+
+    summary = view.summary
+    summary.actual_income = totals["income"]
+    summary.actual_expense = totals["expense"]
+    summary.actual_savings = totals["saving"]
+    summary.actual_investments = totals["investment"]
+    summary.actual_remaining = totals["income"] - totals["expense"] - totals["saving"] - totals["investment"]
+
+    view.unplanned_rows = sorted(
+        (
+            UnplannedRowResponse(
+                category_id=cat_id,
+                name=e["name"],
+                group=e["group"],
+                actual_amount=e["amount"],
+                transaction_count=e["count"],
+            )
+            # Activity that nets to nothing (a purchase and its refund) has nothing to plan.
+            for cat_id, e in uncovered.items()
+            if abs(e["amount"]) >= Decimal("0.005")
+        ),
+        key=lambda r: (r.group, -r.actual_amount),
+    )
 
 
 def _calculate_budget_view(

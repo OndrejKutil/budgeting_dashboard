@@ -725,6 +725,22 @@ class BudgetSummaryResponse(BaseModel):
     total_savings: Decimal = Field(..., description="Total budgeted savings")
     total_investments: Decimal = Field(..., description="Total budgeted investments")
     remaining_budget: Decimal = Field(..., description="Remaining budget after expenses, savings, and investments")
+    # Actuals for the WHOLE month, by category type (transfer/exclude left out), whether or not a
+    # plan row covers them. None when the view was computed without the month's transactions.
+    actual_income: Decimal | None = Field(None, description="Income actually received this month")
+    actual_expense: Decimal | None = Field(None, description="Expenses actually spent this month")
+    actual_savings: Decimal | None = Field(None, description="Amount actually saved this month")
+    actual_investments: Decimal | None = Field(None, description="Amount actually invested this month")
+    actual_remaining: Decimal | None = Field(None, description="Actual income minus expenses, savings and investments")
+
+
+class UnplannedRowResponse(BaseModel):
+    """Real activity in a category that no plan row covers ("Not in plan")."""
+    category_id: int = Field(..., description="Category the uncovered transactions belong to")
+    name: str = Field(..., description="Category name")
+    group: str = Field(..., description="Budget group: income, expense, saving or investment")
+    actual_amount: Decimal = Field(..., description="Signed like a plan row's actual (spending is positive)")
+    transaction_count: int = Field(..., description="Number of uncovered transactions")
 
 # ================================================================================================
 #                                   Internal Json Schemas

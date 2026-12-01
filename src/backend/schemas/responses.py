@@ -36,6 +36,7 @@ from .base import (
     TagData,
     TokenData,
     TransactionData,
+    UnplannedRowResponse,
     YearlyAnalyticsData,
 )
 
@@ -534,6 +535,9 @@ class BudgetResponse(BaseModel):
     expense_rows: list[ExpenseRowResponse] = Field(..., description="List of expense budget rows")
     savings_rows: list[SavingsRowResponse] = Field(..., description="List of savings budget rows")
     investment_rows: list[InvestmentRowResponse] = Field(..., description="List of investment budget rows")
+    unplanned_rows: list[UnplannedRowResponse] = Field(
+        default_factory=list, description="Categories with activity this month that no plan row covers"
+    )
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
 

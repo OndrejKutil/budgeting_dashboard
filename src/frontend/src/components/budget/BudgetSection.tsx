@@ -11,7 +11,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ChevronRight, GripVertical, Trash2 } from 'lucide-react';
+import { ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -23,7 +23,7 @@ import { useUser } from '@/contexts/user-context';
 import { cn } from '@/lib/utils';
 import type { Category, Tag } from '@/lib/api/types/base';
 import { BudgetRowFilters } from './BudgetRowFilters';
-import { budgetMoney, isRowInvalid, parseAmount, rowDelta, type BudgetGroup, type LocalBudgetRow } from './budget-rows';
+import { budgetMoney, isRowInvalid, parseAmount, rowDelta, type BudgetGroup, type LocalBudgetRow, type UnplannedRow } from './budget-rows';
 
 export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags'>>;
 
@@ -31,6 +31,8 @@ interface SectionProps {
     title: string;
     group: BudgetGroup;
     rows: LocalBudgetRow[];
+    /** Categories with activity this month that no row covers. */
+    unplanned: UnplannedRow[];
     totalIncome: number;
     categories: Category[];
     tags: Tag[];
@@ -40,6 +42,7 @@ interface SectionProps {
     onUpdate: (id: string, patch: RowPatch) => void;
     onRemove: (id: string) => void;
     onReorder: (rows: LocalBudgetRow[]) => void;
+    onAddUnplanned: (item: UnplannedRow) => void;
 }
 
 // Desktop column template, shared by the column header, section rows and item rows so they line up.
@@ -83,7 +86,7 @@ export function BudgetColumnHeader() {
 }
 
 export function BudgetSection(props: SectionProps) {
-    const { title, group, rows, totalIncome, open, onOpenChange, onAdd, onReorder } = props;
+    const { title, group, rows, unplanned, totalIncome, open, onOpenChange, onAdd, onReorder, onAddUnplanned } = props;
     const { formatNumber, currency, t } = useUser();
     const [focusId, setFocusId] = useState<string | null>(null);
 
@@ -97,7 +100,10 @@ export function BudgetSection(props: SectionProps) {
         return Number.isFinite(n) ? n : 0;
     });
     const tracked = rows.filter(r => r.include_in_total && r.actual != null);
-    const actual = includedTotal(tracked, r => r.actual);
+    // The group's actual is everything that happened in it: tracked rows plus what no row covers.
+    const unplannedTotal = unplanned.reduce((sum, u) => sum + u.actual, 0);
+    const actual = includedTotal(tracked, r => r.actual) + unplannedTotal;
+    const hasActual = tracked.length > 0 || unplanned.length > 0;
     const trackedPlanned = includedTotal(tracked, r => parseAmount(r.amount) || 0);
     const pctOfIncome = totalIncome > 0 ? planned / totalIncome : 0;
     const actualOver = group === 'expense' && actual > trackedPlanned;
@@ -151,7 +157,7 @@ export function BudgetSection(props: SectionProps) {
                         <SensitiveValue>{budgetMoney(planned, currency)}</SensitiveValue>
                     </span>
                     <span className={cn('text-right', actualOver && 'text-destructive')}>
-                        {tracked.length > 0 && (
+                        {hasActual && (
                             <>
                                 <span className="mr-1.5 text-[0.75rem] font-normal text-muted-foreground lg:hidden">{t('metrics.actual')}</span>
                                 <SensitiveValue>{budgetMoney(actual, currency)}</SensitiveValue>
@@ -184,6 +190,7 @@ export function BudgetSection(props: SectionProps) {
                         <div className="pt-2.5 lg:pl-8">{addButton}</div>
                     </>
                 )}
+                {unplanned.length > 0 && <UnplannedList items={unplanned} onAdd={onAddUnplanned} />}
             </CollapsibleContent>
         </Collapsible>
     );
@@ -421,5 +428,81 @@ function DiffCell({ row, group }: { row: LocalBudgetRow; group: BudgetGroup }) {
         )}>
             {over ? t('pages.budgetMaker.overAmount', { amount }) : amount}
         </SensitiveValue>
+    );
+}
+
+/**
+ * "Not in plan": categories with real activity this month that no row covers. Greyed and
+ * read-only; the plus turns one into a plan row pre-filled with what happened so far.
+ */
+function UnplannedList({ items, onAdd }: { items: UnplannedRow[]; onAdd: (item: UnplannedRow) => void }) {
+    const { currency, locale, t } = useUser();
+    const isDesktop = useIsDesktop();
+
+    const countText = (n: number) => {
+        const category = new Intl.PluralRules(locale).select(n);
+        const key = category === 'one' ? 'pages.budgetMaker.txCountOne'
+            : category === 'few' ? 'pages.budgetMaker.txCountFew'
+            : 'pages.budgetMaker.txCountMany';
+        return t(key, { count: n });
+    };
+
+    return (
+        <div className="mt-3">
+            <p className="pb-1 pt-1.5 text-[0.8125rem] text-muted-foreground lg:pl-8">
+                {t('pages.budgetMaker.notInPlan')}
+            </p>
+            {items.map(u => {
+                const name = <span className="truncate text-[0.9375rem]">{u.name}</span>;
+                const meta = <span className="truncate text-[0.8125rem] text-muted-foreground/70">{countText(u.count)}</span>;
+                const amount = (
+                    <SensitiveValue className="block whitespace-nowrap text-right text-[0.90625rem]">
+                        {budgetMoney(u.actual, currency)}
+                    </SensitiveValue>
+                );
+                const add = (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t('pages.budgetMaker.addToPlanNamed', { name: u.name })}
+                                className="h-8 w-8 max-lg:h-10 max-lg:w-10 text-muted-foreground/70 hover:text-foreground"
+                                onClick={() => onAdd(u)}
+                            >
+                                <Plus className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t('pages.budgetMaker.addToPlan')}</TooltipContent>
+                    </Tooltip>
+                );
+
+                return (
+                    <div key={u.categoryId} className="border-b border-dashed border-border text-muted-foreground">
+                        {isDesktop ? (
+                            <div className={cn('py-1.5', GRID)}>
+                                <span />
+                                <span className="flex h-9 min-w-0 items-center">{name}</span>
+                                <span className="flex min-w-0 items-center">{meta}</span>
+                                <span className="text-right text-[0.90625rem] text-muted-foreground/50">–</span>
+                                {amount}
+                                <span />
+                                <span />
+                                {add}
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-3 py-2 pl-7">
+                                <div className="flex min-w-0 flex-1 flex-col">
+                                    {name}
+                                    {meta}
+                                </div>
+                                {amount}
+                                {add}
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
     );
 }

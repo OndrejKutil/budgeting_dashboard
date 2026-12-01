@@ -282,6 +282,22 @@ export interface BudgetSummaryResponse {
     total_savings: number;
     total_investments: number;
     remaining_budget: number;
+    /** Real totals for the whole month by category type, planned or not. */
+    actual_income?: number | null;
+    actual_expense?: number | null;
+    actual_savings?: number | null;
+    actual_investments?: number | null;
+    actual_remaining?: number | null;
+}
+
+/** A category with activity this month that no plan row covers ("Not in plan"). */
+export interface UnplannedRowResponse {
+    category_id: number;
+    name: string;
+    group: 'income' | 'expense' | 'saving' | 'investment';
+    /** Signed like a plan row's actual: spending is positive. */
+    actual_amount: number;
+    transaction_count: number;
 }
 
 export interface BudgetResponse {
@@ -290,6 +306,7 @@ export interface BudgetResponse {
     expense_rows: ExpenseRowResponse[];
     savings_rows: SavingsRowResponse[];
     investment_rows: InvestmentRowResponse[];
+    unplanned_rows?: UnplannedRowResponse[];
     success: boolean;
     message: string;
 }

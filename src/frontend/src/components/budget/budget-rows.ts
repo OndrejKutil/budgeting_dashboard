@@ -1,5 +1,5 @@
 import type { BudgetPlan, BudgetPlanRow } from '@/lib/api/types/requests';
-import type { BudgetResponse, BudgetRowResponse } from '@/lib/api/types/responses';
+import type { BudgetResponse, BudgetRowResponse, UnplannedRowResponse } from '@/lib/api/types/responses';
 import { formatMoney, formatMoneyWhole } from '@/lib/currency';
 
 export const BUDGET_GROUPS = ['income', 'expense', 'saving', 'investment'] as const;
@@ -177,3 +177,55 @@ export const rowDelta = (r: LocalBudgetRow): number | null => {
     if (r.amount.trim() === '' || !Number.isFinite(planned)) return null;
     return r.actual - planned;
 };
+
+// ---- "Not in plan" ---------------------------------------------------------------------
+
+/** Real activity in a category no plan row covers. Read-only; "Add to plan" turns it into a row. */
+export interface UnplannedRow {
+    categoryId: number;
+    name: string;
+    group: BudgetGroup;
+    actual: number;
+    count: number;
+}
+
+export const unplannedFromResponse = (bd: BudgetResponse | undefined): RowsOf<UnplannedRow> => {
+    const out: RowsOf<UnplannedRow> = { income: [], expense: [], saving: [], investment: [] };
+    for (const u of (bd?.unplanned_rows ?? []) as UnplannedRowResponse[]) {
+        if (!(BUDGET_GROUPS as readonly string[]).includes(u.group)) continue;
+        out[u.group].push({
+            categoryId: u.category_id,
+            name: u.name,
+            group: u.group,
+            actual: toNumber(u.actual_amount) ?? 0,
+            count: u.transaction_count,
+        });
+    }
+    return out;
+};
+
+export type RowsOf<T> = Record<BudgetGroup, T[]>;
+
+/**
+ * Hide unplanned categories that a local row already claims outright (categories, no tags), so
+ * "Add to plan" takes effect before the save round-trip. Tag rows only claim tagged
+ * transactions, which only the server can tell, so they wait for the next save.
+ */
+export const visibleUnplanned = (unplanned: RowsOf<UnplannedRow>, rows: RowsByGroup): RowsOf<UnplannedRow> => {
+    const claimed = new Set<number>();
+    for (const g of BUDGET_GROUPS) {
+        for (const r of rows[g]) if (r.tags.length === 0) r.category_ids.forEach(id => claimed.add(id));
+    }
+    const out = {} as RowsOf<UnplannedRow>;
+    for (const g of BUDGET_GROUPS) out[g] = unplanned[g].filter(u => !claimed.has(u.categoryId));
+    return out;
+};
+
+/** A plan row for an unplanned category, pre-filled with what was actually spent so far. */
+export const rowFromUnplanned = (u: UnplannedRow): LocalBudgetRow => ({
+    ...createEmptyRow(u.group),
+    name: u.name,
+    amount: String(Math.max(0, Math.round(u.actual))),
+    category_ids: [u.categoryId],
+    actual: u.actual,
+});
