@@ -1,3 +1,4 @@
+from datetime import date as Date
 from decimal import Decimal
 from typing import Any
 
@@ -21,8 +22,10 @@ from .base import (
     MonthlyAnalyticsData,
     NetWorthTimelineData,
     ProfileData,
+    RecurringCandidate,
     RecurringData,
     RecurringNotification,
+    RecurringSuggestion,
     RecurringSummary,
     SavingsFundsData,
     SavingsRowResponse,
@@ -582,11 +585,34 @@ class RecurringSuccessResponse(BaseModel):
 
 
 class RecurringNotificationsResponse(BaseModel):
-    """Response schema for the auto-posted notifications feed"""
-    data: list[RecurringNotification] = Field(..., description="Unacknowledged auto-posted occurrences, newest first")
+    """Response schema for the auto-posted / matched notifications feed"""
+    data: list[RecurringNotification] = Field(..., description="Unacknowledged auto-posted or matched occurrences, newest first")
     count: int = Field(..., description="Number of notifications")
+    suggestions: list[RecurringSuggestion] = Field(
+        default_factory=list, description="Occurrences with several plausible transactions, for the user to pick"
+    )
+    matched_now: int = Field(0, description="Occurrences linked automatically by this request (templates changed)")
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
+
+
+class RecurringCandidatesResponse(BaseModel):
+    """Transactions that could be a template's current occurrence, best first"""
+    data: list[RecurringCandidate] = Field(..., description="Candidates, best first")
+    window_start: Date = Field(..., description="First day searched")
+    window_end: Date = Field(..., description="Last day searched")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class RecurringLinkResponse(BaseModel):
+    """Result of linking a transaction to a template's occurrence"""
+    success: bool = Field(..., description="Indicates if the operation was successful")
+    message: str = Field(..., description="Success/error message")
+    next_date: Date | None = Field(None, description="The template's next occurrence after linking")
+    suggested_keyword: str | None = Field(
+        None, description="A keyword from the linked transaction's notes, offered when the template has none"
+    )
 
 
 class NetWorthResponse(BaseModel):

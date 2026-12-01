@@ -245,6 +245,10 @@ class RecurringData(BaseModel):
     notes: str | None = Field(None, description="Notes")
     is_active: bool | None = Field(True, description="Whether template is active")
     auto_post: bool = Field(False, description="Post due occurrences automatically (daily job)")
+    amount_mode: Literal["exact", "approximate"] = Field("exact", description="approximate: the amount is an estimate")
+    date_mode: Literal["exact", "window", "month"] = Field("exact", description="How precise next_date is")
+    date_window_days: int | None = Field(None, description="± days around next_date when date_mode is 'window'")
+    match_keyword: str | None = Field(None, description="Text looked for in a transaction's notes when matching")
     created_at: datetime | None = Field(None, description="Created at")
     updated_at: datetime | None = Field(None, description="Updated at")
 
@@ -252,17 +256,43 @@ class RecurringData(BaseModel):
 
 
 class RecurringNotification(BaseModel):
-    """An occurrence the daily job posted automatically, not yet dismissed by the user."""
+    """
+    An occurrence the daily job posted automatically (source 'auto') or the backend linked to an
+    existing transaction (source 'matched'), not yet dismissed by the user.
+    """
     posting_id: str = Field(..., description="fct_recurring_postings ID (used to dismiss)")
     recurring_id: str = Field(..., description="Template that produced the transaction")
     transaction_id: str = Field(..., description="The posted transaction")
     occurrence_date: Date = Field(..., description="Due date the transaction was posted for")
     posted_at: datetime = Field(..., description="When the job posted it")
     transaction: TransactionData = Field(..., description="The posted transaction as it is now (incl. tags)")
+    source: Literal["auto", "manual", "matched"] = Field("auto", description="How the occurrence was recorded")
+    template_name: str | None = Field(None, description="The template's notes, or its category name")
+
+
+class RecurringCandidate(BaseModel):
+    """A transaction that could be a template's occurrence, with the signals it matched on."""
+    transaction: TransactionData = Field(..., description="The candidate transaction")
+    score: int = Field(..., description="Number of signals matched (0-4)")
+    category_match: bool = Field(..., description="Same category as the template")
+    keyword_match: bool = Field(..., description="The template's keyword appears in the notes")
+    amount_match: bool = Field(..., description="Amount within tolerance of the template's")
+    account_match: bool = Field(..., description="Same account as the template")
+
+
+class RecurringSuggestion(BaseModel):
+    """An occurrence with more than one plausible transaction (or only weak ones): the user picks."""
+    recurring_id: str = Field(..., description="Template")
+    template_name: str = Field(..., description="The template's notes, or its category name")
+    occurrence_date: Date = Field(..., description="The occurrence (the template's next_date)")
+    expected_amount: Decimal = Field(..., description="The template's amount")
+    candidates: list[RecurringCandidate] = Field(..., description="Best first")
 
 
 class RecurringSummary(BaseModel):
     monthly_total: float = Field(..., description="Sum of all active recurring amounts normalized to monthly")
+    monthly_income: float = Field(0.0, description="Active incoming templates, normalized to monthly (positive)")
+    monthly_expense: float = Field(0.0, description="Active outgoing templates, normalized to monthly (positive)")
     annual_total: float = Field(..., description="Sum of all active recurring amounts normalized to yearly")
     base_currency: str = Field(..., description="Currency used for totals")
 

@@ -506,11 +506,21 @@ export interface Recurring {
     is_active: boolean | null;
     /** Posted automatically by the daily job when due (see fct_recurring_postings). */
     auto_post: boolean;
+    /** 'approximate': the amount is an estimate; the template is matched, never posted. Absent before the migration. */
+    amount_mode?: RecurringAmountMode;
+    /** 'window': next_date ± date_window_days; 'month': any day of next_date's month. */
+    date_mode?: RecurringDateMode;
+    date_window_days?: number | null;
+    /** Text looked for in a transaction's notes when matching. */
+    match_keyword?: string | null;
     created_at: string | null;
     updated_at: string | null;
 }
 
-/** An occurrence the daily job posted automatically and the user hasn't dismissed yet. */
+export type RecurringAmountMode = 'exact' | 'approximate';
+export type RecurringDateMode = 'exact' | 'window' | 'month';
+
+/** An occurrence the daily job posted, or matching linked to a transaction, not yet dismissed. */
 export interface RecurringNotification {
     posting_id: string;
     recurring_id: string;
@@ -519,10 +529,35 @@ export interface RecurringNotification {
     posted_at: string;
     /** The posted transaction as it is now, tags included (same shape as a transactions-list row). */
     transaction: Transaction;
+    /** 'auto': posted by the daily job; 'matched': an existing transaction linked. */
+    source?: 'auto' | 'manual' | 'matched';
+    template_name?: string | null;
+}
+
+/** A transaction that could be a template's occurrence, with what it matched on. */
+export interface RecurringCandidate {
+    transaction: Transaction;
+    score: number;
+    category_match: boolean;
+    keyword_match: boolean;
+    amount_match: boolean;
+    account_match: boolean;
+}
+
+/** An occurrence with several plausible transactions: the user picks one. */
+export interface RecurringSuggestion {
+    recurring_id: string;
+    template_name: string;
+    occurrence_date: string;
+    expected_amount: number;
+    candidates: RecurringCandidate[];
 }
 
 export interface RecurringSummary {
+    /** Net: incoming minus outgoing, per month. */
     monthly_total: number;
+    monthly_income?: number;
+    monthly_expense?: number;
     annual_total: number;
     base_currency: string;
 }

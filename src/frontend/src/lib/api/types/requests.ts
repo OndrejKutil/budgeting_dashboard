@@ -211,12 +211,17 @@ export interface CreateRecurringRequest {
     notes?: string;
     is_active?: boolean;
     auto_post?: boolean;
+    amount_mode?: 'exact' | 'approximate';
+    date_mode?: 'exact' | 'window' | 'month';
+    date_window_days?: number | null;
+    match_keyword?: string | null;
 }
 
 /** PATCH /recurring/{id}: flip switches without resending the template. */
 export interface ToggleRecurringRequest {
     is_active?: boolean;
     auto_post?: boolean;
+    match_keyword?: string;
 }
 
 export interface UpdateRecurringRequest {

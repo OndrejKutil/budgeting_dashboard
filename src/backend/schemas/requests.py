@@ -1,8 +1,9 @@
 from datetime import date as Date
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .base import StatementMapping
 
@@ -265,14 +266,38 @@ class RecurringRequest(BaseModel):
     notes: str | None = Field(None, description="Notes")
     is_active: bool | None = Field(True, description="Whether template is active")
     auto_post: bool = Field(False, description="Post due occurrences automatically (daily job)")
+    # Defaults keep a client that doesn't send these (an older frontend) on today's behaviour.
+    amount_mode: Literal["exact", "approximate"] = Field("exact", description="approximate: the amount is an estimate")
+    date_mode: Literal["exact", "window", "month"] = Field("exact", description="How precise next_date is")
+    date_window_days: int | None = Field(None, ge=1, le=15, description="± days around next_date for date_mode 'window'")
+    match_keyword: str | None = Field(None, max_length=100, description="Text looked for in transaction notes")
 
     model_config = ConfigDict(json_encoders={Decimal: float})
+
+    @model_validator(mode="after")
+    def _consistent_modes(self) -> "RecurringRequest":
+        keyword = (self.match_keyword or "").strip()
+        self.match_keyword = keyword or None
+        if self.date_mode == "window":
+            self.date_window_days = self.date_window_days or 3
+        else:
+            self.date_window_days = None
+        # Posting an estimate, or on a day that isn't known, would create a wrong transaction.
+        if self.auto_post and (self.amount_mode != "exact" or self.date_mode != "exact"):
+            raise ValueError("auto_post needs an exact amount and an exact date")
+        return self
 
 
 class RecurringToggleRequest(BaseModel):
     """Flip a template's switches without resending the whole template. Omitted fields are left as they are."""
     is_active: bool | None = Field(None, description="Whether template is active")
     auto_post: bool | None = Field(None, description="Post due occurrences automatically")
+    match_keyword: str | None = Field(None, min_length=1, max_length=100, description="Set the matching keyword")
+
+
+class RecurringLinkRequest(BaseModel):
+    """Link an existing transaction to a template's current occurrence."""
+    transaction_id: str = Field(..., min_length=1, description="Transaction to link")
 
 
 class DividendPortfolioRequest(BaseModel):

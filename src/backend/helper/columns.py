@@ -96,6 +96,10 @@ class RECURRING_COLUMNS(Enum):
     NOTES = "notes"
     IS_ACTIVE = "is_active"
     AUTO_POST = "auto_post"
+    AMOUNT_MODE = "amount_mode"
+    DATE_MODE = "date_mode"
+    DATE_WINDOW_DAYS = "date_window_days"
+    MATCH_KEYWORD = "match_keyword"
     CREATED_AT = "created_at"
     UPDATED_AT = "updated_at"
 
@@ -111,6 +115,7 @@ class RECURRING_POSTINGS_COLUMNS(Enum):
     OCCURRENCE_DATE = "occurrence_date"
     POSTED_AT = "posted_at"
     ACKNOWLEDGED_AT = "acknowledged_at"
+    SOURCE = "source"
 
     def __str__(self):
         return self.value

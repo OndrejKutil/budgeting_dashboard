@@ -21,7 +21,9 @@ import type {
     FeatureFlag,
     ExtractionData,
     Recurring,
+    RecurringCandidate,
     RecurringNotification,
+    RecurringSuggestion,
     RecurringSummary,
     NetWorthTimeline,
     T212Connection,
@@ -333,8 +335,27 @@ export interface RecurringResponse {
 export interface RecurringNotificationsResponse {
     data: RecurringNotification[];
     count: number;
+    /** Occurrences matching couldn't decide on (feature flag recurring_matching). */
+    suggestions?: RecurringSuggestion[];
+    /** Occurrences linked automatically by this request: templates' next_date changed. */
+    matched_now?: number;
     success: boolean;
     message: string;
+}
+
+export interface RecurringCandidatesResponse {
+    data: RecurringCandidate[];
+    window_start: string;
+    window_end: string;
+    success: boolean;
+    message: string;
+}
+
+export interface RecurringLinkResponse {
+    success: boolean;
+    message: string;
+    next_date: string | null;
+    suggested_keyword: string | null;
 }
 
 export interface RecurringSuccessResponse {

@@ -30,7 +30,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { AutoPostedList } from '@/components/recurring/AutoPostedList';
+import { LinkTransactionDialog } from '@/components/recurring/LinkTransactionDialog';
+import { isApproximate, isFlexible, occurrenceWindow, recurringStatus } from '@/components/recurring/status';
 import { useRecurringNotifications } from '@/hooks/use-recurring-notifications';
+import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -42,6 +45,8 @@ import {
   Trash2,
   Loader2,
   CalendarIcon,
+  Link2,
+  SkipForward,
 } from 'lucide-react';
 import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { cn } from '@/lib/utils';
@@ -49,7 +54,7 @@ import { fieldLine } from '@/components/ui/field-line';
 import { toast } from '@/hooks/use-toast';
 import { getErrorMessage } from '@/lib/api/client';
 import { recurringApi, accountsApi, categoriesApi, fundsApi } from '@/lib/api/endpoints';
-import type { Recurring, CreateRecurringRequest, RecurringResponse } from '@/lib/api/types';
+import type { Recurring, CreateRecurringRequest, RecurringResponse, RecurringAmountMode, RecurringDateMode } from '@/lib/api/types';
 import type { ToggleRecurringRequest } from '@/lib/api/types/requests';
 import { isOptimistic, markOptimistic, optimisticQuery, patchById, tempUuid, withoutId } from '@/lib/optimistic';
 import { useUser } from '@/contexts/user-context';
@@ -87,6 +92,10 @@ interface FormData {
   notes: string;
   is_active: boolean;
   auto_post: boolean;
+  amount_mode: RecurringAmountMode;
+  date_mode: RecurringDateMode;
+  windowDaysRaw: string;
+  match_keyword: string;
 }
 
 const EMPTY_FORM: FormData = {
@@ -99,6 +108,10 @@ const EMPTY_FORM: FormData = {
   notes: '',
   is_active: true,
   auto_post: false,
+  amount_mode: 'exact',
+  date_mode: 'exact',
+  windowDaysRaw: '3',
+  match_keyword: '',
 };
 
 export default function RecurringPage() {
@@ -109,6 +122,8 @@ export default function RecurringPage() {
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [linkTarget, setLinkTarget] = useState<Recurring | null>(null);
+  const { enabled: matchingEnabled } = useFeatureFlag('recurring_matching');
 
   // Paused templates are listed too (their own section), so they can be switched back on.
   // The nav's due-count hook shares this key and params.
@@ -119,7 +134,7 @@ export default function RecurringPage() {
       return res;
     },
   });
-  const { notifications, dismissAll } = useRecurringNotifications();
+  const { notifications, suggestions, dismissAll } = useRecurringNotifications();
 
   const { data: accounts = [] } = useQuery({
     queryKey: ['accounts'],
@@ -167,6 +182,10 @@ export default function RecurringPage() {
           notes: payload.notes ?? null,
           is_active: payload.is_active ?? true,
           auto_post: payload.auto_post ?? false,
+          amount_mode: payload.amount_mode ?? 'exact',
+          date_mode: payload.date_mode ?? 'exact',
+          date_window_days: payload.date_window_days ?? null,
+          match_keyword: payload.match_keyword ?? null,
           created_at: null,
           updated_at: null,
         }),
@@ -258,6 +277,16 @@ export default function RecurringPage() {
     onError: (err) => toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.postFailed')), variant: 'destructive' }),
   });
 
+  const skipMutation = useMutation({
+    mutationFn: recurringApi.skip,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['recurring'] });
+      queryClient.invalidateQueries({ queryKey: ['budget'], refetchType: 'none' });
+      toast({ title: t('pages.recurring.matching.skipped') });
+    },
+    onError: (err) => toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.matching.skipFailed')), variant: 'destructive' }),
+  });
+
   const { errors: formErrors, show: showFormErrors, clear: clearFormError, reset: resetFormErrors } = useFormErrors<'amount' | 'account' | 'category' | 'nextDate'>();
 
   const closeModal = () => { setIsModalOpen(false); setSelected(null); setForm(EMPTY_FORM); setCalendarOpen(false); resetFormErrors(); };
@@ -274,6 +303,10 @@ export default function RecurringPage() {
       notes: r.notes ?? '',
       is_active: r.is_active ?? true,
       auto_post: r.auto_post ?? false,
+      amount_mode: r.amount_mode ?? 'exact',
+      date_mode: r.date_mode ?? 'exact',
+      windowDaysRaw: String(r.date_window_days ?? 3),
+      match_keyword: r.match_keyword ?? '',
     });
     setIsModalOpen(true);
   };
@@ -296,7 +329,14 @@ export default function RecurringPage() {
       next_date: toLocalDateString(form.next_date),
       notes: form.notes || undefined,
       is_active: form.is_active,
-      auto_post: form.auto_post,
+      // Always sent, even with matching off: PUT replaces the whole template.
+      auto_post: form.auto_post && form.amount_mode === 'exact' && form.date_mode === 'exact',
+      amount_mode: form.amount_mode,
+      date_mode: form.date_mode,
+      date_window_days: form.date_mode === 'window'
+        ? Math.min(15, Math.max(1, Math.round(Number(form.windowDaysRaw)) || 3))
+        : null,
+      match_keyword: form.match_keyword.trim() || null,
     };
     if (selected) {
       updateMutation.mutate({ id: selected.recurring_id_pk, data: payload });
@@ -308,14 +348,20 @@ export default function RecurringPage() {
     closeModal();
   };
 
+  // The matching fields show with the feature on, or when editing a template that already uses them.
+  const showMatchingFields = matchingEnabled || form.amount_mode !== 'exact' || form.date_mode !== 'exact' || !!form.match_keyword;
+  const formIsExact = form.amount_mode === 'exact' && form.date_mode === 'exact';
+
   const templates = recurringData?.data ?? [];
   const summary = recurringData?.summary;
   // Most overdue first among the due ones, soonest first among the upcoming ones.
   const byDate = (a: Recurring, b: Recurring) => a.next_date.localeCompare(b.next_date);
   const activeTemplates = templates.filter(r => r.is_active !== false);
   const pausedTemplates = templates.filter(r => r.is_active === false).sort(byDate);
-  const dueTemplates = activeTemplates.filter(r => daysDiff(r.next_date) <= 0).sort(byDate);
-  const upcomingTemplates = activeTemplates.filter(r => daysDiff(r.next_date) > 0).sort(byDate);
+  // Due: exact templates to post, and flexible ones whose window ended with nothing found.
+  // Flexible templates inside their window wait among the upcoming ones: matching handles them.
+  const dueTemplates = activeTemplates.filter(r => ['due', 'missed'].includes(recurringStatus(r))).sort(byDate);
+  const upcomingTemplates = activeTemplates.filter(r => ['waiting', 'upcoming'].includes(recurringStatus(r))).sort(byDate);
 
   const cadenceLabel = (c: string) => ({
     weekly: t('pages.recurring.weekly'),
@@ -338,10 +384,36 @@ export default function RecurringPage() {
     return `${when} · ${formatDate(new Date(`${dateStr}T12:00:00`), { day: 'numeric', month: 'short' })}`;
   };
 
+  const shortDate = (dateStr: string) => formatDate(new Date(`${dateStr}T12:00:00`), { day: 'numeric', month: 'short' });
+
+  /** The status line under the amount for a template whose date isn't fixed or amount is an estimate. */
+  const flexibleWhenText = (r: Recurring, status: ReturnType<typeof recurringStatus>) => {
+    const { start, end } = occurrenceWindow(r);
+    if (status === 'missed') return t('pages.recurring.matching.missed', { date: shortDate(end) });
+    if (status === 'waiting') return t('pages.recurring.matching.expectedBy', { date: shortDate(end) });
+    if ((r.date_mode ?? 'exact') === 'month') {
+      return t('pages.recurring.matching.expectedIn', {
+        month: formatDate(new Date(`${r.next_date}T12:00:00`), { month: 'long', year: 'numeric' }),
+      });
+    }
+    if ((r.date_mode ?? 'exact') === 'window') {
+      return t('pages.recurring.matching.expectedBetween', { start: shortDate(start), end: shortDate(end) });
+    }
+    return whenText(r.next_date);
+  };
+
+  const templateTitle = (r: Recurring) =>
+    r.notes || categories.find(c => c.categories_id_pk === r.category_id_fk)?.category_name || '—';
+
   const renderRow = (r: Recurring) => {
     const diff = daysDiff(r.next_date);
-    const isPaused = r.is_active === false;
-    const isDue = !isPaused && diff <= 0;
+    const status = recurringStatus(r);
+    const isPaused = status === 'paused';
+    const flexible = isFlexible(r);
+    // Exact templates are posted; flexible ones are only ever linked to the real transaction.
+    const canPost = status === 'due';
+    const isMissed = status === 'missed';
+    const hasAction = canPost || isMissed;
     const account = accounts.find(a => a.accounts_id_pk === r.account_id_fk);
     const category = categories.find(c => c.categories_id_pk === r.category_id_fk)?.category_name;
     const isPosting = postMutation.isPending && postMutation.variables === r.recurring_id_pk;
@@ -352,27 +424,32 @@ export default function RecurringPage() {
       account?.account_name,
       cadenceLabel(r.cadence),
       r.auto_post ? t('pages.recurring.autoBadge') : null,
+      isApproximate(r) ? t('pages.recurring.matching.approxBadge') : null,
     ].filter(Boolean).join(' · ');
-    const title = r.notes || category || '—';
+    const title = templateTitle(r);
+    const amountText = `${isApproximate(r) ? '~' : ''}${r.amount > 0 ? '+' : ''}${formatMoney(r.amount, account?.currency || userCurrency)}`;
+    const sideColour = isPaused
+      ? 'bg-transparent'
+      : isMissed || (canPost && diff < 0)
+        ? 'bg-destructive'
+        : canPost || status === 'waiting'
+          ? 'bg-primary'
+          : 'bg-muted-foreground/25';
 
     return (
       <li
         key={r.recurring_id_pk}
         className={cn(
-          // Phone: side line, text, amount, on/off switch, menu; a due row puts Post on a second
-          // line. From md: Post sits in its own column before the switch.
+          // Phone: side line, text, amount, on/off switch, menu; a row with an action puts its
+          // button on a second line. From md: the button sits in its own column before the switch.
           'grid grid-cols-[3px_minmax(0,1fr)_auto_auto_2rem] items-center gap-x-3.5 gap-y-3 border-b border-border py-4 md:gap-x-5',
-          isDue && 'md:grid-cols-[3px_minmax(0,1fr)_auto_auto_auto_2rem]',
+          hasAction && 'md:grid-cols-[3px_minmax(0,1fr)_auto_auto_auto_2rem]',
           pending && 'opacity-60',
         )}
       >
         <span
           aria-hidden="true"
-          className={cn(
-            'self-stretch rounded-[2px]',
-            isPaused ? 'bg-transparent' : diff < 0 ? 'bg-destructive' : diff === 0 ? 'bg-primary' : 'bg-muted-foreground/25',
-            isDue && 'row-span-2 md:row-span-1',
-          )}
+          className={cn('self-stretch rounded-[2px]', sideColour, hasAction && 'row-span-2 md:row-span-1')}
         />
         <div className={cn('min-w-0', isPaused && 'opacity-60')}>
           <div className="truncate text-base">{title}</div>
@@ -380,15 +457,13 @@ export default function RecurringPage() {
         </div>
         <div className={cn('text-right', isPaused && 'opacity-60')}>
           <div className={cn('whitespace-nowrap text-[1.0625rem] tabular-nums', r.amount > 0 && 'text-success')}>
-            <SensitiveValue>
-              {`${r.amount > 0 ? '+' : ''}${formatMoney(r.amount, account?.currency || userCurrency)}`}
-            </SensitiveValue>
+            <SensitiveValue>{amountText}</SensitiveValue>
           </div>
-          <div className={cn('whitespace-nowrap text-[0.8125rem]', isDue && diff < 0 ? 'text-destructive' : 'text-muted-foreground')}>
-            {isPaused ? t('pages.recurring.paused') : whenText(r.next_date)}
+          <div className={cn('whitespace-nowrap text-[0.8125rem]', isMissed || (canPost && diff < 0) ? 'text-destructive' : 'text-muted-foreground')}>
+            {isPaused ? t('pages.recurring.paused') : flexible ? flexibleWhenText(r, status) : whenText(r.next_date)}
           </div>
         </div>
-        {isDue && (
+        {canPost && (
           // Auto-post templates are also posted by the daily job; Post does it right away.
           <Button
             onClick={() => postMutation.mutate(r.recurring_id_pk)}
@@ -399,13 +474,24 @@ export default function RecurringPage() {
             {isPosting ? t('pages.recurring.posting') : t('pages.recurring.post')}
           </Button>
         )}
+        {isMissed && (
+          <Button
+            variant="outline"
+            onClick={() => setLinkTarget(r)}
+            disabled={pending}
+            className="col-span-3 col-start-2 row-start-2 h-10 px-4 md:col-span-1 md:col-start-4 md:row-start-1"
+          >
+            <Link2 aria-hidden="true" />
+            {t('pages.recurring.matching.linkAction')}
+          </Button>
+        )}
         <Switch
           checked={!isPaused}
           onCheckedChange={(on) => toggleMutation.mutate({ id: r.recurring_id_pk, data: { is_active: on } })}
           disabled={pending}
           aria-label={`${t('pages.recurring.active')}: ${title}`}
           title={isPaused ? t('pages.recurring.paused') : t('pages.recurring.active')}
-          className={cn('col-start-4 row-start-1', isDue && 'md:col-start-5')}
+          className={cn('col-start-4 row-start-1', hasAction && 'md:col-start-5')}
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -414,19 +500,34 @@ export default function RecurringPage() {
               size="icon"
               disabled={pending}
               aria-label={`${t('common.actions')}: ${title}`}
-              className={cn('col-start-5 row-start-1 h-8 w-8 text-muted-foreground', isDue && 'md:col-start-6')}
+              className={cn('col-start-5 row-start-1 h-8 w-8 text-muted-foreground', hasAction && 'md:col-start-6')}
             >
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuCheckboxItem
-              checked={r.auto_post}
-              onCheckedChange={(on) => toggleMutation.mutate({ id: r.recurring_id_pk, data: { auto_post: on === true } })}
-            >
-              {t('pages.recurring.autoPost')}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuSeparator />
+            {!flexible && (
+              <>
+                <DropdownMenuCheckboxItem
+                  checked={r.auto_post}
+                  onCheckedChange={(on) => toggleMutation.mutate({ id: r.recurring_id_pk, data: { auto_post: on === true } })}
+                >
+                  {t('pages.recurring.autoPost')}
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {(matchingEnabled || flexible) && !isPaused && (
+              <>
+                <DropdownMenuItem onClick={() => setLinkTarget(r)}>
+                  <Link2 className="mr-2 h-4 w-4" /> {t('pages.recurring.matching.linkAction')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => skipMutation.mutate(r.recurring_id_pk)}>
+                  <SkipForward className="mr-2 h-4 w-4" /> {t('pages.recurring.matching.skip')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem onClick={() => openEdit(r)}>
               <Pencil className="mr-2 h-4 w-4" /> {t('common.edit')}
             </DropdownMenuItem>
@@ -441,21 +542,33 @@ export default function RecurringPage() {
 
   const money = (value: number) => formatMoneyWhole(value, userCurrency);
   const countParts = (count: number) => new Intl.NumberFormat(locale).formatToParts(count);
+  const monthlyIn = summary?.monthly_income ?? 0;
+  // Before the backend sends the split, fall back to the old net total.
+  const monthlyOut = summary?.monthly_expense ?? Math.abs(summary?.monthly_total ?? 0);
   const summaryMetrics: Metric[] = [
     {
-      key: 'monthly',
-      label: t('pages.recurring.monthlyTotal'),
-      value: summary?.monthly_total ?? 0,
-      parts: formatMoneyParts(summary?.monthly_total ?? 0, userCurrency, 0),
-      note: t('pages.recurring.monthlyHint'),
+      key: 'monthly-out',
+      label: t('pages.recurring.monthlyOut'),
+      value: monthlyOut,
+      parts: formatMoneyParts(monthlyOut, userCurrency, 0),
+      note: t('pages.recurring.monthlyOutHint', { amount: money(monthlyOut * 12) }),
     },
-    {
-      key: 'annual',
-      label: t('pages.recurring.annualTotal'),
-      value: summary?.annual_total ?? 0,
-      parts: formatMoneyParts(summary?.annual_total ?? 0, userCurrency, 0),
-      note: t('pages.recurring.annualHint'),
-    },
+    // Only once there is recurring income to show; otherwise keep the annual figure.
+    monthlyIn > 0
+      ? {
+        key: 'monthly-in',
+        label: t('pages.recurring.monthlyIn'),
+        value: monthlyIn,
+        parts: formatMoneyParts(monthlyIn, userCurrency, 0),
+        note: t('pages.recurring.monthlyInHint'),
+      }
+      : {
+        key: 'annual',
+        label: t('pages.recurring.annualTotal'),
+        value: monthlyOut * 12,
+        parts: formatMoneyParts(monthlyOut * 12, userCurrency, 0),
+        note: t('pages.recurring.annualHint'),
+      },
     {
       key: 'templates',
       label: t('pages.recurring.templates'),
@@ -517,7 +630,7 @@ export default function RecurringPage() {
             <MetricGrid metrics={summaryMetrics} size="lg" className="grid-cols-2 lg:grid-cols-3" formatAmount={money} />
           </section>
 
-          {notifications.length > 0 && (
+          {notifications.length + suggestions.length > 0 && (
             <section aria-labelledby="recurring-auto-posted" className="mt-12 lg:mt-14">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-foreground/30 pb-3">
                 <div className="flex items-baseline gap-2.5">
@@ -525,16 +638,18 @@ export default function RecurringPage() {
                     {t('pages.recurring.notifications.title')}
                   </h2>
                   <span className="text-[0.8125rem] tabular-nums text-muted-foreground">
-                    {new Intl.NumberFormat(locale).format(notifications.length)}
+                    {new Intl.NumberFormat(locale).format(notifications.length + suggestions.length)}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => dismissAll()}
-                  className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  {t('pages.recurring.notifications.keepAll')}
-                </button>
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => dismissAll()}
+                    className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    {t('pages.recurring.notifications.keepAll')}
+                  </button>
+                )}
               </div>
               <p className="pt-3 text-[0.8125rem] text-muted-foreground">{t('pages.recurring.notifications.description')}</p>
               <AutoPostedList />
@@ -612,6 +727,21 @@ export default function RecurringPage() {
               </div>
             </Field>
 
+            {showMatchingFields && (
+              <Field htmlFor="recurring-amount-mode" label={t('pages.recurring.matching.amountMode')} hint={t('pages.recurring.matching.amountModeHint')}>
+                <Select
+                  value={form.amount_mode}
+                  onValueChange={v => setForm(f => ({ ...f, amount_mode: v as RecurringAmountMode }))}
+                >
+                  <SelectTrigger id="recurring-amount-mode"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="exact">{t('pages.recurring.matching.amountExact')}</SelectItem>
+                    <SelectItem value="approximate">{t('pages.recurring.matching.amountApproximate')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+
             {/* Account */}
             <Field htmlFor="recurring-account" label={t('common.account')} error={formErrors.account}>
               <AccountSelect
@@ -679,6 +809,36 @@ export default function RecurringPage() {
               </Popover>
             </Field>
 
+            {showMatchingFields && (
+              <div className="flex gap-4">
+                <Field htmlFor="recurring-date-mode" label={t('pages.recurring.matching.dateMode')} className="min-w-0 flex-1">
+                  <Select
+                    value={form.date_mode}
+                    onValueChange={v => setForm(f => ({ ...f, date_mode: v as RecurringDateMode }))}
+                  >
+                    <SelectTrigger id="recurring-date-mode"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="exact">{t('pages.recurring.matching.dateExact')}</SelectItem>
+                      <SelectItem value="window">{t('pages.recurring.matching.dateWindow')}</SelectItem>
+                      <SelectItem value="month">{t('pages.recurring.matching.dateMonth')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {form.date_mode === 'window' && (
+                  <Field htmlFor="recurring-window-days" label={t('pages.recurring.matching.windowDays')} className="w-32 shrink-0">
+                    <Input
+                      id="recurring-window-days"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="text-[16px] tabular-nums"
+                      value={form.windowDaysRaw}
+                      onChange={e => setForm(f => ({ ...f, windowDaysRaw: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
+                    />
+                  </Field>
+                )}
+              </div>
+            )}
+
             {/* Savings Fund */}
             <Field htmlFor="recurring-fund" label={t('pages.transactions.savingsFundOptional')}>
               <Select value={form.savings_fund_id_fk || 'none'} onValueChange={v => setForm(f => ({ ...f, savings_fund_id_fk: v === 'none' ? '' : v }))}>
@@ -702,11 +862,29 @@ export default function RecurringPage() {
               />
             </Field>
 
+            {showMatchingFields && (
+              <Field htmlFor="recurring-keyword" label={t('pages.recurring.matching.keyword')} hint={t('pages.recurring.matching.keywordHint')}>
+                <Input
+                  id="recurring-keyword"
+                  maxLength={100}
+                  placeholder={t('pages.recurring.matching.keywordPlaceholder')}
+                  value={form.match_keyword}
+                  onChange={e => setForm(f => ({ ...f, match_keyword: e.target.value }))}
+                />
+              </Field>
+            )}
+
             {/* Switches */}
             {([
-              { id: 'recurring-auto-post', key: 'auto_post', label: t('pages.recurring.autoPost'), hint: t('pages.recurring.autoPostHint') },
-              { id: 'recurring-active', key: 'is_active', label: t('pages.recurring.active'), hint: t('pages.recurring.activeHint') },
-            ] as const).map(({ id, key, label, hint }) => (
+              {
+                id: 'recurring-auto-post',
+                key: 'auto_post',
+                label: t('pages.recurring.autoPost'),
+                hint: formIsExact ? t('pages.recurring.autoPostHint') : t('pages.recurring.matching.autoPostExactOnly'),
+                disabled: !formIsExact,
+              },
+              { id: 'recurring-active', key: 'is_active', label: t('pages.recurring.active'), hint: t('pages.recurring.activeHint'), disabled: false },
+            ] as const).map(({ id, key, label, hint, disabled }) => (
               <div key={id} className="flex items-start justify-between gap-4 pt-1">
                 <div className="min-w-0">
                   <label htmlFor={id} className="text-sm font-medium">{label}</label>
@@ -714,7 +892,8 @@ export default function RecurringPage() {
                 </div>
                 <Switch
                   id={id}
-                  checked={form[key]}
+                  disabled={disabled}
+                  checked={form[key] && !disabled}
                   onCheckedChange={(on) => setForm(f => ({ ...f, [key]: on }))}
                   aria-describedby={`${id}-hint`}
                   className="mt-0.5"
@@ -732,6 +911,12 @@ export default function RecurringPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <LinkTransactionDialog
+        template={linkTarget}
+        name={linkTarget ? templateTitle(linkTarget) : ''}
+        onOpenChange={(open) => { if (!open) setLinkTarget(null); }}
+      />
 
       {/* Delete Confirm */}
       <Dialog open={deleteConfirmId !== null} onOpenChange={() => setDeleteConfirmId(null)}>
