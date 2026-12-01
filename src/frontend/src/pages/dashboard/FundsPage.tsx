@@ -323,6 +323,7 @@ export default function FundsPage() {
       label: t('pages.funds.last30Days'),
       value: change,
       parts: parts(change),
+      signed: true,
       note: t('pages.funds.last30DaysHint'),
     },
     ...(targetedFunds.length > 0

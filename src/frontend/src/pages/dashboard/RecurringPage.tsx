@@ -551,6 +551,7 @@ export default function RecurringPage() {
       label: t('pages.recurring.monthlyOut'),
       value: monthlyOut,
       parts: formatMoneyParts(monthlyOut, userCurrency, 0),
+      flow: 'out',
       note: t('pages.recurring.monthlyOutHint', { amount: money(monthlyOut * 12) }),
     },
     // Only once there is recurring income to show; otherwise keep the annual figure.
@@ -560,6 +561,7 @@ export default function RecurringPage() {
         label: t('pages.recurring.monthlyIn'),
         value: monthlyIn,
         parts: formatMoneyParts(monthlyIn, userCurrency, 0),
+        flow: 'in' as const,
         note: t('pages.recurring.monthlyInHint'),
       }
       : {

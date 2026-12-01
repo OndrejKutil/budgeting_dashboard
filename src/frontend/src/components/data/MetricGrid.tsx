@@ -31,6 +31,11 @@ export interface Metric {
   accent?: boolean;
   /** A change rather than a level: shown with "+" and green when positive. */
   signed?: boolean;
+  /**
+   * Money coming in or going out, passed as a positive amount: "in" shows "+" in green, "out"
+   * shows "−" in the normal colour (spending isn't an alarm in itself, so not red).
+   */
+  flow?: 'in' | 'out';
   comparison?: MetricComparison;
   /** Free line under the amount, used instead of `comparison` (caller handles colour and privacy). */
   note?: ReactNode;
@@ -119,7 +124,7 @@ export function MetricGrid({ metrics, className, size = 'md', formatAmount }: Me
                 'leading-[1.15] tracking-[-0.03em]',
                 metric.value < 0
                   ? 'text-destructive'
-                  : metric.signed && metric.value > 0
+                  : (metric.signed || metric.flow === 'in') && metric.value > 0
                     ? 'text-success'
                     : metric.accent
                       ? 'text-primary'
@@ -127,7 +132,8 @@ export function MetricGrid({ metrics, className, size = 'md', formatAmount }: Me
               )}
             >
               <SensitiveValue>
-                {metric.signed && metric.value > 0 && '+'}
+                {(metric.signed || metric.flow === 'in') && metric.value > 0 && '+'}
+                {metric.flow === 'out' && metric.value > 0 && '−'}
                 <FigureParts parts={metric.parts} currencyScale="0.55em" />
               </SensitiveValue>
             </div>
