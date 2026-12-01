@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { recurringApi } from '@/lib/api/endpoints';
-import { daysDiff } from '@/lib/dates';
+import { needsAction } from '@/components/recurring/status';
 import { useUser } from '@/contexts/user-context';
 import { useFeatureFlags } from '@/hooks/use-feature-flag';
 import { navGroups, type NavGroup } from './nav-config';
@@ -15,7 +15,7 @@ export function useVisibleNavGroups(): readonly NavGroup[] {
   }));
 }
 
-/** Number of recurring transactions that are due today or overdue. */
+/** Number of recurring templates that need the user: due or overdue, or flexible and not found. */
 export function useDueRecurringCount(): number {
   const { currency: userCurrency } = useUser();
   const { data } = useQuery({
@@ -24,5 +24,5 @@ export function useDueRecurringCount(): number {
     queryFn: async () => recurringApi.getAll({ base_currency: userCurrency, include_inactive: true }),
     staleTime: 5 * 60 * 1000,
   });
-  return (data?.data ?? []).filter((r) => r.is_active !== false && daysDiff(r.next_date) <= 0).length;
+  return (data?.data ?? []).filter(needsAction).length;
 }

@@ -1,6 +1,12 @@
 import { apiClient } from '../client';
 import type { Recurring } from '../types/base';
-import type { RecurringNotificationsResponse, RecurringResponse, RecurringSuccessResponse } from '../types/responses';
+import type {
+    RecurringCandidatesResponse,
+    RecurringLinkResponse,
+    RecurringNotificationsResponse,
+    RecurringResponse,
+    RecurringSuccessResponse,
+} from '../types/responses';
 import type { CreateRecurringRequest, ToggleRecurringRequest, UpdateRecurringRequest } from '../types/requests';
 
 export const recurringApi = {
@@ -37,7 +43,11 @@ export const recurringApi = {
         return response.data;
     },
 
-    /** Auto-posted occurrences not yet dismissed, from the last `days` days (backend default 7). */
+    /**
+     * Auto-posted or matched occurrences not yet dismissed, from the last `days` days (backend
+     * default 7). With recurring matching on, the backend matches first, so this also returns
+     * the occurrences it needs the user to decide on.
+     */
     getNotifications: async () => {
         const response = await apiClient.get<RecurringNotificationsResponse>('/recurring/notifications');
         return response.data;
@@ -50,6 +60,29 @@ export const recurringApi = {
 
     ackAllNotifications: async () => {
         const response = await apiClient.post<RecurringSuccessResponse>('/recurring/notifications/ack-all', {});
+        return response.data;
+    },
+
+    /** Undo a match: the transaction stays, the occurrence is open again. */
+    unlink: async (postingId: string) => {
+        const response = await apiClient.post<RecurringSuccessResponse>(`/recurring/notifications/${postingId}/unlink`, {});
+        return response.data;
+    },
+
+    /** Transactions that could be the template's current occurrence, best first. */
+    getCandidates: async (id: string) => {
+        const response = await apiClient.get<RecurringCandidatesResponse>(`/recurring/${id}/candidates`);
+        return response.data;
+    },
+
+    link: async (id: string, transactionId: string) => {
+        const response = await apiClient.post<RecurringLinkResponse>(`/recurring/${id}/link`, { transaction_id: transactionId });
+        return response.data;
+    },
+
+    /** It didn't happen this time: move on to the next occurrence. */
+    skip: async (id: string) => {
+        const response = await apiClient.post<RecurringSuccessResponse>(`/recurring/${id}/skip`, {});
         return response.data;
     },
 };

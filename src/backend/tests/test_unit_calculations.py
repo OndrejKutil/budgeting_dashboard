@@ -352,3 +352,136 @@ def test_fund_metrics_future_dated_counts_in_amount_not_flow(past_and_future_tra
     metrics = calculate_fund_metrics(past_and_future_transactions)["fund-1"]
     assert metrics["current_amount"] == 600.0
     assert metrics["net_flow_30d"] == 100.0
+
+
+# ================================================================================================
+#                                   Budget: whole-month actuals + "Not in plan"
+# ================================================================================================
+
+from backend.helper.calculations.budgets_calc import _apply_month_actuals  # noqa: E402
+
+
+def _tx(tx_id, cat_id, amount, cat_type, cat_name="Cat"):
+    return {
+        "id_pk": tx_id,
+        "category_id_fk": cat_id,
+        "amount": Decimal(str(amount)),
+        "dim_categories_users": {"type": cat_type, "category_name": cat_name},
+    }
+
+
+def test_month_actuals_and_unplanned_rows():
+    plan = [
+        BudgetPlanRow(group="income", name="Salary", amount=Decimal("45000"), category_ids=[1]),
+        BudgetPlanRow(group="expense", name="Groceries", amount=Decimal("6000"), category_ids=[2]),
+        # Tag row: only claims tagged transactions in category 3
+        BudgetPlanRow(group="expense", name="Holiday fuel", amount=Decimal("1000"), category_ids=[3], tags=[7]),
+    ]
+    txs = [
+        _tx("a", 1, 46000, "income", "Salary"),
+        _tx("b", 2, -4000, "expense", "Groceries"),
+        _tx("c", 3, -800, "expense", "Fuel"),          # tagged -> covered by the tag row
+        _tx("d", 3, -500, "expense", "Fuel"),          # untagged -> unplanned
+        _tx("e", 4, -1450, "expense", "Gifts"),        # unplanned
+        _tx("f", 4, -200, "expense", "Gifts"),         # unplanned
+        _tx("g", 5, -300, "expense", "Refunded"),      # purchase ...
+        _tx("h", 5, 300, "expense", "Refunded"),       # ... and refund: nets to zero, hidden
+        _tx("i", 6, -2000, "saving", "Emergency"),     # unplanned saving
+        _tx("j", 8, -9999, "transfer", "Transfer"),    # never counted
+        _tx("k", 9, 500, "income", "Side gig"),        # unplanned income
+    ]
+    tag_map = {"c": {7}}
+
+    view = _calculate_budget_view(plan, {}, 12, 2026)
+    _apply_month_actuals(view, plan, txs, tag_map)
+
+    s = view.summary
+    assert s.actual_income == Decimal("46500")
+    assert s.actual_expense == Decimal("6950")  # 4000 + 800 + 500 + 1650 + 0
+    assert s.actual_savings == Decimal("2000")
+    assert s.actual_investments == Decimal("0")
+    assert s.actual_remaining == Decimal("46500") - Decimal("6950") - Decimal("2000")
+
+    by_cat = {r.category_id: r for r in view.unplanned_rows}
+    assert set(by_cat) == {3, 4, 6, 9}
+    assert by_cat[3].actual_amount == Decimal("500") and by_cat[3].transaction_count == 1
+    assert by_cat[4].actual_amount == Decimal("1650") and by_cat[4].name == "Gifts"
+    assert by_cat[6].group == "saving" and by_cat[6].actual_amount == Decimal("2000")
+    assert by_cat[9].group == "income" and by_cat[9].actual_amount == Decimal("500")
+    # Sorted by group, then biggest first
+    expense = [r.category_id for r in view.unplanned_rows if r.group == "expense"]
+    assert expense == [4, 3]
+
+
+def test_month_actuals_without_plan_lists_everything():
+    view = _calculate_budget_view([], {}, 1, 2027)
+    _apply_month_actuals(view, [], [_tx("a", 2, -100, "expense", "Groceries")], {})
+    assert [r.category_id for r in view.unplanned_rows] == [2]
+    assert view.summary.total_expense == 0
+    assert view.summary.actual_expense == Decimal("100")
+
+
+# ================================================================================================
+#                                   Budget: Fixed (from Recurring)
+# ================================================================================================
+
+from datetime import date as _date  # noqa: E402
+
+from backend.helper.calculations.budgets_calc import build_fixed_rows  # noqa: E402
+
+
+def _tpl(id, amount, next_date, cadence="monthly", ctype="expense", notes=None, active=True, **kw):
+    row = {
+        "recurring_id_pk": id, "account_id_fk": "a", "category_id_fk": 1, "amount": amount,
+        "cadence": cadence, "next_date": next_date, "notes": notes, "is_active": active,
+        "amount_mode": "exact", "date_mode": "exact", "date_window_days": None, "match_keyword": None,
+        "dim_categories_users": {"category_name": f"Cat {id}", "type": ctype},
+        "dim_accounts": {"currency": "CZK"},
+    }
+    row.update(kw)
+    return row
+
+
+def test_fixed_rows_done_projected_and_grouped():
+    start, end, today = _date(2026, 12, 1), _date(2026, 12, 31), _date(2026, 12, 14)
+    templates = [
+        _tpl("gym", -990, "2027-01-01", notes="Gym"),                   # December's done (linked)
+        _tpl("netflix", -329, "2026-12-15", notes="Netflix"),           # ahead
+        _tpl("phone", -450, "2026-12-03"),                              # exact, date passed, not posted
+        _tpl("salary", 45000, "2026-12-10", ctype="income", notes="Salary",
+             amount_mode="approximate", date_mode="month"),             # waiting all month
+        _tpl("weekly", -100, "2026-12-07", cadence="weekly", ctype="saving"),
+        _tpl("yearly", -1200, "2027-03-01", cadence="yearly"),          # not this month
+        _tpl("paused", -50, "2026-12-20", active=False),
+        _tpl("move", -5000, "2026-12-20", ctype="transfer"),            # transfers never budget
+    ]
+    done = [("gym", _date(2026, 12, 1), Decimal("-990"))]
+    rows = build_fixed_rows(templates, done, start, end, today, lambda amount, cur: amount)
+
+    by = {(r.recurring_id, r.occurrence_date): r for r in rows}
+    gym = by[("gym", _date(2026, 12, 1))]
+    assert gym.status == "done" and gym.actual_amount == Decimal("990") and gym.planned_amount == Decimal("990")
+    assert by[("netflix", _date(2026, 12, 15))].status == "upcoming"
+    assert by[("phone", _date(2026, 12, 3))].status == "due"
+    salary = by[("salary", _date(2026, 12, 10))]
+    assert salary.group == "income" and salary.status == "upcoming" and salary.approximate
+    weekly = [r for r in rows if r.recurring_id == "weekly"]
+    assert [r.occurrence_date.day for r in weekly] == [7, 14, 21, 28]
+    assert weekly[0].group == "saving" and weekly[0].status == "due" and weekly[2].status == "upcoming"
+    assert not any(r.recurring_id in ("yearly", "paused", "move") for r in rows)
+    assert rows == sorted(rows, key=lambda r: (r.occurrence_date, r.name))
+
+
+def test_linked_transactions_leave_plan_rows_and_unplanned():
+    plan = [BudgetPlanRow(group="expense", name="Sport", amount=Decimal("1000"), category_ids=[2])]
+    txs = [
+        _tx("gym-tx", 2, -990, "expense", "Sport"),     # linked to the gym template
+        _tx("shoes", 2, -600, "expense", "Sport"),
+        _tx("sub", 3, -329, "expense", "Subscriptions"),  # linked, category has no row
+    ]
+    view = _calculate_budget_view(plan, {2: Decimal("-600")}, 12, 2026)
+    _apply_month_actuals(view, plan, txs, {}, {"gym-tx", "sub"})
+    assert view.expense_rows[0].actual_amount == Decimal("600")
+    assert view.unplanned_rows == []
+    # The month's real totals still include everything.
+    assert view.summary.actual_expense == Decimal("1919")

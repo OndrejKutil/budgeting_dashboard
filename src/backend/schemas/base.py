@@ -245,6 +245,10 @@ class RecurringData(BaseModel):
     notes: str | None = Field(None, description="Notes")
     is_active: bool | None = Field(True, description="Whether template is active")
     auto_post: bool = Field(False, description="Post due occurrences automatically (daily job)")
+    amount_mode: Literal["exact", "approximate"] = Field("exact", description="approximate: the amount is an estimate")
+    date_mode: Literal["exact", "window", "month"] = Field("exact", description="How precise next_date is")
+    date_window_days: int | None = Field(None, description="± days around next_date when date_mode is 'window'")
+    match_keyword: str | None = Field(None, description="Text looked for in a transaction's notes when matching")
     created_at: datetime | None = Field(None, description="Created at")
     updated_at: datetime | None = Field(None, description="Updated at")
 
@@ -252,17 +256,43 @@ class RecurringData(BaseModel):
 
 
 class RecurringNotification(BaseModel):
-    """An occurrence the daily job posted automatically, not yet dismissed by the user."""
+    """
+    An occurrence the daily job posted automatically (source 'auto') or the backend linked to an
+    existing transaction (source 'matched'), not yet dismissed by the user.
+    """
     posting_id: str = Field(..., description="fct_recurring_postings ID (used to dismiss)")
     recurring_id: str = Field(..., description="Template that produced the transaction")
     transaction_id: str = Field(..., description="The posted transaction")
     occurrence_date: Date = Field(..., description="Due date the transaction was posted for")
     posted_at: datetime = Field(..., description="When the job posted it")
     transaction: TransactionData = Field(..., description="The posted transaction as it is now (incl. tags)")
+    source: Literal["auto", "manual", "matched"] = Field("auto", description="How the occurrence was recorded")
+    template_name: str | None = Field(None, description="The template's notes, or its category name")
+
+
+class RecurringCandidate(BaseModel):
+    """A transaction that could be a template's occurrence, with the signals it matched on."""
+    transaction: TransactionData = Field(..., description="The candidate transaction")
+    score: int = Field(..., description="Number of signals matched (0-4)")
+    category_match: bool = Field(..., description="Same category as the template")
+    keyword_match: bool = Field(..., description="The template's keyword appears in the notes")
+    amount_match: bool = Field(..., description="Amount within tolerance of the template's")
+    account_match: bool = Field(..., description="Same account as the template")
+
+
+class RecurringSuggestion(BaseModel):
+    """An occurrence with more than one plausible transaction (or only weak ones): the user picks."""
+    recurring_id: str = Field(..., description="Template")
+    template_name: str = Field(..., description="The template's notes, or its category name")
+    occurrence_date: Date = Field(..., description="The occurrence (the template's next_date)")
+    expected_amount: Decimal = Field(..., description="The template's amount")
+    candidates: list[RecurringCandidate] = Field(..., description="Best first")
 
 
 class RecurringSummary(BaseModel):
     monthly_total: float = Field(..., description="Sum of all active recurring amounts normalized to monthly")
+    monthly_income: float = Field(0.0, description="Active incoming templates, normalized to monthly (positive)")
+    monthly_expense: float = Field(0.0, description="Active outgoing templates, normalized to monthly (positive)")
     annual_total: float = Field(..., description="Sum of all active recurring amounts normalized to yearly")
     base_currency: str = Field(..., description="Currency used for totals")
 
@@ -725,6 +755,37 @@ class BudgetSummaryResponse(BaseModel):
     total_savings: Decimal = Field(..., description="Total budgeted savings")
     total_investments: Decimal = Field(..., description="Total budgeted investments")
     remaining_budget: Decimal = Field(..., description="Remaining budget after expenses, savings, and investments")
+    # Actuals for the WHOLE month, by category type (transfer/exclude left out), whether or not a
+    # plan row covers them. None when the view was computed without the month's transactions.
+    actual_income: Decimal | None = Field(None, description="Income actually received this month")
+    actual_expense: Decimal | None = Field(None, description="Expenses actually spent this month")
+    actual_savings: Decimal | None = Field(None, description="Amount actually saved this month")
+    actual_investments: Decimal | None = Field(None, description="Amount actually invested this month")
+    actual_remaining: Decimal | None = Field(None, description="Actual income minus expenses, savings and investments")
+
+
+class FixedRowResponse(BaseModel):
+    """
+    One occurrence of a recurring template in the budget's month ("Fixed (from Recurring)").
+    Planned from the template, actual from the transaction linked to the occurrence.
+    """
+    recurring_id: str = Field(..., description="Template")
+    name: str = Field(..., description="The template's notes, or its category name")
+    group: str = Field(..., description="Budget group: income, expense, saving or investment")
+    occurrence_date: Date = Field(..., description="The occurrence's date")
+    planned_amount: Decimal = Field(..., description="The template's amount in base currency (positive)")
+    actual_amount: Decimal | None = Field(None, description="The linked transaction's amount (positive), if linked")
+    status: Literal["done", "due", "upcoming"] = Field(..., description="Linked, past its date/window, or still ahead")
+    approximate: bool = Field(False, description="The planned amount is an estimate")
+
+
+class UnplannedRowResponse(BaseModel):
+    """Real activity in a category that no plan row covers ("Not in plan")."""
+    category_id: int = Field(..., description="Category the uncovered transactions belong to")
+    name: str = Field(..., description="Category name")
+    group: str = Field(..., description="Budget group: income, expense, saving or investment")
+    actual_amount: Decimal = Field(..., description="Signed like a plan row's actual (spending is positive)")
+    transaction_count: int = Field(..., description="Number of uncovered transactions")
 
 # ================================================================================================
 #                                   Internal Json Schemas

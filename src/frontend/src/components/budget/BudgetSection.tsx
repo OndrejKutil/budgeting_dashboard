@@ -11,7 +11,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ChevronRight, GripVertical, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, GripVertical, Plus, Repeat, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -23,7 +23,18 @@ import { useUser } from '@/contexts/user-context';
 import { cn } from '@/lib/utils';
 import type { Category, Tag } from '@/lib/api/types/base';
 import { BudgetRowFilters } from './BudgetRowFilters';
-import { budgetMoney, isRowInvalid, parseAmount, rowDelta, type BudgetGroup, type LocalBudgetRow } from './budget-rows';
+import {
+    budgetMoney,
+    fixedActual,
+    fixedPlanned,
+    isRowInvalid,
+    parseAmount,
+    rowDelta,
+    type BudgetGroup,
+    type FixedRow,
+    type LocalBudgetRow,
+    type UnplannedRow,
+} from './budget-rows';
 
 export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags'>>;
 
@@ -31,6 +42,10 @@ interface SectionProps {
     title: string;
     group: BudgetGroup;
     rows: LocalBudgetRow[];
+    /** Categories with activity this month that no row covers. */
+    unplanned: UnplannedRow[];
+    /** This month's recurring occurrences in this group (empty with recurring matching off). */
+    fixed: FixedRow[];
     totalIncome: number;
     categories: Category[];
     tags: Tag[];
@@ -40,6 +55,7 @@ interface SectionProps {
     onUpdate: (id: string, patch: RowPatch) => void;
     onRemove: (id: string) => void;
     onReorder: (rows: LocalBudgetRow[]) => void;
+    onAddUnplanned: (item: UnplannedRow) => void;
 }
 
 // Desktop column template, shared by the column header, section rows and item rows so they line up.
@@ -83,7 +99,7 @@ export function BudgetColumnHeader() {
 }
 
 export function BudgetSection(props: SectionProps) {
-    const { title, group, rows, totalIncome, open, onOpenChange, onAdd, onReorder } = props;
+    const { title, group, rows, unplanned, fixed, totalIncome, open, onOpenChange, onAdd, onReorder, onAddUnplanned } = props;
     const { formatNumber, currency, t } = useUser();
     const [focusId, setFocusId] = useState<string | null>(null);
 
@@ -95,10 +111,13 @@ export function BudgetSection(props: SectionProps) {
     const planned = includedTotal(rows, r => {
         const n = parseAmount(r.amount);
         return Number.isFinite(n) ? n : 0;
-    });
+    }) + fixedPlanned(fixed);
     const tracked = rows.filter(r => r.include_in_total && r.actual != null);
-    const actual = includedTotal(tracked, r => r.actual);
-    const trackedPlanned = includedTotal(tracked, r => parseAmount(r.amount) || 0);
+    // The group's actual is everything that happened in it: tracked rows plus what no row covers.
+    const unplannedTotal = unplanned.reduce((sum, u) => sum + u.actual, 0);
+    const actual = includedTotal(tracked, r => r.actual) + unplannedTotal + fixedActual(fixed);
+    const hasActual = tracked.length > 0 || unplanned.length > 0 || fixed.some(f => f.actual != null);
+    const trackedPlanned = includedTotal(tracked, r => parseAmount(r.amount) || 0) + fixedPlanned(fixed);
     const pctOfIncome = totalIncome > 0 ? planned / totalIncome : 0;
     const actualOver = group === 'expense' && actual > trackedPlanned;
 
@@ -151,7 +170,7 @@ export function BudgetSection(props: SectionProps) {
                         <SensitiveValue>{budgetMoney(planned, currency)}</SensitiveValue>
                     </span>
                     <span className={cn('text-right', actualOver && 'text-destructive')}>
-                        {tracked.length > 0 && (
+                        {hasActual && (
                             <>
                                 <span className="mr-1.5 text-[0.75rem] font-normal text-muted-foreground lg:hidden">{t('metrics.actual')}</span>
                                 <SensitiveValue>{budgetMoney(actual, currency)}</SensitiveValue>
@@ -162,6 +181,7 @@ export function BudgetSection(props: SectionProps) {
             </div>
 
             <CollapsibleContent>
+                {fixed.length > 0 && <FixedGroup items={fixed} group={group} />}
                 {rows.length === 0 ? (
                     <div className="flex flex-wrap items-baseline gap-x-3 py-2.5 text-[0.84375rem] text-muted-foreground lg:pl-8">
                         <span>{t('pages.budgetMaker.noItems')}</span>
@@ -184,6 +204,7 @@ export function BudgetSection(props: SectionProps) {
                         <div className="pt-2.5 lg:pl-8">{addButton}</div>
                     </>
                 )}
+                {unplanned.length > 0 && <UnplannedList items={unplanned} onAdd={onAddUnplanned} />}
             </CollapsibleContent>
         </Collapsible>
     );
@@ -421,5 +442,185 @@ function DiffCell({ row, group }: { row: LocalBudgetRow; group: BudgetGroup }) {
         )}>
             {over ? t('pages.budgetMaker.overAmount', { amount }) : amount}
         </SensitiveValue>
+    );
+}
+
+/**
+ * "Not in plan": categories with real activity this month that no row covers. Greyed and
+ * read-only; the plus turns one into a plan row pre-filled with what happened so far.
+ */
+function UnplannedList({ items, onAdd }: { items: UnplannedRow[]; onAdd: (item: UnplannedRow) => void }) {
+    const { currency, locale, t } = useUser();
+    const isDesktop = useIsDesktop();
+
+    const countText = (n: number) => {
+        const category = new Intl.PluralRules(locale).select(n);
+        const key = category === 'one' ? 'pages.budgetMaker.txCountOne'
+            : category === 'few' ? 'pages.budgetMaker.txCountFew'
+            : 'pages.budgetMaker.txCountMany';
+        return t(key, { count: n });
+    };
+
+    return (
+        <div className="mt-3">
+            <p className="pb-1 pt-1.5 text-[0.8125rem] text-muted-foreground lg:pl-8">
+                {t('pages.budgetMaker.notInPlan')}
+            </p>
+            {items.map(u => {
+                const name = <span className="truncate text-[0.9375rem]">{u.name}</span>;
+                const meta = <span className="truncate text-[0.8125rem] text-muted-foreground/70">{countText(u.count)}</span>;
+                const amount = (
+                    <SensitiveValue className="block whitespace-nowrap text-right text-[0.90625rem]">
+                        {budgetMoney(u.actual, currency)}
+                    </SensitiveValue>
+                );
+                const add = (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t('pages.budgetMaker.addToPlanNamed', { name: u.name })}
+                                className="h-8 w-8 max-lg:h-10 max-lg:w-10 text-muted-foreground/70 hover:text-foreground"
+                                onClick={() => onAdd(u)}
+                            >
+                                <Plus className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t('pages.budgetMaker.addToPlan')}</TooltipContent>
+                    </Tooltip>
+                );
+
+                return (
+                    <div key={u.categoryId} className="border-b border-dashed border-border text-muted-foreground">
+                        {isDesktop ? (
+                            <div className={cn('py-1.5', GRID)}>
+                                <span />
+                                <span className="flex h-9 min-w-0 items-center">{name}</span>
+                                <span className="flex min-w-0 items-center">{meta}</span>
+                                <span className="text-right text-[0.90625rem] text-muted-foreground/50">–</span>
+                                {amount}
+                                <span />
+                                <span />
+                                {add}
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-3 py-2 pl-7">
+                                <div className="flex min-w-0 flex-1 flex-col">
+                                    {name}
+                                    {meta}
+                                </div>
+                                {amount}
+                                {add}
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+/**
+ * "Fixed (from Recurring)": this month's recurring occurrences, one collapsed line with the
+ * totals; expanding lists each occurrence with its status. Read-only, since the amounts come
+ * from the Recurring page. Their transactions are left out of the rows below, so a row like
+ * "Sport" only counts what was spent on top of them.
+ */
+function FixedGroup({ items, group }: { items: FixedRow[]; group: BudgetGroup }) {
+    const { currency, formatDate, t } = useUser();
+    const [open, setOpen] = useState(false);
+    const isDesktop = useIsDesktop();
+    const planned = fixedPlanned(items);
+    const actual = fixedActual(items);
+    const done = items.filter(f => f.status === 'done').length;
+    const day = (s: string) => formatDate(new Date(`${s}T12:00:00`), { day: 'numeric', month: 'short' });
+    const doneText = t(group === 'income' ? 'pages.budgetMaker.fixedReceived' : 'pages.budgetMaker.fixedPaid', {
+        done,
+        total: items.length,
+    });
+    const money = (v: number, approx = false) => `${approx ? '≈ ' : ''}${budgetMoney(v, currency)}`;
+
+    const statusText = (f: FixedRow) =>
+        f.status === 'done'
+            ? day(f.date)
+            : f.status === 'due'
+                ? t('pages.budgetMaker.fixedDue', { date: day(f.date) })
+                : day(f.date);
+
+    const header = (
+        <CollapsibleTrigger asChild>
+            <button
+                type="button"
+                className="group flex min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+                <ChevronRight
+                    className={cn('h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:text-foreground', open && 'rotate-90')}
+                    aria-hidden="true"
+                />
+                <Repeat className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate text-[0.9375rem]">{t('pages.budgetMaker.fixedTitle')}</span>
+                <span className="shrink-0 text-[0.8125rem] tabular-nums text-muted-foreground">{items.length}</span>
+            </button>
+        </CollapsibleTrigger>
+    );
+
+    return (
+        <Collapsible open={open} onOpenChange={setOpen} className="border-b border-border">
+            {isDesktop ? (
+                <div className={cn('py-2.5', GRID)}>
+                    <span />
+                    <div className="min-w-0 lg:col-span-2">{header}</div>
+                    <SensitiveValue className="block whitespace-nowrap text-right text-[0.96875rem] tabular-nums">{money(planned)}</SensitiveValue>
+                    <SensitiveValue className="block whitespace-nowrap text-right text-[0.90625rem] text-muted-foreground">
+                        {done > 0 ? money(actual) : '–'}
+                    </SensitiveValue>
+                    <span className="col-span-3 truncate text-right text-[0.8125rem] text-muted-foreground">{doneText}</span>
+                </div>
+            ) : (
+                <div className="space-y-1 py-3">
+                    {header}
+                    <div className="flex flex-wrap items-baseline gap-x-5 pl-6 text-[0.8125rem] text-muted-foreground">
+                        <span>{t('metrics.planned')} <SensitiveValue className="text-foreground">{money(planned)}</SensitiveValue></span>
+                        {done > 0 && <span>{t('metrics.actual')} <SensitiveValue>{money(actual)}</SensitiveValue></span>}
+                        <span>{doneText}</span>
+                    </div>
+                </div>
+            )}
+            <CollapsibleContent>
+                <ul className="pb-2">
+                    {items.map(f => (
+                        <li
+                            key={f.key}
+                            className={cn(
+                                'text-[0.875rem]',
+                                isDesktop ? cn('py-1', GRID) : 'flex items-center gap-3 py-1.5 pl-6',
+                            )}
+                        >
+                            {isDesktop && <span />}
+                            <span className="flex min-w-0 items-center gap-1.5 lg:pl-6">
+                                {f.status === 'done'
+                                    ? <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+                                    : <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                                <span className="truncate">{f.name}</span>
+                            </span>
+                            <span className={cn(
+                                'truncate text-[0.8125rem]',
+                                f.status === 'due' ? 'text-destructive' : 'text-muted-foreground',
+                                !isDesktop && 'ml-auto',
+                            )}>
+                                {statusText(f)}
+                            </span>
+                            <SensitiveValue className="block whitespace-nowrap text-right tabular-nums">{money(f.planned, f.approximate)}</SensitiveValue>
+                            {isDesktop && (
+                                <SensitiveValue className="block whitespace-nowrap text-right text-muted-foreground">
+                                    {f.actual != null ? money(f.actual) : '–'}
+                                </SensitiveValue>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            </CollapsibleContent>
+        </Collapsible>
     );
 }

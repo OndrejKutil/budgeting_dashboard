@@ -58,12 +58,18 @@ import {
     countRows,
     createEmptyRow,
     emptyRows,
+    fixedFromResponse,
+    fixedPlanned,
     mergeActuals,
     parseAmount,
+    rowFromUnplanned,
     rowsFromResponse,
+    unplannedFromResponse,
+    visibleUnplanned,
     type BudgetGroup,
     type LocalBudgetRow,
     type RowsByGroup,
+    type UnplannedRow,
 } from '@/components/budget/budget-rows';
 
 const MONTHS = [
@@ -180,6 +186,13 @@ export default function BudgetMaker() {
 
     const isEmpty = ready && countRows(rows) === 0;
 
+    // "Not in plan" comes straight from the server view (autosave keeps the cache fresh); rows the
+    // user just added for a category hide it right away instead of after the save round-trip.
+    const serverUnplanned = useMemo(() => unplannedFromResponse(budgetData?.data), [budgetData]);
+    const unplanned = useMemo(() => visibleUnplanned(serverUnplanned, rows), [serverUnplanned, rows]);
+    // Recurring occurrences this month (recurring matching on): planned from the templates.
+    const fixed = useMemo(() => fixedFromResponse(budgetData?.data), [budgetData]);
+
     // Offer "copy from last month" when this month is empty.
     const { data: prevBudget } = useQuery({
         queryKey: ['budget', prevPeriod.month, prevPeriod.year],
@@ -231,6 +244,12 @@ export default function BudgetMaker() {
         });
     };
 
+    const addUnplanned = (item: UnplannedRow) => {
+        const row = rowFromUnplanned(item);
+        setGroup(item.group, list => [...list, row]);
+        setOpenSections(prev => ({ ...prev, [item.group]: true }));
+    };
+
     const copyFromPrevious = () => {
         if (!prevBudget?.data) return;
         setRows(cloneRowsForNewMonth(prevBudget.data));
@@ -241,8 +260,9 @@ export default function BudgetMaker() {
     const calculateTotal = (list: LocalBudgetRow[]) =>
         list.filter(r => r.include_in_total).reduce((sum, r) => sum + (parseAmount(r.amount) || 0), 0);
 
-    const totalIncome = calculateTotal(rows.income);
-    const totalAllocated = calculateTotal(rows.expense) + calculateTotal(rows.saving) + calculateTotal(rows.investment);
+    const totalIncome = calculateTotal(rows.income) + fixedPlanned(fixed.income);
+    const totalAllocated = calculateTotal(rows.expense) + calculateTotal(rows.saving) + calculateTotal(rows.investment)
+        + fixedPlanned(fixed.expense) + fixedPlanned(fixed.saving) + fixedPlanned(fixed.investment);
     const remainingBudget = totalIncome - totalAllocated;
 
     // ---- Budget-level mutations ------------------------------------------------------
@@ -325,6 +345,19 @@ export default function BudgetMaker() {
             over: figure(Math.abs(remainingBudget), 'text-destructive'),
         },
     );
+
+    // And what really happened this month, planned or not (only once there is any activity).
+    const s = budgetData?.data?.summary;
+    const num = (v: number | string | null | undefined) => (v == null ? 0 : Number(v) || 0);
+    const actualIn = num(s?.actual_income);
+    const actualOut = num(s?.actual_expense) + num(s?.actual_savings) + num(s?.actual_investments);
+    const actualLeft = num(s?.actual_remaining);
+    const hasActuals = s?.actual_income != null && (Math.abs(actualIn) > 0.005 || Math.abs(actualOut) > 0.005);
+    const actualSummary = interpolate(t('pages.budgetMaker.summaryActual'), {
+        income: figure(actualIn),
+        out: figure(actualOut),
+        left: figure(actualLeft, actualLeft < -0.005 ? 'text-destructive' : 'text-foreground'),
+    });
 
     return (
         <div className="pb-32 lg:pb-12">
@@ -480,6 +513,9 @@ export default function BudgetMaker() {
                     ) : (
                         <p className="mt-5 text-[0.90625rem] text-muted-foreground" aria-live="polite">{summary}</p>
                     )}
+                    {hasActuals && (
+                        <p className="mt-1 text-[0.90625rem] text-muted-foreground">{actualSummary}</p>
+                    )}
 
                     <div data-budget-table="" className="mt-6">
                         <BudgetColumnHeader />
@@ -490,6 +526,8 @@ export default function BudgetMaker() {
                                 title={sectionTitles[group]}
                                 group={group}
                                 rows={rows[group]}
+                                unplanned={unplanned[group]}
+                                fixed={fixed[group]}
                                 totalIncome={totalIncome}
                                 categories={categories}
                                 tags={tags}
@@ -499,6 +537,7 @@ export default function BudgetMaker() {
                                 onUpdate={(id, patch) => updateRow(group, id, patch)}
                                 onRemove={(id) => removeRow(group, id)}
                                 onReorder={(next) => setGroup(group, () => next)}
+                                onAddUnplanned={addUnplanned}
                             />
                         ))}
                         </div>

@@ -39,8 +39,8 @@ has Row Level Security enabled**, with policies scoped to `auth.uid()`.
 | `dim_categories` | dim | Global default categories (a template, not user-owned) |
 | `dim_categories_users` | dim | Per-user categories, **seeded from `dim_categories` on signup** by the `seed_default_categories()` trigger |
 | `dim_savings_funds` | dim | Savings goals; soft-deleted via `fund_is_active` when still referenced by transactions |
-| `dim_recurring` | dim | Recurring-transaction templates (`cadence`, `next_date`, `auto_post`) |
-| `fct_recurring_postings` | fct | One row per occurrence auto-posted by `post_due_recurring()`; unique on `(recurring_id_fk, occurrence_date)`. Unacknowledged rows from the last 7 days are the app's notifications. No INSERT policy — only the job writes |
+| `dim_recurring` | dim | Recurring-transaction templates (`cadence`, `next_date`, `auto_post`; `amount_mode` exact/approximate, `date_mode` exact/window/month, `date_window_days`, `match_keyword` for matching — see `src/backend/helper/recurring_matching.py`) |
+| `fct_recurring_postings` | fct | One row per recorded occurrence: `source` = `auto` (posted by `post_due_recurring()`), `manual` (the Post button) or `matched` (an existing transaction linked). Unique on `(recurring_id_fk, occurrence_date)` and on `transaction_id_fk`. Unacknowledged rows from the last 7 days are the app's notifications. Users may insert only `manual`/`matched` rows for their own template and transaction |
 | `dim_exchange_rates` | dim | One row per currency pair; refreshed daily by the edge function (write = service role only, read = any authenticated user) |
 | `fct_transactions` | fct | Core ledger; FKs to account / category / fund, and `import_batch_id_fk` (→ `fct_import_batches`, `on delete set null`) for imported rows |
 | `fct_import_batches` | fct | One row per imported bank statement (file name, preset, `mapping_json`, row count, date range). Undo deletes the batch's transactions, then the row. Select/insert/delete only |

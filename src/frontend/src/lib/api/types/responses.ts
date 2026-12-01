@@ -21,7 +21,9 @@ import type {
     FeatureFlag,
     ExtractionData,
     Recurring,
+    RecurringCandidate,
     RecurringNotification,
+    RecurringSuggestion,
     RecurringSummary,
     NetWorthTimeline,
     T212Connection,
@@ -282,6 +284,36 @@ export interface BudgetSummaryResponse {
     total_savings: number;
     total_investments: number;
     remaining_budget: number;
+    /** Real totals for the whole month by category type, planned or not. */
+    actual_income?: number | null;
+    actual_expense?: number | null;
+    actual_savings?: number | null;
+    actual_investments?: number | null;
+    actual_remaining?: number | null;
+}
+
+/** A category with activity this month that no plan row covers ("Not in plan"). */
+export interface UnplannedRowResponse {
+    category_id: number;
+    name: string;
+    group: 'income' | 'expense' | 'saving' | 'investment';
+    /** Signed like a plan row's actual: spending is positive. */
+    actual_amount: number;
+    transaction_count: number;
+}
+
+/** One recurring occurrence in the budget's month ("Fixed (from Recurring)"). */
+export interface FixedRowResponse {
+    recurring_id: string;
+    name: string;
+    group: 'income' | 'expense' | 'saving' | 'investment';
+    occurrence_date: string;
+    /** Positive, in base currency. */
+    planned_amount: number;
+    actual_amount: number | null;
+    /** done: linked to a transaction; due: its date or window has passed; upcoming: still ahead. */
+    status: 'done' | 'due' | 'upcoming';
+    approximate: boolean;
 }
 
 export interface BudgetResponse {
@@ -290,6 +322,9 @@ export interface BudgetResponse {
     expense_rows: ExpenseRowResponse[];
     savings_rows: SavingsRowResponse[];
     investment_rows: InvestmentRowResponse[];
+    unplanned_rows?: UnplannedRowResponse[];
+    /** With recurring matching on; their transactions are left out of the rows' actuals. */
+    fixed_rows?: FixedRowResponse[];
     success: boolean;
     message: string;
 }
@@ -316,8 +351,27 @@ export interface RecurringResponse {
 export interface RecurringNotificationsResponse {
     data: RecurringNotification[];
     count: number;
+    /** Occurrences matching couldn't decide on (feature flag recurring_matching). */
+    suggestions?: RecurringSuggestion[];
+    /** Occurrences linked automatically by this request: templates' next_date changed. */
+    matched_now?: number;
     success: boolean;
     message: string;
+}
+
+export interface RecurringCandidatesResponse {
+    data: RecurringCandidate[];
+    window_start: string;
+    window_end: string;
+    success: boolean;
+    message: string;
+}
+
+export interface RecurringLinkResponse {
+    success: boolean;
+    message: string;
+    next_date: string | null;
+    suggested_keyword: string | null;
 }
 
 export interface RecurringSuccessResponse {
