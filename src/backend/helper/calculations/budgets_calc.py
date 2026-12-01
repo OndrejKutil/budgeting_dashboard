@@ -1,9 +1,10 @@
 import datetime
 import logging
+from collections.abc import Callable
 from decimal import Decimal
 
 from ...helper.columns import BUDGET_COLUMNS, TRANSACTION_TAGS_COLUMNS, TRANSACTIONS_COLUMNS
-from ...schemas.base import BudgetPlan, BudgetPlanRow, UnplannedRowResponse
+from ...schemas.base import BudgetPlan, BudgetPlanRow, FixedRowResponse, UnplannedRowResponse
 from ...schemas.responses import (
     BudgetResponse,
     BudgetSummaryResponse,
@@ -28,9 +29,14 @@ def get_month_budget_view(
 
     Every transaction of the month is read (not just the planned categories), so the response
     also carries the month's real totals and the categories no plan row covers ("Not in plan").
+
+    With recurring matching on, the month's recurring occurrences come back as fixed_rows, and
+    the transactions linked to an occurrence count there instead of in the plan rows and
+    unplanned categories: a "Sport" row then shows sport spending on top of the gym.
     """
     from ...data.database import get_db_client
     from ..exchange_rates import get_rate
+    from ..features import is_feature_enabled
     from .summary_calc import _fetch_summary_transactions
 
     try:
@@ -61,17 +67,27 @@ def get_month_budget_view(
         end_date = next_month - datetime.timedelta(days=1)
         tx_data = _fetch_summary_transactions(access_token, start_date, end_date)
 
-        actuals_map: dict[int, Decimal] = {}  # category_id -> total_amount
         for tx in tx_data:
             # Convert in place so the category, tag and unplanned paths all see base_currency.
             account = tx.get("dim_accounts") or {}
             rate = get_rate(account.get("currency") or base_currency, base_currency)
-            amt = Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value) or 0)) * Decimal(str(rate))
-            tx[TRANSACTIONS_COLUMNS.AMOUNT.value] = amt
+            tx[TRANSACTIONS_COLUMNS.AMOUNT.value] = (
+                Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value) or 0)) * Decimal(str(rate))
+            )
 
+        fixed_rows: list[FixedRowResponse] = []
+        linked_ids: set[str] = set()
+        if is_feature_enabled(access_token, "recurring_matching"):
+            fixed_rows, linked_ids = _fetch_fixed_rows(
+                supabase, start_date, end_date, tx_data, base_currency, get_rate
+            )
+        plan_tx = [tx for tx in tx_data if tx.get(TRANSACTIONS_COLUMNS.ID.value) not in linked_ids]
+
+        actuals_map: dict[int, Decimal] = {}  # category_id -> total_amount
+        for tx in plan_tx:
             c_id = tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
             if c_id is not None:
-                actuals_map[c_id] = actuals_map.get(c_id, Decimal(0)) + amt
+                actuals_map[c_id] = actuals_map.get(c_id, Decimal(0)) + tx[TRANSACTIONS_COLUMNS.AMOUNT.value]
 
         # 3. Transaction-tag mappings, only for the tags the plan uses
         tx_tag_map: dict[str, set[int]] = {}  # transaction_id -> set of tag_ids
@@ -93,10 +109,11 @@ def get_month_budget_view(
 
         view = _calculate_budget_view(
             plan_rows, actuals_map, month, year,
-            tx_data=tx_data if tag_ids_needed else None,
+            tx_data=plan_tx if tag_ids_needed else None,
             tx_tag_map=tx_tag_map if tag_ids_needed else None,
         )
-        _apply_month_actuals(view, plan_rows, tx_data, tx_tag_map)
+        _apply_month_actuals(view, plan_rows, tx_data, tx_tag_map, linked_ids)
+        view.fixed_rows = fixed_rows
         return view
 
     except Exception as e:
@@ -135,11 +152,14 @@ def _apply_month_actuals(
     plan_rows: list[BudgetPlanRow],
     tx_data: list[dict],
     tx_tag_map: dict[str, set[int]],
+    linked_ids: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     """
     Fill the month's real totals into view.summary and list the categories with activity that
     no plan row covers. Amounts must already be in base currency. Coverage is decided per
-    transaction, so a tag row only claims the transactions that carry its tag.
+    transaction, so a tag row only claims the transactions that carry its tag. Transactions in
+    linked_ids belong to a recurring occurrence (the Fixed group): they count in the totals but
+    are never "not in plan".
     """
     totals: dict[str, Decimal] = {g: Decimal(0) for g in _TYPE_TO_GROUP.values()}
     uncovered: dict[int, dict] = {}  # category_id -> {name, group, amount, count}
@@ -154,6 +174,8 @@ def _apply_month_actuals(
         signed = amount if group == "income" else -amount
         totals[group] += signed
 
+        if tx.get(TRANSACTIONS_COLUMNS.ID.value) in linked_ids:
+            continue
         if any(_row_covers(row, tx, tx_tag_map) for row in plan_rows):
             continue
         cat_id = tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
@@ -329,3 +351,149 @@ def _calculate_budget_view(
         success=True,
         message=f"Budget for {month}/{year} retrieved successfully"
     )
+
+
+# ================================================================================================
+#   Fixed (from Recurring)
+# ================================================================================================
+
+def _fetch_fixed_rows(
+    supabase,
+    start: datetime.date,
+    end: datetime.date,
+    tx_data: list[dict],
+    base_currency: str,
+    get_rate,
+) -> tuple[list[FixedRowResponse], set[str]]:
+    """
+    The month's recurring occurrences, and the ids of the month's transactions that belong to
+    any occurrence (to leave out of the plan rows). Occurrences already linked come from
+    fct_recurring_postings; the ones still ahead are projected from each active template's
+    next_date and cadence.
+    """
+    from ...routers.recurring import RECURRING_FIELDS, _today
+
+    tpl_resp = (
+        supabase.table("dim_recurring")
+        .select(f"{RECURRING_FIELDS},dim_categories_users(category_name,type),dim_accounts(currency)")
+        .execute()
+    )
+    templates = tpl_resp.data or []
+    if not templates:
+        return [], set()
+
+    # Links of the month's transactions, whichever occurrence they belong to.
+    tx_ids = [tx[TRANSACTIONS_COLUMNS.ID.value] for tx in tx_data if tx.get(TRANSACTIONS_COLUMNS.ID.value)]
+    linked_ids: set[str] = set()
+    for i in range(0, len(tx_ids), 200):  # keep the URL short
+        resp = (
+            supabase.table("fct_recurring_postings")
+            .select("transaction_id_fk")
+            .in_("transaction_id_fk", tx_ids[i:i + 200])
+            .execute()
+        )
+        linked_ids.update(r["transaction_id_fk"] for r in (resp.data or []))
+
+    # The month's occurrences that are done, with the amount actually booked.
+    postings = (
+        supabase.table("fct_recurring_postings")
+        .select("recurring_id_fk,occurrence_date,fct_transactions(amount,dim_accounts(currency))")
+        .gte("occurrence_date", start.isoformat())
+        .lte("occurrence_date", end.isoformat())
+        .execute()
+    ).data or []
+
+    def to_base(amount: Decimal, currency: str | None) -> Decimal:
+        if not currency or currency == base_currency:
+            return amount
+        try:
+            return amount * Decimal(str(get_rate(currency, base_currency)))
+        except Exception:
+            return amount
+
+    done: list[tuple[str, datetime.date, Decimal | None]] = []
+    for p in postings:
+        tx = p.get("fct_transactions") or {}
+        amount = None
+        if tx:
+            amount = to_base(Decimal(str(tx.get("amount") or 0)), (tx.get("dim_accounts") or {}).get("currency"))
+        done.append((p["recurring_id_fk"], datetime.date.fromisoformat(str(p["occurrence_date"])), amount))
+
+    rows = build_fixed_rows(templates, done, start, end, _today(), to_base)
+    return rows, linked_ids
+
+
+def build_fixed_rows(
+    templates: list[dict],
+    done: list[tuple[str, datetime.date, Decimal | None]],
+    start: datetime.date,
+    end: datetime.date,
+    today: datetime.date,
+    to_base: Callable[[Decimal, str | None], Decimal],
+) -> list[FixedRowResponse]:
+    """
+    Pure part of the Fixed group: done occurrences (template id, occurrence date, booked amount
+    in base currency or None) plus the active templates' projected occurrences in [start, end].
+    Each row is grouped by direction and category type (transfer/exclude templates are left out).
+    """
+    from ...routers.recurring import _advance_date, _to_template
+    from ..recurring_matching import occurrence_window
+
+    by_id = {t["recurring_id_pk"]: t for t in templates}
+    rows: list[FixedRowResponse] = []
+    seen: set[tuple[str, datetime.date]] = set()
+
+    def group_of(tpl: dict) -> str | None:
+        if Decimal(str(tpl["amount"])) > 0:
+            return "income"
+        ctype = (tpl.get("dim_categories_users") or {}).get("type")
+        return _TYPE_TO_GROUP.get(ctype or "") if ctype != "income" else "expense"
+
+    def name_of(tpl: dict) -> str:
+        notes = (tpl.get("notes") or "").strip()
+        return notes or (tpl.get("dim_categories_users") or {}).get("category_name") or ""
+
+    def planned_of(tpl: dict) -> Decimal:
+        currency = (tpl.get("dim_accounts") or {}).get("currency")
+        return abs(to_base(Decimal(str(tpl["amount"])), currency))
+
+    for recurring_id, occurrence, amount in done:
+        tpl = by_id.get(recurring_id)
+        if tpl is None or (group := group_of(tpl)) is None:
+            continue
+        seen.add((recurring_id, occurrence))
+        rows.append(FixedRowResponse(
+            recurring_id=recurring_id,
+            name=name_of(tpl),
+            group=group,
+            occurrence_date=occurrence,
+            planned_amount=planned_of(tpl),
+            actual_amount=abs(amount) if amount is not None else None,
+            status="done",
+            approximate=tpl.get("amount_mode") == "approximate",
+        ))
+
+    for tpl in templates:
+        if not tpl.get("is_active", True) or (group := group_of(tpl)) is None:
+            continue
+        d = datetime.date.fromisoformat(str(tpl["next_date"]))
+        template = _to_template(tpl)
+        for _ in range(60):  # weekly templates: a handful per month; this is only a safety cap
+            if d > end:
+                break
+            if d >= start and (tpl["recurring_id_pk"], d) not in seen:
+                window_end = occurrence_window(template, d)[1] if template.is_flexible else d
+                rows.append(FixedRowResponse(
+                    recurring_id=tpl["recurring_id_pk"],
+                    name=name_of(tpl),
+                    group=group,
+                    occurrence_date=d,
+                    planned_amount=planned_of(tpl),
+                    actual_amount=None,
+                    status="due" if window_end < today or (not template.is_flexible and d <= today) else "upcoming",
+                    approximate=tpl.get("amount_mode") == "approximate",
+                ))
+            d = _advance_date(d, tpl["cadence"])
+
+    rows.sort(key=lambda r: (r.occurrence_date, r.name))
+    return rows

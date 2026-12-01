@@ -16,6 +16,7 @@ from .base import (
     ExpenseRowResponse,
     ExtractionData,
     FeatureFlagData,
+    FixedRowResponse,
     ImportBatchData,
     IncomeRowResponse,
     InvestmentRowResponse,
@@ -540,6 +541,11 @@ class BudgetResponse(BaseModel):
     investment_rows: list[InvestmentRowResponse] = Field(..., description="List of investment budget rows")
     unplanned_rows: list[UnplannedRowResponse] = Field(
         default_factory=list, description="Categories with activity this month that no plan row covers"
+    )
+    fixed_rows: list[FixedRowResponse] = Field(
+        default_factory=list,
+        description="Recurring occurrences in the month (feature flag recurring_matching); their transactions "
+                    "are left out of the plan rows' actuals and of unplanned_rows",
     )
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")

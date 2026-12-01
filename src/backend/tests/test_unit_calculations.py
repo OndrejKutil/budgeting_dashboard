@@ -419,3 +419,69 @@ def test_month_actuals_without_plan_lists_everything():
     assert [r.category_id for r in view.unplanned_rows] == [2]
     assert view.summary.total_expense == 0
     assert view.summary.actual_expense == Decimal("100")
+
+
+# ================================================================================================
+#                                   Budget: Fixed (from Recurring)
+# ================================================================================================
+
+from datetime import date as _date  # noqa: E402
+
+from backend.helper.calculations.budgets_calc import build_fixed_rows  # noqa: E402
+
+
+def _tpl(id, amount, next_date, cadence="monthly", ctype="expense", notes=None, active=True, **kw):
+    row = {
+        "recurring_id_pk": id, "account_id_fk": "a", "category_id_fk": 1, "amount": amount,
+        "cadence": cadence, "next_date": next_date, "notes": notes, "is_active": active,
+        "amount_mode": "exact", "date_mode": "exact", "date_window_days": None, "match_keyword": None,
+        "dim_categories_users": {"category_name": f"Cat {id}", "type": ctype},
+        "dim_accounts": {"currency": "CZK"},
+    }
+    row.update(kw)
+    return row
+
+
+def test_fixed_rows_done_projected_and_grouped():
+    start, end, today = _date(2026, 12, 1), _date(2026, 12, 31), _date(2026, 12, 14)
+    templates = [
+        _tpl("gym", -990, "2027-01-01", notes="Gym"),                   # December's done (linked)
+        _tpl("netflix", -329, "2026-12-15", notes="Netflix"),           # ahead
+        _tpl("phone", -450, "2026-12-03"),                              # exact, date passed, not posted
+        _tpl("salary", 45000, "2026-12-10", ctype="income", notes="Salary",
+             amount_mode="approximate", date_mode="month"),             # waiting all month
+        _tpl("weekly", -100, "2026-12-07", cadence="weekly", ctype="saving"),
+        _tpl("yearly", -1200, "2027-03-01", cadence="yearly"),          # not this month
+        _tpl("paused", -50, "2026-12-20", active=False),
+        _tpl("move", -5000, "2026-12-20", ctype="transfer"),            # transfers never budget
+    ]
+    done = [("gym", _date(2026, 12, 1), Decimal("-990"))]
+    rows = build_fixed_rows(templates, done, start, end, today, lambda amount, cur: amount)
+
+    by = {(r.recurring_id, r.occurrence_date): r for r in rows}
+    gym = by[("gym", _date(2026, 12, 1))]
+    assert gym.status == "done" and gym.actual_amount == Decimal("990") and gym.planned_amount == Decimal("990")
+    assert by[("netflix", _date(2026, 12, 15))].status == "upcoming"
+    assert by[("phone", _date(2026, 12, 3))].status == "due"
+    salary = by[("salary", _date(2026, 12, 10))]
+    assert salary.group == "income" and salary.status == "upcoming" and salary.approximate
+    weekly = [r for r in rows if r.recurring_id == "weekly"]
+    assert [r.occurrence_date.day for r in weekly] == [7, 14, 21, 28]
+    assert weekly[0].group == "saving" and weekly[0].status == "due" and weekly[2].status == "upcoming"
+    assert not any(r.recurring_id in ("yearly", "paused", "move") for r in rows)
+    assert rows == sorted(rows, key=lambda r: (r.occurrence_date, r.name))
+
+
+def test_linked_transactions_leave_plan_rows_and_unplanned():
+    plan = [BudgetPlanRow(group="expense", name="Sport", amount=Decimal("1000"), category_ids=[2])]
+    txs = [
+        _tx("gym-tx", 2, -990, "expense", "Sport"),     # linked to the gym template
+        _tx("shoes", 2, -600, "expense", "Sport"),
+        _tx("sub", 3, -329, "expense", "Subscriptions"),  # linked, category has no row
+    ]
+    view = _calculate_budget_view(plan, {2: Decimal("-600")}, 12, 2026)
+    _apply_month_actuals(view, plan, txs, {}, {"gym-tx", "sub"})
+    assert view.expense_rows[0].actual_amount == Decimal("600")
+    assert view.unplanned_rows == []
+    # The month's real totals still include everything.
+    assert view.summary.actual_expense == Decimal("1919")

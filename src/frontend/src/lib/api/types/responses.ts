@@ -302,6 +302,20 @@ export interface UnplannedRowResponse {
     transaction_count: number;
 }
 
+/** One recurring occurrence in the budget's month ("Fixed (from Recurring)"). */
+export interface FixedRowResponse {
+    recurring_id: string;
+    name: string;
+    group: 'income' | 'expense' | 'saving' | 'investment';
+    occurrence_date: string;
+    /** Positive, in base currency. */
+    planned_amount: number;
+    actual_amount: number | null;
+    /** done: linked to a transaction; due: its date or window has passed; upcoming: still ahead. */
+    status: 'done' | 'due' | 'upcoming';
+    approximate: boolean;
+}
+
 export interface BudgetResponse {
     summary: BudgetSummaryResponse;
     income_rows: IncomeRowResponse[];
@@ -309,6 +323,8 @@ export interface BudgetResponse {
     savings_rows: SavingsRowResponse[];
     investment_rows: InvestmentRowResponse[];
     unplanned_rows?: UnplannedRowResponse[];
+    /** With recurring matching on; their transactions are left out of the rows' actuals. */
+    fixed_rows?: FixedRowResponse[];
     success: boolean;
     message: string;
 }

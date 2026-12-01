@@ -1,5 +1,5 @@
 import type { BudgetPlan, BudgetPlanRow } from '@/lib/api/types/requests';
-import type { BudgetResponse, BudgetRowResponse, UnplannedRowResponse } from '@/lib/api/types/responses';
+import type { BudgetResponse, BudgetRowResponse, FixedRowResponse, UnplannedRowResponse } from '@/lib/api/types/responses';
 import { formatMoney, formatMoneyWhole } from '@/lib/currency';
 
 export const BUDGET_GROUPS = ['income', 'expense', 'saving', 'investment'] as const;
@@ -229,3 +229,38 @@ export const rowFromUnplanned = (u: UnplannedRow): LocalBudgetRow => ({
     category_ids: [u.categoryId],
     actual: u.actual,
 });
+
+// ---- "Fixed (from Recurring)" ----------------------------------------------------------
+
+/** A recurring occurrence in this month. Read-only: amounts come from the Recurring page. */
+export interface FixedRow {
+    key: string;
+    recurringId: string;
+    name: string;
+    date: string;
+    planned: number;
+    actual: number | null;
+    status: FixedRowResponse['status'];
+    approximate: boolean;
+}
+
+export const fixedFromResponse = (bd: BudgetResponse | undefined): RowsOf<FixedRow> => {
+    const out: RowsOf<FixedRow> = { income: [], expense: [], saving: [], investment: [] };
+    for (const f of bd?.fixed_rows ?? []) {
+        if (!(BUDGET_GROUPS as readonly string[]).includes(f.group)) continue;
+        out[f.group].push({
+            key: `${f.recurring_id}:${f.occurrence_date}`,
+            recurringId: f.recurring_id,
+            name: f.name,
+            date: f.occurrence_date,
+            planned: toNumber(f.planned_amount) ?? 0,
+            actual: toNumber(f.actual_amount),
+            status: f.status,
+            approximate: f.approximate,
+        });
+    }
+    return out;
+};
+
+export const fixedPlanned = (rows: FixedRow[]) => rows.reduce((sum, f) => sum + f.planned, 0);
+export const fixedActual = (rows: FixedRow[]) => rows.reduce((sum, f) => sum + (f.actual ?? 0), 0);

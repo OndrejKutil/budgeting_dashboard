@@ -427,7 +427,7 @@ export default function RecurringPage() {
       isApproximate(r) ? t('pages.recurring.matching.approxBadge') : null,
     ].filter(Boolean).join(' · ');
     const title = templateTitle(r);
-    const amountText = `${isApproximate(r) ? '~' : ''}${r.amount > 0 ? '+' : ''}${formatMoney(r.amount, account?.currency || userCurrency)}`;
+    const amountText = `${isApproximate(r) ? '≈ ' : ''}${r.amount > 0 ? '+' : ''}${formatMoney(r.amount, account?.currency || userCurrency)}`;
     const sideColour = isPaused
       ? 'bg-transparent'
       : isMissed || (canPost && diff < 0)

@@ -58,6 +58,8 @@ import {
     countRows,
     createEmptyRow,
     emptyRows,
+    fixedFromResponse,
+    fixedPlanned,
     mergeActuals,
     parseAmount,
     rowFromUnplanned,
@@ -188,6 +190,8 @@ export default function BudgetMaker() {
     // user just added for a category hide it right away instead of after the save round-trip.
     const serverUnplanned = useMemo(() => unplannedFromResponse(budgetData?.data), [budgetData]);
     const unplanned = useMemo(() => visibleUnplanned(serverUnplanned, rows), [serverUnplanned, rows]);
+    // Recurring occurrences this month (recurring matching on): planned from the templates.
+    const fixed = useMemo(() => fixedFromResponse(budgetData?.data), [budgetData]);
 
     // Offer "copy from last month" when this month is empty.
     const { data: prevBudget } = useQuery({
@@ -256,8 +260,9 @@ export default function BudgetMaker() {
     const calculateTotal = (list: LocalBudgetRow[]) =>
         list.filter(r => r.include_in_total).reduce((sum, r) => sum + (parseAmount(r.amount) || 0), 0);
 
-    const totalIncome = calculateTotal(rows.income);
-    const totalAllocated = calculateTotal(rows.expense) + calculateTotal(rows.saving) + calculateTotal(rows.investment);
+    const totalIncome = calculateTotal(rows.income) + fixedPlanned(fixed.income);
+    const totalAllocated = calculateTotal(rows.expense) + calculateTotal(rows.saving) + calculateTotal(rows.investment)
+        + fixedPlanned(fixed.expense) + fixedPlanned(fixed.saving) + fixedPlanned(fixed.investment);
     const remainingBudget = totalIncome - totalAllocated;
 
     // ---- Budget-level mutations ------------------------------------------------------
@@ -522,6 +527,7 @@ export default function BudgetMaker() {
                                 group={group}
                                 rows={rows[group]}
                                 unplanned={unplanned[group]}
+                                fixed={fixed[group]}
                                 totalIncome={totalIncome}
                                 categories={categories}
                                 tags={tags}

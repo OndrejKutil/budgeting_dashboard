@@ -764,6 +764,21 @@ class BudgetSummaryResponse(BaseModel):
     actual_remaining: Decimal | None = Field(None, description="Actual income minus expenses, savings and investments")
 
 
+class FixedRowResponse(BaseModel):
+    """
+    One occurrence of a recurring template in the budget's month ("Fixed (from Recurring)").
+    Planned from the template, actual from the transaction linked to the occurrence.
+    """
+    recurring_id: str = Field(..., description="Template")
+    name: str = Field(..., description="The template's notes, or its category name")
+    group: str = Field(..., description="Budget group: income, expense, saving or investment")
+    occurrence_date: Date = Field(..., description="The occurrence's date")
+    planned_amount: Decimal = Field(..., description="The template's amount in base currency (positive)")
+    actual_amount: Decimal | None = Field(None, description="The linked transaction's amount (positive), if linked")
+    status: Literal["done", "due", "upcoming"] = Field(..., description="Linked, past its date/window, or still ahead")
+    approximate: bool = Field(False, description="The planned amount is an estimate")
+
+
 class UnplannedRowResponse(BaseModel):
     """Real activity in a category that no plan row covers ("Not in plan")."""
     category_id: int = Field(..., description="Category the uncovered transactions belong to")
