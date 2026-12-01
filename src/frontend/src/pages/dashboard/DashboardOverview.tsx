@@ -128,7 +128,6 @@ export default function DashboardOverview() {
         label: t('metrics.cashFlow'),
         value: left,
         parts: parts(left),
-        signed: true,
         comparison: { average: average?.net_cash_flow, direction: 'higherIsBetter', unit: 'amount' },
       },
       {
@@ -136,7 +135,6 @@ export default function DashboardOverview() {
         label: t('metrics.profit'),
         value: profit,
         parts: parts(profit),
-        signed: true,
         comparison: { average: average?.profit, direction: 'higherIsBetter', unit: 'amount' },
       },
     ];
@@ -146,7 +144,6 @@ export default function DashboardOverview() {
         label: t('metrics.income'),
         value: income,
         parts: parts(income),
-        flow: 'in',
         comparison: { average: average?.income, direction: 'higherIsBetter', unit: 'percent' },
       },
       {
@@ -154,7 +151,6 @@ export default function DashboardOverview() {
         label: t('metrics.expenses'),
         value: expense,
         parts: parts(expense),
-        flow: 'out',
         comparison: { average: average?.expense, direction: 'lowerIsBetter', unit: 'percent' },
       },
       {
