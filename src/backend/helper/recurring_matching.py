@@ -17,8 +17,12 @@ The rules
    linked to any occurrence yet, and it matches on category or keyword (account and amount
    alone are too weak: every purchase in an account would qualify).
 2. Score: one point each for category, keyword, amount and account.
-3. Decision. Exactly one candidate with 3+ points: link it automatically. Otherwise, for a
-   flexible template, any candidates with 2+ points are offered to the user to pick from.
+3. Decision. Exactly one strong candidate (3+ points) is linked automatically. For a template
+   with an exact amount, a candidate with a different amount is never strong: the right
+   category, account and keyword don't make a 1 000 gift the monthly 6 000.
+   Otherwise, for a flexible template, candidates with 2+ points that match on amount or
+   keyword are offered to the user to pick from; category and account alone say too little
+   in a category with many transactions (all family money isn't the monthly allowance).
    Exact templates never prompt: they have the Post button, and a prompt for every coffee in
    the gym's category would be noise.
 """
@@ -158,14 +162,15 @@ def candidates_for(
 
 
 def decide(tpl: Template, scored: list[Scored]) -> Decision:
-    strong = [s for s in scored if s.score >= AUTO_LINK_SCORE]
+    exact_amount = tpl.amount_mode == "exact"
+    strong = [s for s in scored if s.score >= AUTO_LINK_SCORE and (s.amount or not exact_amount)]
     if len(strong) == 1:
         return Decision("link", (strong[0],))
     if not tpl.is_flexible:
         return Decision("none")
     if len(strong) > 1:
         return Decision("ask", tuple(strong))
-    weak = [s for s in scored if s.score >= SUGGEST_SCORE]
+    weak = [s for s in scored if s.score >= SUGGEST_SCORE and (s.amount or s.keyword)]
     return Decision("ask", tuple(weak)) if weak else Decision("none")
 
 

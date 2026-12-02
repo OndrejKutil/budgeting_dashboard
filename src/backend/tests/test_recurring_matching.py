@@ -103,12 +103,36 @@ def test_two_strong_candidates_ask_for_flexible_template():
 
 
 def test_weak_candidate_asks_for_flexible_template_only():
-    # Category + account, amount way off: 2 points.
-    weak = [tx("bonus", 90000, date(2026, 12, 10))]
-    assert rm.decide(salary(), rm.candidates_for(salary(), weak, set())).action == "ask"
+    # Category + account + keyword, amount way off: offered, not linked... (approximate: 3 points links)
+    weak = [tx("bonus", 90000, date(2026, 12, 10), notes="ACME bonus")]
+    tpl = salary(match_keyword="ACME", account_id="other")  # category + keyword = 2
+    assert rm.decide(tpl, rm.candidates_for(tpl, weak, set())).action == "ask"
     # An exact template never prompts.
     gym = netflix(category_id=1, account_id="bank", amount=Decimal("45000"))
     assert rm.decide(gym, rm.candidates_for(gym, weak, set())).action == "none"
+
+
+def test_category_and_account_alone_dont_prompt():
+    # Grandma's birthday money in the allowance's category and account: not worth a question.
+    allowance = salary(amount=Decimal("6000"), amount_mode="exact", match_keyword="Táta")
+    gift = [tx("gift", 4000, date(2026, 12, 2), notes="Babička Alena narozeniny")]
+    assert rm.decide(allowance, rm.candidates_for(allowance, gift, set())).action == "none"
+
+
+def test_exact_amount_is_required_to_link():
+    # Dad's name-day money arrives before the monthly 6 000: right category, account and keyword,
+    # wrong amount. Asked about, never linked; the real payment then links on its own.
+    allowance = salary(amount=Decimal("6000"), amount_mode="exact", match_keyword="Táta", next_date=date(2026, 11, 15))
+    early = tx("svatek", 1000, date(2026, 11, 20), notes="Táta peníze k svátku")
+    first = rm.decide(allowance, rm.candidates_for(allowance, [early], set()))
+    assert first.action == "ask"
+    real = tx("monthly", 6000, date(2026, 11, 23), notes="Táta 11/2026")
+    second = rm.decide(allowance, rm.candidates_for(allowance, [early, real], set()))
+    assert second.action == "link" and second.candidates[0].tx.id == "monthly"
+    # An approximate amount may be off (a bonus month) and still link on the other signals.
+    bonus = tx("bonus", 60000, date(2026, 12, 10), notes="PAYROLL ACME")
+    tpl = salary(match_keyword="ACME")
+    assert rm.decide(tpl, rm.candidates_for(tpl, [bonus], set())).action == "link"
 
 
 def test_exact_template_links_hand_typed_payment():
