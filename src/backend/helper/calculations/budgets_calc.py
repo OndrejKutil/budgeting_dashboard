@@ -60,6 +60,8 @@ def get_month_budget_view(
                 plan_rows = plan_model.rows
 
         tag_ids_needed = list({tid for row in plan_rows if row.tags for tid in row.tags})
+        # Tag and fund rows are summed per transaction; category-only rows use the category totals.
+        per_tx_needed = bool(tag_ids_needed) or any(row.fund_ids for row in plan_rows)
 
         # 2. Every transaction of the month (paged; carries category type/name and account currency)
         start_date = datetime.date(year, month, 1)
@@ -109,8 +111,8 @@ def get_month_budget_view(
 
         view = _calculate_budget_view(
             plan_rows, actuals_map, month, year,
-            tx_data=plan_tx if tag_ids_needed else None,
-            tx_tag_map=tx_tag_map if tag_ids_needed else None,
+            tx_data=plan_tx if per_tx_needed else None,
+            tx_tag_map=tx_tag_map if per_tx_needed else None,
         )
         _apply_month_actuals(view, plan_rows, tx_data, tx_tag_map, linked_ids)
         view.fixed_rows = fixed_rows
@@ -132,14 +134,19 @@ _TYPE_TO_GROUP: dict[str, str] = {
 
 def _row_covers(row: BudgetPlanRow, tx: dict, tx_tag_map: dict[str, set[int]]) -> bool:
     """
-    Same rule the row's actual uses: categories only -> category in the list; tags (optionally
-    with categories) -> carries one of the tags (and is in one of the categories).
+    Same rule the row's actual uses. Each filter the row sets must match: the transaction is in
+    one of the categories, goes to one of the savings funds, and carries one of the tags. A row
+    with no filter covers nothing. A fund row without categories covers every transaction of
+    those funds, deposits and withdrawals alike.
     """
     has_cats = bool(row.category_ids)
     has_tags = bool(row.tags)
-    if not has_cats and not has_tags:
+    has_funds = bool(row.fund_ids)
+    if not has_cats and not has_tags and not has_funds:
         return False
     if has_cats and tx.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value) not in row.category_ids:  # type: ignore[operator]
+        return False
+    if has_funds and tx.get(TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value) not in row.fund_ids:  # type: ignore[operator]
         return False
     if has_tags:
         tags_on_tx = tx_tag_map.get(tx.get(TRANSACTIONS_COLUMNS.ID.value) or "")
@@ -235,8 +242,6 @@ def _calculate_budget_view(
     total_savings_planned = Decimal(0)
     total_investments_planned = Decimal(0)
 
-    category_id_col = TRANSACTIONS_COLUMNS.CATEGORY_ID.value
-
     for row in plan_rows:
         actual: Decimal | None = None
         diff_pct: Decimal | None = None
@@ -245,21 +250,15 @@ def _calculate_budget_view(
 
         has_cats = bool(row.category_ids)
         has_tags = bool(row.tags)
+        has_funds = bool(row.fund_ids)
 
-        if has_cats or has_tags:
+        if has_cats or has_tags or has_funds:
             actual_val = Decimal(0)
 
-            if has_tags and tx_data is not None and tx_tag_map is not None:
-                # Tag-filtered path (optionally also category-filtered)
-                row_tag_set = set(row.tags)  # type: ignore[arg-type]
+            if (has_tags or has_funds) and tx_data is not None:
+                # Per-transaction path: tags and/or funds, optionally also category-filtered
                 for tx in tx_data:
-                    tx_id = tx.get("id_pk")
-                    if tx_id is None:
-                        continue
-                    if has_cats and tx.get(category_id_col) not in row.category_ids:
-                        continue
-                    tags_on_tx = tx_tag_map.get(tx_id)
-                    if tags_on_tx and not row_tag_set.isdisjoint(tags_on_tx):
+                    if _row_covers(row, tx, tx_tag_map or {}):
                         actual_val += Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value, 0)))
             elif has_cats:
                 # Category-only path
@@ -299,6 +298,7 @@ def _calculate_budget_view(
                 difference_pct=diff_pct,
                 category_ids=row.category_ids,
                 tags=row.tags,
+                fund_ids=row.fund_ids,
                 include_in_total=row.include_in_total
             ))
         elif group_key == "expense":
@@ -309,6 +309,7 @@ def _calculate_budget_view(
                 difference_pct=diff_pct,
                 category_ids=row.category_ids,
                 tags=row.tags,
+                fund_ids=row.fund_ids,
                 include_in_total=row.include_in_total
             ))
         elif group_key in ("saving", "savings"):
@@ -319,6 +320,7 @@ def _calculate_budget_view(
                 difference_pct=diff_pct,
                 category_ids=row.category_ids,
                 tags=row.tags,
+                fund_ids=row.fund_ids,
                 include_in_total=row.include_in_total
             ))
         elif group_key in ("investment", "investments"):
@@ -329,6 +331,7 @@ def _calculate_budget_view(
                 difference_pct=diff_pct,
                 category_ids=row.category_ids,
                 tags=row.tags,
+                fund_ids=row.fund_ids,
                 include_in_total=row.include_in_total
             ))
 

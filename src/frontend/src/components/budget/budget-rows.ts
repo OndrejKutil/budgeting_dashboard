@@ -13,6 +13,7 @@ export interface LocalBudgetRow {
     include_in_total: boolean;
     category_ids: number[];
     tags: number[];
+    fund_ids: string[];
     actual: number | null;
     diff: number | null;
 }
@@ -32,6 +33,7 @@ export const createEmptyRow = (group: BudgetGroup): LocalBudgetRow => ({
     include_in_total: true,
     category_ids: [],
     tags: [],
+    fund_ids: [],
     actual: null,
     diff: null,
 });
@@ -58,6 +60,7 @@ const fromResponseRow = (r: BudgetRowResponse, group: BudgetGroup): LocalBudgetR
     include_in_total: r.include_in_total,
     category_ids: r.category_ids ?? [],
     tags: r.tags ?? [],
+    fund_ids: r.fund_ids ?? [],
     actual: toNumber(r.actual_amount),
     diff: toNumber(r.difference_pct),
 });
@@ -85,7 +88,8 @@ export const parseAmount = (raw: string): number => {
 };
 
 const isBlankDraft = (r: LocalBudgetRow) =>
-    r.name.trim() === '' && parseAmount(r.amount) === 0 && r.category_ids.length === 0 && r.tags.length === 0;
+    r.name.trim() === '' && parseAmount(r.amount) === 0
+    && r.category_ids.length === 0 && r.tags.length === 0 && r.fund_ids.length === 0;
 
 /** Mirrors backend BudgetPlanRow validation: name 1..255 chars, amount >= 0. */
 export const isRowInvalid = (r: LocalBudgetRow) => {
@@ -123,6 +127,7 @@ export const buildPlan = (rows: RowsByGroup): BuiltPlan => {
                 include_in_total: r.include_in_total,
                 category_ids: r.category_ids,
                 tags: r.tags,
+                fund_ids: r.fund_ids,
             });
             sentIds[g].push(r.id);
         }
@@ -144,6 +149,7 @@ export const snapshotResponseRows = (rows: RowsByGroup, sentIds: Record<BudgetGr
             difference_pct: r.diff,
             category_ids: r.category_ids,
             tags: r.tags,
+            fund_ids: r.fund_ids,
             include_in_total: r.include_in_total,
         }));
     }
@@ -207,14 +213,16 @@ export const unplannedFromResponse = (bd: BudgetResponse | undefined): RowsOf<Un
 export type RowsOf<T> = Record<BudgetGroup, T[]>;
 
 /**
- * Hide unplanned categories that a local row already claims outright (categories, no tags), so
- * "Add to plan" takes effect before the save round-trip. Tag rows only claim tagged
- * transactions, which only the server can tell, so they wait for the next save.
+ * Hide unplanned categories that a local row already claims outright (categories, no tags or
+ * funds), so "Add to plan" takes effect before the save round-trip. Tag and fund rows only claim
+ * part of a category's transactions, which only the server can tell, so they wait for the next save.
  */
 export const visibleUnplanned = (unplanned: RowsOf<UnplannedRow>, rows: RowsByGroup): RowsOf<UnplannedRow> => {
     const claimed = new Set<number>();
     for (const g of BUDGET_GROUPS) {
-        for (const r of rows[g]) if (r.tags.length === 0) r.category_ids.forEach(id => claimed.add(id));
+        for (const r of rows[g]) {
+            if (r.tags.length === 0 && r.fund_ids.length === 0) r.category_ids.forEach(id => claimed.add(id));
+        }
     }
     const out = {} as RowsOf<UnplannedRow>;
     for (const g of BUDGET_GROUPS) out[g] = unplanned[g].filter(u => !claimed.has(u.categoryId));

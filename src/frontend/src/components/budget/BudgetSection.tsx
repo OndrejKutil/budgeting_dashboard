@@ -21,7 +21,7 @@ import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { usePrivacyMode } from '@/contexts/privacy-context';
 import { useUser } from '@/contexts/user-context';
 import { cn } from '@/lib/utils';
-import type { Category, Tag } from '@/lib/api/types/base';
+import type { Category, SavingsFund, Tag } from '@/lib/api/types/base';
 import { BudgetRowFilters } from './BudgetRowFilters';
 import {
     budgetMoney,
@@ -36,7 +36,7 @@ import {
     type UnplannedRow,
 } from './budget-rows';
 
-export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags'>>;
+export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags' | 'fund_ids'>>;
 
 interface SectionProps {
     title: string;
@@ -49,6 +49,7 @@ interface SectionProps {
     totalIncome: number;
     categories: Category[];
     tags: Tag[];
+    funds: SavingsFund[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onAdd: () => string; // returns the new row id so we can focus it
@@ -215,7 +216,7 @@ interface RowProps extends SectionProps {
     autoFocus: boolean;
 }
 
-function SortableRow({ row, group, categories, tags, onUpdate, onRemove, autoFocus }: RowProps) {
+function SortableRow({ row, group, categories, tags, funds, onUpdate, onRemove, autoFocus }: RowProps) {
     const { t } = useUser();
     const isDesktop = useIsDesktop();
     const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
@@ -260,8 +261,10 @@ function SortableRow({ row, group, categories, tags, onUpdate, onRemove, autoFoc
             group={group}
             categoryIds={row.category_ids}
             tagIds={row.tags}
+            fundIds={row.fund_ids}
             categories={categories}
             tags={tags}
+            funds={funds}
             onChange={(patch) => onUpdate(row.id, patch)}
         />
     );

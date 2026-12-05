@@ -720,6 +720,7 @@ class IncomeRowResponse(BaseModel):
     difference_pct: Decimal | None = Field(None, description="Difference between allocated and actual amount")
     category_ids: list[int] | None = Field(None, description="Linked category IDs used for actuals calculation")
     tags: list[int] | None = Field(None, description="Linked tag IDs used for actuals calculation")
+    fund_ids: list[str] | None = Field(None, description="Linked savings fund IDs used for actuals calculation")
     include_in_total: bool = Field(True, description="Whether to include this row in the total calculations")
 
 class ExpenseRowResponse(BaseModel):
@@ -729,6 +730,7 @@ class ExpenseRowResponse(BaseModel):
     difference_pct: Decimal | None = Field(None, description="Difference between allocated and actual amount")
     category_ids: list[int] | None = Field(None, description="Linked category IDs used for actuals calculation")
     tags: list[int] | None = Field(None, description="Linked tag IDs used for actuals calculation")
+    fund_ids: list[str] | None = Field(None, description="Linked savings fund IDs used for actuals calculation")
     include_in_total: bool = Field(True, description="Whether to include this row in the total calculations")
 
 class SavingsRowResponse(BaseModel):
@@ -738,6 +740,7 @@ class SavingsRowResponse(BaseModel):
     difference_pct: Decimal | None = Field(None, description="Difference between allocated and actual amount")
     category_ids: list[int] | None = Field(None, description="Linked category IDs used for actuals calculation")
     tags: list[int] | None = Field(None, description="Linked tag IDs used for actuals calculation")
+    fund_ids: list[str] | None = Field(None, description="Linked savings fund IDs used for actuals calculation")
     include_in_total: bool = Field(True, description="Whether to include this row in the total calculations")
 
 class InvestmentRowResponse(BaseModel):
@@ -747,6 +750,7 @@ class InvestmentRowResponse(BaseModel):
     difference_pct: Decimal | None = Field(None, description="Difference between allocated and actual amount")
     category_ids: list[int] | None = Field(None, description="Linked category IDs used for actuals calculation")
     tags: list[int] | None = Field(None, description="Linked tag IDs used for actuals calculation")
+    fund_ids: list[str] | None = Field(None, description="Linked savings fund IDs used for actuals calculation")
     include_in_total: bool = Field(True, description="Whether to include this row in the total calculations")
 
 class BudgetSummaryResponse(BaseModel):
@@ -799,6 +803,7 @@ class BudgetPlanRow(BaseModel):
     include_in_total: bool = Field(True, description="Whether to include this row in the total calculations")
     category_ids: list[int] | None = Field(None, description="Linked category IDs for actuals (replaces category_id)")
     tags: list[int] | None = Field(None, description="Linked tag IDs for actuals filtering")
+    fund_ids: list[str] | None = Field(None, description="Linked savings fund IDs for actuals filtering")
 
     @model_validator(mode='before')
     @classmethod
