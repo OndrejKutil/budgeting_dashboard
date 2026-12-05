@@ -20,7 +20,7 @@ import {
 import { AlertCircle, Check, Copy, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useUser } from '@/contexts/user-context';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
-import { categoriesApi, budgetApi, tagsApi } from '@/lib/api/endpoints';
+import { categoriesApi, budgetApi, fundsApi, tagsApi } from '@/lib/api/endpoints';
 import { toast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
@@ -141,6 +141,14 @@ export default function BudgetMaker() {
         queryKey: ['tags'],
         queryFn: async () => {
             const res = await tagsApi.getAll();
+            return res.data || [];
+        },
+    });
+
+    const { data: funds = [] } = useQuery({
+        queryKey: ['funds'],
+        queryFn: async () => {
+            const res = await fundsApi.getAll();
             return res.data || [];
         },
     });
@@ -531,6 +539,7 @@ export default function BudgetMaker() {
                                 totalIncome={totalIncome}
                                 categories={categories}
                                 tags={tags}
+                                funds={funds}
                                 open={openSections[group]}
                                 onOpenChange={(open) => setOpenSections(prev => ({ ...prev, [group]: open }))}
                                 onAdd={() => addRow(group)}

@@ -188,6 +188,7 @@ export interface BudgetPlanRow {
     include_in_total: boolean;
     category_ids?: number[];
     tags?: number[];
+    fund_ids?: string[];
 }
 
 /**

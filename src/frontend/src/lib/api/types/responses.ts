@@ -270,6 +270,7 @@ export interface BudgetRowResponse {
     difference_pct: number | null;
     category_ids?: number[];
     tags?: number[];
+    fund_ids?: string[];
     include_in_total: boolean;
 }
 

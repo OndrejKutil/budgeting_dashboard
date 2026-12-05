@@ -421,6 +421,55 @@ def test_month_actuals_without_plan_lists_everything():
     assert view.summary.actual_expense == Decimal("100")
 
 
+def _fund_tx(tx_id, fund_id, amount, cat_id=6, cat_name="Monthly saving"):
+    return {**_tx(tx_id, cat_id, amount, "saving", cat_name), "savings_fund_id_fk": fund_id}
+
+
+def test_fund_rows_split_one_saving_category():
+    """One "Monthly saving" category split across funds: each row counts only its fund."""
+    plan = [
+        BudgetPlanRow(group="saving", name="Emergency", amount=Decimal("5000"), category_ids=[6], fund_ids=["f-em"]),
+        BudgetPlanRow(group="saving", name="Holiday", amount=Decimal("2000"), category_ids=[6], fund_ids=["f-hol"]),
+        # Fund without a category: every transaction of that fund, withdrawals included
+        BudgetPlanRow(group="saving", name="House", amount=Decimal("3000"), fund_ids=["f-house"]),
+    ]
+    txs = [
+        _fund_tx("a", "f-em", -5000),
+        _fund_tx("b", "f-hol", -1500),
+        _fund_tx("c", "f-house", -3000),
+        _fund_tx("d", "f-house", 1000, cat_id=7, cat_name="Withdrawal"),
+        _fund_tx("e", "f-other", -800),   # a fund no row covers -> "Not in plan"
+        _fund_tx("f", None, -200),        # saving without a fund -> "Not in plan"
+    ]
+
+    view = _calculate_budget_view(plan, {6: Decimal("-7500")}, 12, 2026, tx_data=txs, tx_tag_map={})
+    _apply_month_actuals(view, plan, txs, {})
+
+    by_name = {r.name: r for r in view.savings_rows}
+    assert by_name["Emergency"].actual_amount == Decimal("5000")
+    assert by_name["Holiday"].actual_amount == Decimal("1500")
+    assert by_name["Holiday"].difference_pct == Decimal("-25")
+    assert by_name["House"].actual_amount == Decimal("2000")
+    assert by_name["Emergency"].fund_ids == ["f-em"]
+
+    assert [(r.category_id, r.actual_amount, r.transaction_count) for r in view.unplanned_rows] == [
+        (6, Decimal("1000"), 2)
+    ]
+
+
+def test_fund_and_tag_filters_both_apply():
+    plan = [BudgetPlanRow(group="saving", name="Gift", amount=Decimal("500"), fund_ids=["f-hol"], tags=[3])]
+    txs = [_fund_tx("a", "f-hol", -400), _fund_tx("b", "f-hol", -100), _fund_tx("c", "f-em", -50)]
+    tag_map = {"a": {3}, "c": {3}}
+    view = _calculate_budget_view(plan, {}, 12, 2026, tx_data=txs, tx_tag_map=tag_map)
+    assert view.savings_rows[0].actual_amount == Decimal("400")
+
+
+def test_old_plan_rows_without_fund_ids_still_load():
+    row = BudgetPlanRow(**{"group": "saving", "name": "Old", "amount": 100, "category_ids": [6]})
+    assert row.fund_ids is None
+
+
 # ================================================================================================
 #                                   Budget: Fixed (from Recurring)
 # ================================================================================================
