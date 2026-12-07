@@ -223,8 +223,8 @@ struct WidgetFormat {
 // MARK: - Shared views
 
 let accent = Color(red: 245 / 255, green: 166 / 255, blue: 35 / 255)
-let widgetBackgroundColor = Color(red: 11 / 255, green: 18 / 255, blue: 22 / 255)
-let mutedText = Color(red: 0.62, green: 0.69, blue: 0.73)
+let widgetBackgroundColor = Color(red: 11 / 255, green: 12 / 255, blue: 14 / 255)
+let mutedText = Color(red: 0.60, green: 0.61, blue: 0.62)
 let overColor = Color(red: 0.95, green: 0.47, blue: 0.42)
 let underColor = Color(red: 0.34, green: 0.82, blue: 0.61)
 
