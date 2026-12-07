@@ -30,28 +30,20 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'ios_icon.png', 'robots.txt'],
+      includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'robots.txt'],
       manifest: {
         name: 'Budgeting Dashboard',
         short_name: 'Budget',
         description: 'Personal budgeting and expense tracking dashboard',
         start_url: '/dashboard',
         display: 'standalone',
-        background_color: '#060d10',
-        theme_color: '#060d10',
+        background_color: '#0b0c0e',
+        theme_color: '#0b0c0e',
         orientation: 'portrait-primary',
         icons: [
-          {
-            src: '/ios_icon.png',
-            sizes: '180x180',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: '/favicon.ico',
-            sizes: '48x48',
-            type: 'image/x-icon',
-          },
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

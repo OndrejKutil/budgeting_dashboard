@@ -167,7 +167,7 @@ final class LockCoverView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
 
-        backgroundColor = UIColor(red: 6 / 255, green: 13 / 255, blue: 16 / 255, alpha: 0.6)
+        backgroundColor = UIColor(red: 11 / 255, green: 12 / 255, blue: 14 / 255, alpha: 0.6)
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         blur.frame = bounds
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -186,7 +186,7 @@ final class LockCoverView: UIView {
         config.title = Self.text.unlock
         config.cornerStyle = .capsule
         config.baseBackgroundColor = .white
-        config.baseForegroundColor = UIColor(red: 6 / 255, green: 13 / 255, blue: 16 / 255, alpha: 1)
+        config.baseForegroundColor = UIColor(red: 11 / 255, green: 12 / 255, blue: 14 / 255, alpha: 1)
         config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 28, bottom: 12, trailing: 28)
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
             self?.onUnlock?()
