@@ -128,8 +128,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # No changed pages means no images, and no upload folder.
+          if [ -z "$(find "$SHOTS/upload" -name '*.png' -print -quit 2>/dev/null)" ]; then echo "No images to upload."; exit 0; fi
           cd "$SHOTS/upload"
-          if [ -z "$(find . -name '*.png' -print -quit)" ]; then echo "No images to upload."; exit 0; fi
           git init -q -b images
           git add -A
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
