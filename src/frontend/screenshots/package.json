@@ -1,0 +1,15 @@
+{
+  "name": "pr-screenshots",
+  "private": true,
+  "description": "Screenshots of the web app with fake data, compared against main and posted on PRs. See README.md.",
+  "type": "module",
+  "scripts": {
+    "capture": "node capture.mjs",
+    "compare": "node compare.mjs"
+  },
+  "devDependencies": {
+    "pixelmatch": "7.1.0",
+    "playwright": "1.63.0",
+    "pngjs": "7.0.0"
+  }
+}
