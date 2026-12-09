@@ -1,0 +1,163 @@
+name: PR screenshots
+
+# Takes screenshots of the web app on every PR that touches the frontend, compares them with main
+# and posts the changed ones as one comment on the PR (updated on each push). The site runs on
+# fake data (src/frontend/screenshots/fixtures.mjs), so no backend or secrets are involved.
+# Images are stored on a branch per PR, screenshots-pr-<number>, deleted when the PR closes.
+# See src/frontend/screenshots/README.md.
+on:
+  pull_request:
+    branches: [ "main" ]
+    types: [ opened, synchronize, reopened, labeled, unlabeled, closed ]
+    paths:
+      - 'src/frontend/**'
+      - '.github/workflows/pr-screenshots.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write        # push the screenshots branch
+  pull-requests: write   # post the comment
+
+env:
+  LIGHT_LABEL: 'screenshots: light'
+  IMAGES_BRANCH: screenshots-pr-${{ github.event.pull_request.number }}
+
+jobs:
+  screenshots:
+    name: Screenshots
+    # Fork PRs get a read-only token, so they can't push images or comment. Label changes only
+    # re-run the job for the light-theme label.
+    if: >-
+      github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (!contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || github.event.label.name == 'screenshots: light')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      THEMES: "${{ contains(github.event.pull_request.labels.*.name, 'screenshots: light') && 'dark,light' || 'dark' }}"
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      SHOTS: ${{ github.workspace }}/../shots
+      TOOL: ${{ github.workspace }}/pr/src/frontend/screenshots
+      # The build talks to this address; the screenshot tool answers it with fake data.
+      VITE_API_BASE_URL: http://api.mock
+      VITE_API_KEY: screenshots
+
+    steps:
+      # "After" is the PR merged into main, so changes that landed on main since the branch was
+      # made don't show up as differences.
+      - uses: actions/checkout@v4
+        with:
+          path: pr
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            pr/src/frontend/package-lock.json
+            pr/src/frontend/screenshots/package-lock.json
+
+      - name: Install the screenshot tool
+        working-directory: ${{ env.TOOL }}
+        run: npm ci
+
+      - name: Cache browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pr/src/frontend/screenshots/package-lock.json') }}
+
+      - name: Install browsers (Chromium for desktop, WebKit for iPhone)
+        working-directory: ${{ env.TOOL }}
+        run: npx playwright install --with-deps chromium webkit
+
+      # Screenshots of main are reused across PRs until main or the screenshot tool changes.
+      - name: Restore main's screenshots
+        id: before
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.SHOTS }}/before
+          key: pr-shots-main-${{ env.BASE_SHA }}-${{ hashFiles('pr/src/frontend/screenshots/*.mjs', 'pr/src/frontend/screenshots/package-lock.json') }}-${{ env.THEMES }}
+
+      - name: Check out main
+        if: steps.before.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: base
+
+      - name: Build and capture main
+        if: steps.before.outputs.cache-hit != 'true'
+        run: |
+          cd base/src/frontend
+          npm ci --no-audit --no-fund
+          npx vite build --outDir "$SHOTS/dist-before"
+          cd "$TOOL"
+          node capture.mjs --dist "$SHOTS/dist-before" --out "$SHOTS/before" --themes "$THEMES"
+
+      - name: Save main's screenshots
+        if: steps.before.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.SHOTS }}/before
+          key: ${{ steps.before.outputs.cache-primary-key }}
+
+      - name: Build and capture this PR
+        run: |
+          cd pr/src/frontend
+          npm ci --no-audit --no-fund
+          npx vite build --outDir "$SHOTS/dist-after"
+          cd "$TOOL"
+          node capture.mjs --dist "$SHOTS/dist-after" --out "$SHOTS/after" --themes "$THEMES"
+
+      - name: Compare
+        working-directory: ${{ env.TOOL }}
+        run: |
+          node compare.mjs --before "$SHOTS/before" --after "$SHOTS/after" --out "$SHOTS/diff"
+          FOLDER="run-${{ github.run_id }}-${{ github.run_attempt }}"
+          node report.mjs --shots "$SHOTS" --upload "$SHOTS/upload/$FOLDER" --themes "$THEMES" \
+            --images-url "https://raw.githubusercontent.com/${{ github.repository }}/$IMAGES_BRANCH/$FOLDER" \
+            --head "$HEAD_SHA" --base "$BASE_SHA" --out "$SHOTS/comment.md"
+
+      # One commit holding only this run's images, replacing the branch's previous contents.
+      - name: Upload images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # No changed pages means no images, and no upload folder.
+          if [ -z "$(find "$SHOTS/upload" -name '*.png' -print -quit 2>/dev/null)" ]; then echo "No images to upload."; exit 0; fi
+          cd "$SHOTS/upload"
+          git init -q -b images
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Screenshots for PR #${{ github.event.pull_request.number }} at ${HEAD_SHA:0:7}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$IMAGES_BRANCH"
+
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          ID=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-screenshots -->")))][0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$SHOTS/comment.md" --silent
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$SHOTS/comment.md" --silent
+          fi
+          cat "$SHOTS/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    name: Delete screenshots branch
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete the PR's screenshots branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$IMAGES_BRANCH" || echo "No screenshots branch to delete."
