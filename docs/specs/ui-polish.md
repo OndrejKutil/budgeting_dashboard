@@ -98,7 +98,11 @@ Deleting a transaction no longer asks first. The row disappears at once, and a t
   recurring rules.
 - **Leaving early:** if the page is closed or the app goes to the background (`pagehide`,
   `visibilitychange`) while a delete is waiting, it is sent at once with `fetch(..., { keepalive: true })`.
-- **Several deletes in a row:** each gets its own toast. Undo restores only that row.
+- **Several deletes in a row:** the toaster shows one toast at a time, so deletes made while
+  others are still waiting share one toast ("3 transactions deleted"). Its Undo restores all of
+  them, and the 6 seconds start again with each new delete.
+- **Leaving within the window:** navigating to another page sends the pending deletes at once,
+  and so do closing the tab and backgrounding the app.
 - **Failure:** if the request fails, the row comes back with an error toast.
 - **Scope:** transactions only in this wave. Accounts, categories and funds keep their dialogs,
   because deleting those removes or reassigns other data.

@@ -86,9 +86,10 @@ export const transactionsApi = {
         return response.data;
     },
 
-    delete: async (transactionId: string) => {
+    delete: async (transactionId: string, options: { keepalive?: boolean } = {}) => {
         const response = await apiClient.delete<{ success: boolean; message: string }>(
-            `/transactions/${transactionId}`
+            `/transactions/${transactionId}`,
+            options
         );
         return response.data;
     },

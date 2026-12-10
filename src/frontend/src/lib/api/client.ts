@@ -325,7 +325,8 @@ export const apiClient = {
       body: body ? JSON.stringify(body) : undefined,
     }),
 
-  delete: <T>(endpoint: string) =>
-    request<T>(endpoint, { method: 'DELETE' }),
+  /** `keepalive` lets the request finish after the page is closed (deferred deletes on pagehide). */
+  delete: <T>(endpoint: string, options: { keepalive?: boolean } = {}) =>
+    request<T>(endpoint, { method: 'DELETE', keepalive: options.keepalive }),
 };
 
