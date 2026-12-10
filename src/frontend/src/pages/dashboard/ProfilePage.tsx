@@ -107,6 +107,87 @@ function Row({
   );
 }
 
+const NAME_MAX_LENGTH = 80;
+
+/**
+ * The name, editable in place: text with an Edit link, then an input with Save / Cancel.
+ * Enter saves, Escape cancels. updateProfile refreshes the user context, so the initials in the
+ * top bar's avatar follow without a reload.
+ */
+function NameEditor({ name, onSave }: { name: string; onSave: (name: string) => Promise<void> }) {
+  const { t } = useUser();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const trimmed = draft.trim();
+  const valid = trimmed.length > 0 && trimmed.length <= NAME_MAX_LENGTH;
+
+  const start = () => {
+    setDraft(name);
+    setEditing(true);
+  };
+  const save = async () => {
+    if (!valid || saving) return;
+    if (trimmed === name) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave(trimmed);
+      setEditing(false);
+    } catch {
+      /* updateProfile already showed the error; stay in edit mode so nothing typed is lost */
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <span className="flex min-w-0 items-baseline gap-3 sm:justify-end">
+        <span className="block truncate text-[0.9375rem]">{name}</span>
+        <button
+          type="button"
+          onClick={start}
+          className="shrink-0 rounded-sm text-[0.8125rem] text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {t('common.edit')}
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <Input
+        autoFocus
+        aria-label={t('profile.fullName')}
+        value={draft}
+        maxLength={NAME_MAX_LENGTH}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setEditing(false);
+        }}
+        className="h-9 w-full sm:w-[14rem]"
+      />
+      <Button type="submit" size="sm" className="h-9" disabled={!valid || saving}>
+        {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
+        {t('common.save')}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" className="h-9" onClick={() => setEditing(false)} disabled={saving}>
+        {t('common.cancel')}
+      </Button>
+    </form>
+  );
+}
+
 export default function ProfilePage() {
   const { logout, clearLocalSession } = useAuth();
   const { profile, currency, locale, updateProfile, refreshProfile, isLoading, t } = useUser();
@@ -313,7 +394,7 @@ export default function ProfilePage() {
 
       <Section title={t('profile.accountDetails')} description={t('profile.accountDetailsDescription')}>
         <Row label={t('profile.fullName')}>
-          <span className="block truncate text-[0.9375rem]">{displayName}</span>
+          <NameEditor name={fullName || displayName} onSave={(name) => updateProfile({ full_name: name })} />
         </Row>
         <Row label={t('profile.emailAddress')}>
           <span className="block truncate text-[0.9375rem]">{profile.email}</span>
