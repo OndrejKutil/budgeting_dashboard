@@ -54,6 +54,7 @@ class CATEGORIES_COLUMNS(Enum):
     IS_ACTIVE = "is_active"
     CREATED_AT = "created_at"
     SPENDING_TYPE = "spending_type"
+    ICON = "icon"
     USER_ID = "user_id_fk"
 
     def __str__(self):

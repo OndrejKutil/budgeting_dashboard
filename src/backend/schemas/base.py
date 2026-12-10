@@ -80,6 +80,7 @@ class CategoryData(BaseModel):
     type: CategoryType = Field(..., description="Category type (expense, income, etc.)")
     is_active: bool | None = Field(True, description="Indicates if the category is active")
     spending_type: SpendingType | None = Field(None, description="Type of spending associated with the category")
+    icon: str | None = Field(None, description="Lucide icon name; null = chosen from the name by the frontend")
     created_at: datetime | None = Field(None, description="Record creation timestamp")
 
 

@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { CategoryIcon } from '@/components/CategoryIcon';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { useUser } from '@/contexts/user-context';
@@ -326,8 +327,13 @@ export function TransactionList({
                         // The type side line: 2px on the row's left edge, coloured by category type.
                         style={{ boxShadow: `inset 2px 0 0 ${color}` }}
                       >
-                        <span className="text-foreground">{transaction.notes || '-'}</span>
-                        <TagChips tags={transaction.tags} />
+                        <div className="flex items-center gap-3">
+                          <CategoryIcon category={category} />
+                          <div className="min-w-0">
+                            <span className="text-foreground">{transaction.notes || '-'}</span>
+                            <TagChips tags={transaction.tags} />
+                          </div>
+                        </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {category ? (
@@ -391,6 +397,7 @@ export function TransactionList({
                     className="flex items-center gap-2 border-b border-border py-3 pl-3.5"
                     style={{ boxShadow: `inset 2px 0 0 ${color}` }}
                   >
+                    <CategoryIcon category={category} className="mr-1" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[0.9375rem] text-foreground">
                         {transaction.notes || t('pages.transactions.noDescription')}

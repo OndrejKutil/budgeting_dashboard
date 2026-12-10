@@ -10,6 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
+import { CategoryIcon } from '@/components/CategoryIcon';
+import { CategoryIconPicker } from './categories/CategoryIconPicker';
 import { fieldAria, useFormErrors } from '@/hooks/use-form-errors';
 import { AlertCircle, Lock, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
@@ -69,6 +71,8 @@ const initialFormData = {
   type: 'expense',
   spending_type: 'Core',
   is_active: true,
+  /** null = chosen from the name (lib/category-icons). */
+  icon: null as string | null,
 };
 
 export default function CategoriesPage() {
@@ -111,6 +115,7 @@ export default function CategoriesPage() {
         type: category.type,
         spending_type: category.spending_type || 'Core',
         is_active: category.is_active !== false,
+        icon: category.icon ?? null,
       });
     } else {
       setSelectedCategory(null);
@@ -217,6 +222,7 @@ export default function CategoriesPage() {
       type: formData.type,
       spending_type: formData.spending_type,
       is_active: formData.is_active,
+      icon: formData.icon,
     };
 
     if (selectedCategory) {
@@ -307,12 +313,15 @@ export default function CategoriesPage() {
           (inactive || pending) && 'opacity-60',
         )}
       >
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-[0.9375rem]">{category.category_name}</span>
-            {system && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        <div className="flex min-w-0 items-center gap-3">
+          <CategoryIcon category={category} />
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[0.9375rem]">{category.category_name}</span>
+              {system && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            </div>
+            {system && <div className="truncate text-[0.75rem] text-muted-foreground">{system}</div>}
           </div>
-          {system && <div className="truncate text-[0.75rem] text-muted-foreground">{system}</div>}
         </div>
         <span className="whitespace-nowrap text-right text-[0.8125rem] text-muted-foreground">{meta}</span>
         <DropdownMenu>
@@ -419,6 +428,15 @@ export default function CategoriesPage() {
                   clearFormError('name');
                 }}
                 {...fieldAria('category-name', formErrors.name)}
+              />
+            </Field>
+            <Field htmlFor="category-icon" label={t('pages.categories.icon')}>
+              <CategoryIconPicker
+                id="category-icon"
+                value={formData.icon}
+                onChange={(icon) => setFormData({ ...formData, icon })}
+                categoryName={formData.category_name}
+                categoryType={formData.type}
               />
             </Field>
             <Field htmlFor="category-type" label={t('common.type')}>

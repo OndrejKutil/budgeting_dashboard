@@ -54,14 +54,9 @@ async def get_all_categories(
     try:
         user_supabase_client = get_db_client(user["access_token"])
 
-        category_fields = ",".join([
-            CATEGORIES_COLUMNS.ID.value,
-            CATEGORIES_COLUMNS.NAME.value,
-            CATEGORIES_COLUMNS.TYPE.value,
-            CATEGORIES_COLUMNS.IS_ACTIVE.value,
-            CATEGORIES_COLUMNS.SPENDING_TYPE.value,
-            CATEGORIES_COLUMNS.CREATED_AT.value
-        ])
+        # "*" rather than a column list so this keeps working on a database where the `icon`
+        # migration hasn't run yet (CategoryData ignores the columns it doesn't declare).
+        category_fields = "*"
         query = user_supabase_client.table(TABLE_NAME).select(category_fields)
 
         if category_id:
@@ -140,7 +135,10 @@ async def update_category(
         user_supabase_client = get_db_client(user["access_token"])
         
         data = category_data.model_dump(exclude_none=True)
-        
+        # An explicit `"icon": null` resets the icon to the name-based default.
+        if "icon" in category_data.model_fields_set and category_data.icon is None:
+            data[CATEGORIES_COLUMNS.ICON.value] = None
+
         if not data:
             raise fastapi.HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

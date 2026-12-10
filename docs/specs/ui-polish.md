@@ -332,3 +332,11 @@ repo because the mockup contains real transactions. The proposed default icons a
 
 User-created categories get an icon chosen by keyword from their name, falling back to `circle`,
 and can be changed in Categories.
+
+**As built:** migration `20261210020000_add_category_icons.sql` adds `icon` to `dim_categories`
+and `dim_categories_users`, fills the defaults above where the name matches, and copies the icon
+in `seed_default_categories()`. The frontend (`lib/category-icons.ts`) renders ~80 curated Lucide
+icons and, for a null or unknown icon, picks one from the name (English and Czech keywords), then
+from the type. So icons already show before the migration runs; GET /categories selects `*` so it
+works either way. Tiles appear in the transaction list (desktop and phone) and on Categories, where
+the edit dialog has an icon picker with "Automatic".

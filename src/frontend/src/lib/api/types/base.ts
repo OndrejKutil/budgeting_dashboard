@@ -125,6 +125,8 @@ export interface Category {
     type: CategoryType;
     is_active: boolean | null;
     spending_type: SpendingType | null;
+    /** Lucide icon name; null = chosen from the name (lib/category-icons). */
+    icon?: string | null;
     created_at: string | null;
 }
 
