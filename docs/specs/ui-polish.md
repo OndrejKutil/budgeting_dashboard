@@ -26,7 +26,11 @@ list for positions.
 | 8 | Swipe actions on phone rows | **Wave 2** |
 | 9 | Undo after delete instead of a confirm dialog | **Wave 1** |
 | 10 | Upcoming recurring on Overview | No |
-| P1 | Edit display name on Profile | **Wave 1** (proposed, see 4.5) |
+| P1 | Edit display name on Profile | **Wave 1** (see 3.5) |
+| I1 | Suggest a category from the description | Explained in 5.1, awaiting decision |
+| I2 | Instrument names on Trading 212 (option B) | **Wave 1** (see 3.6) |
+| I5 | Deposits on the Trading 212 chart | **Wave 1** (see 3.7) |
+| — | Command palette, payday month, Fio, calendar feed, iOS share | No / not now |
 
 ## 3. Wave 1
 
@@ -105,6 +109,56 @@ Deleting a transaction no longer asks first. The row disappears at once, and a t
 saves and Esc cancels. 1-80 characters, surrounding spaces trimmed. The initials in the avatar in
 the top bar update without a reload, because `updateProfile` already refreshes the user context.
 
+### 3.6 Instrument names on Trading 212 (option B)
+
+Under each ticker, show the instrument's name ("Vanguard FTSE All-World (Acc)") instead of
+quantity × price on phones, and as a second line in the Ticker cell on desktop. Also show clean
+tickers: `VWCEd_EQ` becomes `VWCE`.
+
+- The sync already downloads T212's instrument catalogue (`/equity/metadata/instruments`) to
+  find each position's currency. Read `name` and `shortName` from the same response, and store
+  `instrument_name` next to `instrument_currency` in `fct_t212_positions`. That needs one
+  migration and no extra API call.
+- **Clean ticker:** `shortName` from the catalogue, falling back to the part before the first `_`
+  with a lowercase venue suffix removed (`VWCEd` → `VWCE`).
+- When the name is missing, show the ticker alone, as today.
+
+### 3.7 Deposits on the Trading 212 chart (I5)
+
+**Goal:** see how much of the portfolio value is money you put in, and how much the portfolio
+made on top.
+
+**Can it be calculated today?** Only roughly. T212's account summary gives the cost of the
+*open* positions (`investments.totalCost`), but that leaves out sold positions, dividends and
+cash. The ledger already holds your transfers to T212 ("Trading 212" under Monthly / Other
+Investing: 42 050 Kč against a value of 49 249 Kč today). But that depends on every deposit being
+recorded, and on each one being for T212 and not some other broker.
+
+**Proposal:** take deposits and withdrawals from T212 itself.
+
+- **Sync:** read T212's transaction history (deposits, withdrawals and transfers, a paginated
+  list). The first sync reads it in full; later syncs read only new entries. Store it in a new
+  table, `fct_t212_cash_flows` (`user_id_fk`, `t212_reference` unique, `type`, `amount`,
+  `currency`, `occurred_at`).
+  - Before building, check the endpoint's rate limit and that its history goes back to the
+    account's first deposit. History from T212 can then go back further than our value history,
+    which only starts at the connection date.
+- **API:** `GET /trading212/history` adds `net_deposits` to every point: the running total of
+  deposits minus withdrawals up to that snapshot, converted to the base currency. It also
+  returns `net_deposits_total` for the headline.
+- **Chart:** the value line as today, plus a flat-stepped "Deposited" line underneath. The gap
+  between them is lightly shaded green, or red where the value is below what went in. The tooltip
+  shows "Value 49 249 Kč · Deposited 42 050 Kč · Gain +7 199 Kč (+17.1 %)".
+- **Metrics row:** one tile becomes **Total gain**: value minus net deposits, with the % of net
+  deposits. That includes realised gains, dividends and interest, which unrealised P/L doesn't.
+  Unrealised P/L stays in the positions table.
+- **Edge cases:**
+  - Deposits in another currency are converted with the stored historical rate for their date, so
+    the figure doesn't move when today's rate changes.
+  - A full withdrawal can make net deposits negative. Then the gain is shown without a %.
+- **Fallback** if the endpoint turns out unusable: use the ledger. Transactions in an account
+  marked as the Trading 212 account count as deposits, with that limitation stated in the UI.
+
 ## 4. Wave 2
 
 ### 4.1 Swipe actions on phone rows (#8)
@@ -131,14 +185,34 @@ the top bar update without a reload, because `updateProfile` already refreshes t
 
 Ordered by value for the effort.
 
-**Inside the app**
-1. **Suggest a category from the description.** When you type "Lidl" in Add transaction, the
-   category is preselected from your most recent transaction with the same description. It's
-   the biggest everyday time-saver, and it's purely local: one query over your own history.
-2. **Instrument names on Trading 212.** Show "Vanguard FTSE All-World (Acc)" under `VWCE`, and
-   clean up the raw `VWCEd_EQ` tickers. Trading 212's instrument catalogue, which the sync
-   already downloads to look up currencies, also has `name`, `shortName` and `isin`, so this is
-   one extra column. See option B in the mockup.
+### 5.1 Suggest a category from the description (I1): how it would work
+
+When you type a description in Add transaction, the app looks at your own past transactions
+with the same or a very similar description and fills in the category, and the account too, if
+you always use the same one. Nothing leaves the app, and there's no AI call.
+
+1. **Match.** The description is normalised: lowercase, accents and surrounding spaces kept, and
+   trailing location noise removed ("Bageterie Boulevard Prague 8, Prague" → "bageterie
+   boulevard"). It's then compared with your past descriptions: exact match first, then
+   similarity using the `pg_trgm` extension the database already has.
+2. **Pick.** Each candidate category is scored by how often you used it for that description, with
+   recent use counting more. It's suggested only when it clearly wins: at least 2 matches and
+   at least 70 % of them. "Albert" (Groceries every time) is suggested. "Trading 212", which is
+   split between Monthly and Other Investing, suggests Monthly Investing, the one you use more
+   often. A description seen once is not enough.
+3. **Show.** The category field is filled only if you haven't touched it. A small note under it
+   says "Suggested from 214 earlier "Albert" transactions", and changing the category replaces it
+   silently. The same rule fills the account when one account clearly wins (Albert → Moneta).
+4. **Autocomplete.** As you type, the description field also offers your most-used matching
+   descriptions ("Max Fitness Dejvice"), so you type "max" and pick it.
+
+Backend: `GET /transactions/suggest?notes=…` returns `{ category_id, account_id, match_count,
+descriptions[] }`. The frontend calls it 250 ms after you stop typing. Screenshot and statement
+import can use the same function in place of, or before, their model call.
+
+**Other ideas inside the app**
+1. **Suggest a category from the description:** see 5.1.
+2. **Instrument names on Trading 212:** decided, see 3.6.
 3. **Command palette (Ctrl/Cmd + K).** Jump to a page, search transactions, or run "Add
    transaction". The `command` UI component is already in the codebase, unused. Desktop only.
 4. **Budget month that starts on payday** (e.g. the 25th), as a Profile setting. Very common in
@@ -164,6 +238,9 @@ Ordered by value for the effort.
 
 All in the app's font and colours, using the Lucide icon set it already uses.
 
+Option D applied to all 47 real categories, with suggested icons, was reviewed outside the
+repo because the mockup contains real transactions. The proposed default icons are listed in 6.1.
+
 - **Categories:** A colour dot (today) · B small line icon in the meta line · C tinted circle
   (the Revolut/George look) · D neutral tile. **B** keeps the app's own character. **C** is the one
   that most reads as "every fintech app". If you pick B or D, categories get an `icon` column (a
@@ -181,3 +258,16 @@ All in the app's font and colours, using the Lucide icon set it already uses.
   data for `day_totals`, and a delete-with-undo check in a Playwright script.
 - By hand: undo, then close the tab within the 6 seconds (the delete must still go through);
   delete three rows quickly and undo the middle one.
+
+### 6.1 Proposed default icons (option D, Lucide names)
+
+| Type | Category → icon |
+|------|-----------------|
+| Income | Paycheck `briefcase` · Money from Family `hand-heart` · Savings Funds Withdrawal `hand-coins` · Interest / Dividends `percent` · Other Income `arrow-down-left` · Selling Items `tag` · Business / Freelance `handshake` · Stipends `award` · Tax Refunds `landmark` |
+| Expense | Groceries `shopping-cart` · Cafes `coffee` · Restaurants `utensils-crossed` · Sport (Classes) `dumbbell` · Car `car` · Friends `users` · Clothes `shirt` · Beauty / Personal Care `scissors` · Sport Gear `backpack` · Subscriptions (Media) `monitor-play` · Subscriptions (Tech) `cpu` · Long-distance Transport `bus` · Gifts `gift` · Travel `plane` · Health `stethoscope` · Public Transport `tram-front` · Household Supplies `spray-can` · Education `graduation-cap` · Technology `laptop` · Other expenses `ellipsis` · Supplements `pill` · Culture `ticket` · Books `book-open` · Fees `receipt` · Games `gamepad-2` · Insurance `shield-check` · Repairs `wrench` · Wellness `bath` · Internet / Mobile `smartphone` · Utilities `zap` · Rent / Housing `house` |
+| Saving | Monthly Saving `piggy-bank` · Other Saving `vault` · Emergency Fund `life-buoy` |
+| Investing | Monthly Investing `trending-up` · Crypto `bitcoin` · Other Investing `chart-pie` · Retirement `hourglass` |
+| Excluded | Exclude `arrow-left-right` · Starting Balance `flag` |
+
+User-created categories get an icon chosen by keyword from their name, falling back to `circle`,
+and can be changed in Categories.
