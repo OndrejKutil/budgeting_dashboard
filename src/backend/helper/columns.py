@@ -203,6 +203,8 @@ class T212_POSITIONS_COLUMNS(Enum):
     UNREALISED_PNL = "unrealised_pnl"
     CURRENCY = "currency"
     INSTRUMENT_CURRENCY = "instrument_currency"
+    INSTRUMENT_NAME = "instrument_name"
+    INSTRUMENT_SHORT_NAME = "instrument_short_name"
     SYNCED_AT = "synced_at"
 
     def __str__(self):

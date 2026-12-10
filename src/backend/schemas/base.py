@@ -1012,7 +1012,9 @@ class T212PositionData(BaseModel):
     account genuinely has a EUR price and a CZK value; collapsing both into one currency label
     is what made this table nonsense before.
     """
-    ticker: str = Field(..., description="T212 instrument ticker")
+    ticker: str = Field(..., description="T212 instrument ticker, raw (VWCEd_EQ) -- the stable key")
+    display_ticker: str = Field(..., description="Ticker for display: T212's shortName, else the raw one undecorated (VWCE)")
+    instrument_name: str | None = Field(None, description="Instrument name from T212's catalogue; null until resolved")
     quantity: float = Field(..., description="Shares held")
     average_price: float = Field(..., description="Average price paid per share, in instrument_currency")
     current_price: float = Field(..., description="Current market price per share, in instrument_currency")

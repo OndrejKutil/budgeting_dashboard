@@ -733,7 +733,12 @@ export interface T212Connection {
  * with the base currency is the bug this split exists to prevent.
  */
 export interface T212Position {
+    /** Raw T212 ticker (VWCEd_EQ): the stable key, not for display. */
     ticker: string;
+    /** Ticker for display (VWCE). */
+    display_ticker: string;
+    /** Instrument name from T212's catalogue; null until resolved. */
+    instrument_name: string | null;
     quantity: number;
     /** In `instrument_currency`, NOT the base currency. */
     average_price: number;

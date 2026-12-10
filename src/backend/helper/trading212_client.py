@@ -84,38 +84,54 @@ def get_positions(api_key: str, api_secret: str) -> list[dict]:
     Mind the currencies: `averagePrice` and `currentPrice` are quoted in the *instrument's* own
     currency (a Xetra-listed ETF comes back in EUR no matter what the account is denominated
     in), while `ppl` is in the *account* currency. The payload itself says which is which
-    nowhere -- the quote currency has to come from get_instrument_currencies() below.
+    nowhere -- the quote currency has to come from get_instrument_catalogue() below.
     """
     data = _get("/equity/portfolio", api_key, api_secret)
     return data if isinstance(data, list) else []
 
 
-def get_instrument_currencies(api_key: str, api_secret: str) -> dict[str, str]:
+def get_instrument_catalogue(api_key: str, api_secret: str) -> dict[str, dict[str, str | None]]:
     """
-    GET /equity/metadata/instruments -> {ticker: quote currency}.
+    GET /equity/metadata/instruments -> {ticker: {"currency", "name", "short_name"}}.
 
-    The whole tradable catalogue (thousands of instruments, several MB) for what is ultimately
-    one field per held ticker -- T212 exposes no per-ticker metadata lookup. Rate limited far
-    more tightly than the portfolio endpoint, so callers must cache this; see
-    trading212_sync._resolve_instrument_currencies.
+    The whole tradable catalogue (thousands of instruments, several MB) for a few fields per
+    held ticker -- T212 exposes no per-ticker metadata lookup. Rate limited far more tightly than
+    the portfolio endpoint, so callers must cache this; see trading212_sync._resolve_instruments.
 
     Deliberately forgiving about the response shape: accepts `currencyCode` or `currency`, and
-    skips entries missing either field instead of raising. A renamed field then degrades to
-    "currency unknown" (rendered as such) rather than taking the whole sync down.
+    keeps an entry as long as it has a ticker and at least one usable field. A renamed field
+    then degrades to "unknown" for that field (rendered as such) rather than taking the whole
+    sync down.
     """
     data = _get("/equity/metadata/instruments", api_key, api_secret)
     if not isinstance(data, list):
         return {}
 
-    currencies: dict[str, str] = {}
+    def text(value: object) -> str | None:
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    catalogue: dict[str, dict[str, str | None]] = {}
     for item in data:
         if not isinstance(item, dict):
             continue
-        ticker = item.get("ticker")
-        code = item.get("currencyCode") or item.get("currency")
-        if isinstance(ticker, str) and isinstance(code, str) and ticker and code:
-            currencies[ticker] = code
-    return currencies
+        ticker = text(item.get("ticker"))
+        info = {
+            "currency": text(item.get("currencyCode")) or text(item.get("currency")),
+            "name": text(item.get("name")),
+            "short_name": text(item.get("shortName")),
+        }
+        if ticker and any(info.values()):
+            catalogue[ticker] = info
+    return catalogue
+
+
+def get_instrument_currencies(api_key: str, api_secret: str) -> dict[str, str]:
+    """{ticker: quote currency} -- get_instrument_catalogue() narrowed to the currency."""
+    return {
+        ticker: info["currency"]
+        for ticker, info in get_instrument_catalogue(api_key, api_secret).items()
+        if info["currency"]
+    }
 
 
 # T212 quotes some venues in a currency's *minor* unit -- LSE lines come back as "GBX" (pence),

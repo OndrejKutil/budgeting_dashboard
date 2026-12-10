@@ -510,13 +510,16 @@ export default function Trading212Page() {
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border py-3"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-[0.9375rem] font-medium">{position.ticker}</p>
+                    <p className="truncate text-[0.9375rem] font-medium">{position.display_ticker}</p>
+                    {/* The name when T212's catalogue gave one, else quantity × price. */}
                     <p className="truncate text-[0.8125rem] tabular-nums text-muted-foreground">
-                      <SensitiveValue>
-                        {formatNumber(position.quantity, { maximumFractionDigits: 6 })}
-                        {' × '}
-                        {formatMoneyForeign(position.current_price, position.instrument_currency)}
-                      </SensitiveValue>
+                      {position.instrument_name ?? (
+                        <SensitiveValue>
+                          {formatNumber(position.quantity, { maximumFractionDigits: 6 })}
+                          {' × '}
+                          {formatMoneyForeign(position.current_price, position.instrument_currency)}
+                        </SensitiveValue>
+                      )}
                     </p>
                   </div>
                   <div className="text-right tabular-nums">
@@ -549,7 +552,14 @@ export default function Trading212Page() {
             <TableBody>
               {sortedPositions.map((position) => (
                 <TableRow key={position.ticker}>
-                  <TableCell>{position.ticker}</TableCell>
+                  <TableCell className="max-w-[16rem]">
+                    <span className="font-medium">{position.display_ticker}</span>
+                    {position.instrument_name && (
+                      <div className="truncate text-[0.75rem] text-muted-foreground" title={position.instrument_name}>
+                        {position.instrument_name}
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     <SensitiveValue>{formatNumber(position.quantity, { maximumFractionDigits: 6 })}</SensitiveValue>
                   </TableCell>

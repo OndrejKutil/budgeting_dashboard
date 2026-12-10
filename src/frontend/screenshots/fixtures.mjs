@@ -486,8 +486,9 @@ const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', '
 
 // [ticker, quantity, avg price, current price, quote currency]; prices in the quote currency.
 const T212_POSITIONS = [
-  ['VWCE', 42, 92.4, 106.2, 'EUR'], ['CSPX', 9, 474, 529.6, 'EUR'], ['EUNL', 18, 83.2, 91.6, 'EUR'], ['IWDA', 11, 86, 93.2, 'EUR'],
-  ['AAPL', 6, 187.4, 218.3, 'USD'], ['CEZ', 20, 1080, 1012, 'CZK'],
+  ['VWCEd_EQ', 42, 92.4, 106.2, 'EUR', 'VWCE', 'Vanguard FTSE All-World (Acc)'], ['CSPXl_EQ', 9, 474, 529.6, 'EUR', 'CSPX', 'iShares Core S&P 500 (Acc)'],
+  ['EUNLd_EQ', 18, 83.2, 91.6, 'EUR', 'EUNL', 'iShares Core MSCI World (Acc)'], ['IWDAa_EQ', 11, 86, 93.2, 'EUR', 'IWDA', 'iShares Core MSCI World (Acc)'],
+  ['AAPL_US_EQ', 6, 187.4, 218.3, 'USD', 'AAPL', 'Apple'], ['CEZp_EQ', 20, 1080, 1012, 'CZK', null, null],
 ];
 const T212_RATE = { EUR: 25, USD: 23, CZK: 1 };
 
@@ -544,11 +545,11 @@ export function respond(method, path, params) {
     });
     case '/trading212/connection': return ok({ data: { connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, last_sync_status: 'ok', account_currency: 'CZK' } });
     case '/trading212/positions': {
-      const rows = T212_POSITIONS.map(([ticker, q, avg, price, ccy]) => {
+      const rows = T212_POSITIONS.map(([ticker, q, avg, price, ccy, short, name]) => {
         const marketValue = round(q * price * T212_RATE[ccy], 2);
         const pnl = round(q * (price - avg) * T212_RATE[ccy], 2);
         return {
-          ticker, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
+          ticker, display_ticker: short ?? ticker.split('_')[0].replace(/[a-z]+$/, ''), instrument_name: name, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
           market_value: marketValue, market_value_native: round(q * price, 2),
           unrealised_pnl: pnl, unrealised_pnl_pct: (pnl / (marketValue - pnl)) * 100,
         };

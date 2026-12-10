@@ -26,6 +26,19 @@ from .exchange_rates import get_rate
 logger = logging.getLogger(__name__)
 
 
+def display_ticker(ticker: str, short_name: str | None = None) -> str:
+    """
+    The ticker as people know it: T212's `shortName` when the catalogue gave one, else the raw
+    ticker without its venue/instrument decoration -- "VWCEd_EQ" -> "VWCE" (the lowercase "d"
+    marks the Xetra line), "AAPL_US_EQ" -> "AAPL".
+    """
+    if short_name:
+        return short_name
+    base = ticker.split("_", 1)[0]
+    stripped = base.rstrip("abcdefghijklmnopqrstuvwxyz")
+    return stripped or base or ticker
+
+
 def pnl_pct(unrealised_pnl: float, market_value: float) -> float | None:
     """
     Unrealised P/L as a percentage of what the position cost, 0-100 scale.
@@ -81,6 +94,10 @@ def convert_positions(rows: list[dict], base_currency: str) -> list:
 
         converted.append({
             "ticker": row[T212_POSITIONS_COLUMNS.TICKER.value],
+            "display_ticker": display_ticker(
+                row[T212_POSITIONS_COLUMNS.TICKER.value], row.get(T212_POSITIONS_COLUMNS.INSTRUMENT_SHORT_NAME.value)
+            ),
+            "instrument_name": row.get(T212_POSITIONS_COLUMNS.INSTRUMENT_NAME.value),
             "quantity": float(row[T212_POSITIONS_COLUMNS.QUANTITY.value]),
             "average_price": float(row[T212_POSITIONS_COLUMNS.AVERAGE_PRICE.value]) / minor_unit_divisor,
             "current_price": float(row[T212_POSITIONS_COLUMNS.CURRENT_PRICE.value]) / minor_unit_divisor,
