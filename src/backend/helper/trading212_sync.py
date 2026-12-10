@@ -12,7 +12,8 @@ Per-run sequence, calls sequenced never parallel:
   4. resolve each held ticker's quote currency (cached; catalogue fetched only on a miss)
   5. upsert fct_t212_positions, delete stale rows
   6. insert one fct_t212_value_history row
-  7. update last_synced_at / last_sync_status
+  7. read new deposits/withdrawals into fct_t212_cash_flows (best effort, see trading212_cash_flows)
+  8. update last_synced_at / last_sync_status
 
 Partial success is fine -- write what succeeded -- but a failed positions fetch must never
 result in a value-history row, or the chart gets a false dip.
@@ -24,6 +25,7 @@ import time
 
 from . import trading212_client as t212
 from .columns import T212_CONNECTION_COLUMNS, T212_POSITIONS_COLUMNS, T212_VALUE_HISTORY_COLUMNS
+from .trading212_cash_flows import sync_cash_flows
 from .trading212_crypto import T212CredentialsError, decrypt_credentials
 
 logger = logging.getLogger(__name__)
@@ -186,7 +188,9 @@ def sync_one_connection(db_client, connection: dict) -> str:
     currency = summary.get("currency")
     cash = summary.get("cash") or {}
     cash_value = (cash.get("availableToTrade") or 0) + (cash.get("inPies") or 0) + (cash.get("reservedForOrders") or 0)
-    invested_value = (summary.get("investments") or {}).get("currentValue") or 0
+    investments = summary.get("investments") or {}
+    invested_value = investments.get("currentValue") or 0
+    realized_pnl = investments.get("realizedProfitLoss")
     total_value = summary.get("totalValue")
     if total_value is None:
         total_value = cash_value + invested_value
@@ -270,9 +274,14 @@ def sync_one_connection(db_client, connection: dict) -> str:
         T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value: total_value,
         T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value: cash_value,
         T212_VALUE_HISTORY_COLUMNS.INVESTED_VALUE.value: invested_value,
+        T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value: realized_pnl,
         T212_VALUE_HISTORY_COLUMNS.CURRENCY.value: currency,
         T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value: synced_at,
     }).execute()
+
+    # Last, and on its own budget: deposits are an extra, so a failure or 429 here leaves the
+    # snapshot above intact and the sync "ok". sync_cash_flows never raises.
+    sync_cash_flows(db_client, connection, api_key, api_secret, currency)
 
     _update_connection_status(db_client, connection_id, "ok", error=None, currency=currency)
     return "ok"

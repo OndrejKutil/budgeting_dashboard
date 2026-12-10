@@ -13,13 +13,25 @@ from ..data.database import get_db_client, get_service_db_client
 from ..helper import trading212_client as t212
 
 # helpers
-from ..helper.columns import T212_CONNECTION_COLUMNS, T212_POSITIONS_COLUMNS, T212_VALUE_HISTORY_COLUMNS
+from ..helper.columns import (
+    T212_CASH_FLOWS_COLUMNS,
+    T212_CONNECTION_COLUMNS,
+    T212_POSITIONS_COLUMNS,
+    T212_VALUE_HISTORY_COLUMNS,
+)
 from ..helper.exchange_rates import get_rate
 from ..helper.features import is_feature_enabled
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.trading212_cash_flows import (
+    CASH_FLOWS_TABLE,
+    load_cash_flows,
+    net_deposits_at,
+    net_deposits_by_time,
+)
 from ..helper.trading212_crypto import encrypt_credentials
 from ..helper.trading212_positions import convert_positions
 from ..helper.trading212_sync import sync_all_connections, sync_one_connection
+from ..helper.transaction_filters import fetch_all_pages
 
 # schemas
 from ..schemas.base import (
@@ -216,8 +228,9 @@ async def delete_connection(
 ) -> T212ConnectionSuccessResponse:
     """
     Always deletes the connection row (and the key with it) and fct_t212_positions, a disposable
-    snapshot. fct_t212_value_history is deleted only when delete_history=true -- there is no
-    backfill path for it, so this is the one irreversible option here.
+    snapshot. fct_t212_value_history (and fct_t212_cash_flows with it) is deleted only when
+    delete_history=true -- there is no backfill path for the value history, so this is the one
+    irreversible option here.
     """
     try:
         _require_feature(user["access_token"])
@@ -235,6 +248,9 @@ async def delete_connection(
         if delete_history:
             db.table(VALUE_HISTORY_TABLE).delete().eq(
                 T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user["user_id"]
+            ).execute()
+            db.table(CASH_FLOWS_TABLE).delete().eq(
+                T212_CASH_FLOWS_COLUMNS.USER_ID_FK.value, user["user_id"]
             ).execute()
 
         db.table(CONNECTION_TABLE).delete().eq(
@@ -354,6 +370,7 @@ async def get_history(
             .select(
                 f"{T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value},"
                 f"{T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value},"
                 f"{T212_VALUE_HISTORY_COLUMNS.CURRENCY.value}"
             )
             .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user["user_id"])
@@ -368,28 +385,46 @@ async def get_history(
                 start = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=span_days)
                 query = query.gte(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, start.isoformat())
 
-        response = query.order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value).execute()
+        # Paged: several syncs a day pass PostgREST's 1000-row cap within a year, and "all" would
+        # then silently stop at the oldest 1000 snapshots.
+        history_rows = fetch_all_pages(
+            query.order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value).order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
+        )
 
         # Cron cadence is once or twice a day, not fixed -- a day with two syncs would otherwise
         # plot two points. Collapse to one point per calendar day (the day's last snapshot).
         # Rows arrive ascending by snapshot_at, so overwriting by day key leaves each key mapped
         # to its latest row while preserving chronological dict-insertion order.
         rows_by_day: dict[str, dict] = {}
-        for row in response.data or []:
+        for row in history_rows:
             day_key = row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value][:10]
             rows_by_day[day_key] = row
 
-        points = [
-            T212ValueHistoryPoint(
-                snapshot_at=row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value],
-                total_value=float(row[T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value])
-                * get_rate(row.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value), base_currency),
-            )
-            for row in rows_by_day.values()
-        ]
+        # Deposits only once the whole list has been read: a half-read history would put the
+        # line too low and the gain too high, which is worse than not showing it yet.
+        deposits = None
+        connection = _get_connection_row(db, user["user_id"])
+        if connection and connection.get(T212_CONNECTION_COLUMNS.CASH_FLOWS_BACKFILLED_AT.value):
+            deposits = net_deposits_by_time(load_cash_flows(db, user["user_id"]), base_currency, get_rate)
+
+        points = []
+        for row in rows_by_day.values():
+            rate = get_rate(row.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value), base_currency)
+            cash = row.get(T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value)
+            snapshot_at = row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]
+            points.append(T212ValueHistoryPoint(
+                snapshot_at=snapshot_at,
+                total_value=float(row[T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value]) * rate,
+                cash_value=float(cash) * rate if cash is not None else None,
+                net_deposits=net_deposits_at(deposits, snapshot_at) if deposits is not None else None,
+            ))
+
+        net_deposits_total = None
+        if deposits is not None:
+            net_deposits_total = deposits[-1][1] if deposits else 0.0
 
         return T212HistoryResponse(
-            data=T212HistoryData(points=points, currency=base_currency),
+            data=T212HistoryData(points=points, currency=base_currency, net_deposits_total=net_deposits_total),
             success=True,
             message="Trading212 value history retrieved successfully.",
         )

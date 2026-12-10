@@ -1053,12 +1053,20 @@ class T212ValueHistoryPoint(BaseModel):
     """One row from fct_t212_value_history."""
     snapshot_at: str = Field(..., description="ISO timestamp of this snapshot")
     total_value: float = Field(..., description="Portfolio total value at this snapshot")
+    cash_value: float | None = Field(None, description="Uninvested cash at this snapshot")
+    net_deposits: float | None = Field(
+        None,
+        description="Deposits minus withdrawals up to this snapshot; null until the deposit history is fully read",
+    )
 
 
 class T212HistoryData(BaseModel):
     """GET /trading212/history."""
     points: list[T212ValueHistoryPoint] = Field(default_factory=list, description="Value-history series")
     currency: str | None = Field(None, description="Currency total_value is converted to (the caller's base currency)")
+    net_deposits_total: float | None = Field(
+        None, description="Deposits minus withdrawals to date; null until the deposit history is fully read"
+    )
 
 
 # ================================================================================================

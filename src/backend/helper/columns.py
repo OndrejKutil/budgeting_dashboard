@@ -185,6 +185,8 @@ class T212_CONNECTION_COLUMNS(Enum):
     LAST_SYNCED_AT = "last_synced_at"
     LAST_SYNC_STATUS = "last_sync_status"
     LAST_SYNC_ERROR = "last_sync_error"
+    CASH_FLOWS_CURSOR = "cash_flows_cursor"
+    CASH_FLOWS_BACKFILLED_AT = "cash_flows_backfilled_at"
     CREATED_AT = "created_at"
     UPDATED_AT = "updated_at"
 
@@ -217,8 +219,23 @@ class T212_VALUE_HISTORY_COLUMNS(Enum):
     TOTAL_VALUE = "total_value"
     CASH_VALUE = "cash_value"
     INVESTED_VALUE = "invested_value"
+    REALIZED_PNL = "realized_pnl"
     CURRENCY = "currency"
     SNAPSHOT_AT = "snapshot_at"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class T212_CASH_FLOWS_COLUMNS(Enum):
+    ID_PK = "id_pk"
+    USER_ID_FK = "user_id_fk"
+    T212_REFERENCE = "t212_reference"
+    TYPE = "type"
+    AMOUNT = "amount"
+    CURRENCY = "currency"
+    OCCURRED_AT = "occurred_at"
     CREATED_AT = "created_at"
 
     def __str__(self):
