@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { forgetTransactionFilters, transactionsUrl } from '@/pages/dashboard/transactions/helpers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -190,17 +191,32 @@ export default function DashboardOverview() {
     const sorted = data.expense_categories;
     const top = sorted.slice(0, MAX_CATEGORY_ROWS);
     const rest = sorted.slice(MAX_CATEGORY_ROWS);
-    const rows = top.map((category) => ({ key: category.name, label: category.name, value: category.total }));
+    // Each row links to the month's transactions in its category; "Other" to all the categories
+    // it groups (the category filter takes several ids).
+    const ids = (categories: typeof sorted) =>
+      categories.every((category) => category.category_id !== null)
+        ? categories.map((category) => String(category.category_id)).join(',')
+        : null;
+    const rows = top.map((category) => ({ key: category.name, label: category.name, value: category.total, categoryIds: ids([category]) }));
     if (rest.length > 0) {
-      rows.push({ key: '__other', label: t('pages.overview.other'), value: rest.reduce((sum, category) => sum + category.total, 0) });
+      rows.push({ key: '__other', label: t('pages.overview.other'), value: rest.reduce((sum, category) => sum + category.total, 0), categoryIds: ids(rest) });
     }
     const largest = Math.max(...rows.map((row) => row.value), 0);
-    const categoryRows: LineRow[] = rows.map((row) => ({
-      key: row.key,
-      label: row.label,
-      amount: formatMoneyWhole(row.value, currency),
-      ratio: largest > 0 ? row.value / largest : 0,
-    }));
+    const monthKey = `${year}-${pad(month)}`;
+    const categoryRows: LineRow[] = rows.map((row) => {
+      const amount = formatMoneyWhole(row.value, currency);
+      return {
+        key: row.key,
+        label: row.label,
+        amount,
+        ratio: largest > 0 ? row.value / largest : 0,
+        ...(row.categoryIds && {
+          href: transactionsUrl({ year: String(year), month: monthKey, category: row.categoryIds }),
+          linkLabel: t('pages.overview.viewCategoryTransactions', { category: row.label }),
+          onNavigate: forgetTransactionFilters,
+        }),
+      };
+    });
 
     const isEmpty =
       isZero(income) && isZero(expense) && isZero(saving) && isZero(investing) && sorted.length === 0;
@@ -208,7 +224,7 @@ export default function DashboardOverview() {
     return { leadMetrics, detailMetrics, splitSegments, fromSavings, categoryRows, isEmpty };
     // percentOf only depends on formatNumber.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currency, data, formatNumber, t]);
+  }, [currency, data, formatNumber, t, month, year]);
 
   const symbol = formatMoneyParts(0, currency, 0).find((part) => part.type === 'currency')?.value ?? currency;
   const compactNumber = (value: number) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });

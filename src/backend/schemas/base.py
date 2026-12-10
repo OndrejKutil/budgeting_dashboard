@@ -122,6 +122,7 @@ class UserData(BaseModel):
 class CategoryInsight(BaseModel):
     """Schema for category insight data"""
     name: str = Field(..., description="Category name")
+    category_id: int | None = Field(None, description="Category id, for linking to its transactions")
     total: float = Field(..., description="Total amount spent")
     share_of_total: float = Field(..., description="Percentage share of total expenses")
 

@@ -133,6 +133,8 @@ export interface Category {
  */
 export interface CategoryInsight {
     name: string;
+    /** Category id, for linking to its transactions; null if unknown. */
+    category_id: number | null;
     total: number;
     share_of_total: number;
 }

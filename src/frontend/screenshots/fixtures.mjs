@@ -260,7 +260,7 @@ function summary(params) {
         profit_delta_pct: pct(cur.profit, prev.profit), cashflow_delta_pct: pct(cur.cashflow, prev.cashflow),
       },
       savings_rate: cur.savingsRate, investment_rate: cur.investmentRate,
-      expense_categories: exp.map((c) => ({ name: c.category, total: c.total, share_of_total: round((c.total / (cur.expense || 1)) * 100, 1) })),
+      expense_categories: exp.map((c) => ({ name: c.category, category_id: CATEGORIES.find((k) => k.category_name === c.category)?.categories_id_pk ?? null, total: c.total, share_of_total: round((c.total / (cur.expense || 1)) * 100, 1) })),
       daily_cumulative_expense: cumulativeExpense(y, m, upTo),
       average_daily_cumulative_expense: avgCurve,
       six_month_average: {

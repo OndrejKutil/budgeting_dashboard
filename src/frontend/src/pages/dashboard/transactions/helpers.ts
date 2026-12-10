@@ -145,3 +145,26 @@ export interface TransactionFormData {
   savings_fund_id_fk: string;
   tags: number[];
 }
+
+/** Every filter the Transactions page keeps in the URL (and remembers in sessionStorage). */
+export const TRANSACTION_FILTER_KEYS = ['q', 'category', 'account', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag'] as const;
+
+/**
+ * Forget the Transactions page's remembered filters. `useUrlState` restores a remembered value
+ * whenever its URL param is missing, so a link meant to show "Groceries in March" would otherwise
+ * also pick up yesterday's account or search filter. Call before navigating with a fresh query.
+ */
+export function forgetTransactionFilters(): void {
+  const prefix = 'budget-dashboard:/dashboard/transactions';
+  TRANSACTION_FILTER_KEYS.forEach((key) => sessionStorage.removeItem(`${prefix}:${key}`));
+}
+
+/** URL of the Transactions page with exactly these filters (others at their defaults). */
+export function transactionsUrl(filters: Partial<Record<(typeof TRANSACTION_FILTER_KEYS)[number], string>>): string {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value) params.set(key, value);
+  });
+  const query = params.toString();
+  return query ? `/dashboard/transactions?${query}` : '/dashboard/transactions';
+}

@@ -35,6 +35,7 @@ import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
   ITEMS_PER_PAGE,
   PartialTransferError,
+  forgetTransactionFilters,
   parseDecimalInput,
   parseMonths,
   transactionCountKey,
@@ -74,9 +75,7 @@ export default function TransactionsPage() {
   const [isManageTagsOpen, setIsManageTagsOpen] = useState(false);
 
   const clearFilters = () => {
-    const prefix = `budget-dashboard:${location.pathname}`;
-    const keys = ['q', 'category', 'account', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag'];
-    keys.forEach(k => sessionStorage.removeItem(`${prefix}:${k}`));
+    forgetTransactionFilters();
     setSearchParams(new URLSearchParams());
   };
 

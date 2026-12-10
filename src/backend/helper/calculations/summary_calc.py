@@ -182,6 +182,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
             'notes': pl.Series(dtype=pl.Utf8),
             'account_id_fk': pl.Series(dtype=pl.Utf8),
             'currency': pl.Series(dtype=pl.Utf8),
+            'category_id_fk': pl.Series(dtype=pl.Int64),
         })
 
     # Polars unnest logic
@@ -232,6 +233,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
     df = safe_with_column(df, 'notes', '', pl.Utf8)
     df = safe_with_column(df, 'account_id_fk', '', pl.Utf8)
     df = safe_with_column(df, 'currency', None, pl.Utf8)
+    df = safe_with_column(df, 'category_id_fk', None, pl.Int64)
     
     rename_map = {}
     if 'type' in df.columns and 'category_type' not in df.columns:
@@ -345,15 +347,18 @@ def _get_expense_categories(df: pl.DataFrame) -> list[CategoryInsight]:
     if total_expense == 0:
         return []
 
+    # Grouped by name for display; the id rides along (first() -- one name is one category per
+    # user) so the client can link a row to its transactions without matching on names.
     categories = (
         expense_df.group_by('category_name')
-        .agg(pl.col('abs_amount').sum().alias('total'))
+        .agg(pl.col('abs_amount').sum().alias('total'), pl.col('category_id_fk').first().alias('category_id'))
         .sort(['total', 'category_name'], descending=[True, False])
     )
 
     return [
         CategoryInsight(
             name=row['category_name'],
+            category_id=row['category_id'],
             total=round(row['total'], 2),
             share_of_total=round((row['total'] / total_expense) * 100, 1),
         )
