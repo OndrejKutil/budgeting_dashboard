@@ -260,7 +260,7 @@ function summary(params) {
         profit_delta_pct: pct(cur.profit, prev.profit), cashflow_delta_pct: pct(cur.cashflow, prev.cashflow),
       },
       savings_rate: cur.savingsRate, investment_rate: cur.investmentRate,
-      expense_categories: exp.map((c) => ({ name: c.category, total: c.total, share_of_total: round((c.total / (cur.expense || 1)) * 100, 1) })),
+      expense_categories: exp.map((c) => ({ name: c.category, category_id: CATEGORIES.find((k) => k.category_name === c.category)?.categories_id_pk ?? null, total: c.total, share_of_total: round((c.total / (cur.expense || 1)) * 100, 1) })),
       daily_cumulative_expense: cumulativeExpense(y, m, upTo),
       average_daily_cumulative_expense: avgCurve,
       six_month_average: {
@@ -484,9 +484,13 @@ const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', '
   feature_key: key, feature_name: key, feature_description: null, is_enabled: true,
 }));
 
+// [ticker, quantity, avg price, current price, quote currency]; prices in the quote currency.
 const T212_POSITIONS = [
-  ['VWCE', 42, 2310, 2655], ['CSPX', 9, 11850, 13240], ['EUNL', 18, 2080, 2290], ['IWDA', 11, 2150, 2330], ['AAPL', 6, 4310, 5020],
+  ['VWCEd_EQ', 42, 92.4, 106.2, 'EUR', 'VWCE', 'Vanguard FTSE All-World (Acc)'], ['CSPXl_EQ', 9, 474, 529.6, 'EUR', 'CSPX', 'iShares Core S&P 500 (Acc)'],
+  ['EUNLd_EQ', 18, 83.2, 91.6, 'EUR', 'EUNL', 'iShares Core MSCI World (Acc)'], ['IWDAa_EQ', 11, 86, 93.2, 'EUR', 'IWDA', 'iShares Core MSCI World (Acc)'],
+  ['AAPL_US_EQ', 6, 187.4, 218.3, 'USD', 'AAPL', 'Apple'], ['CEZp_EQ', 20, 1080, 1012, 'CZK', null, null],
 ];
+const T212_RATE = { EUR: 25, USD: 23, CZK: 1 };
 
 // ---------------------------------------------------------------- router
 
@@ -512,10 +516,30 @@ export function respond(method, path, params) {
     case '/net-worth': return netWorth();
     case '/budgets': return budget(params);
     case '/transactions/years': return ok({ years: [TY, TY - 1] });
+    case '/transactions/description-index': {
+      // Plain lowercase stands in for normalize_merchant: the fixture notes have no diacritics or noise.
+      const byKey = new Map();
+      for (const tx of TX) {
+        if (!tx.notes) continue;
+        const key = tx.notes.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+        const e = byKey.get(key) ?? { key, text: tx.notes, count: 0, last_used: tx.date, categories: {}, accounts: {} };
+        e.count += 1;
+        if (tx.date > e.last_used) e.last_used = tx.date;
+        e.categories[tx.category_id_fk] = (e.categories[tx.category_id_fk] ?? 0) + 1;
+        e.accounts[tx.account_id_fk] = (e.accounts[tx.account_id_fk] ?? 0) + 1;
+        byKey.set(key, e);
+      }
+      return ok({ data: [...byKey.values()].sort((a, b) => b.count - a.count) });
+    }
     case '/transactions': { const { txs, page } = transactions(params); return ok({ data: page, count: txs.length }); }
     case '/transactions/summary': {
       const { txs } = transactions(params);
-      return ok({ count: txs.length, total_amount: round(sum(txs.map((t) => t.amount)), 2), base_currency: 'CZK' });
+      let day_totals = null;
+      if (params.get('by_day') === 'true') {
+        day_totals = {};
+        for (const t of txs) if (typeOf(t) !== 'exclude') day_totals[t.date] = round((day_totals[t.date] ?? 0) + t.amount, 2);
+      }
+      return ok({ count: txs.length, total_amount: round(sum(txs.map((t) => t.amount)), 2), base_currency: 'CZK', day_totals });
     }
     case '/recurring': {
       const monthlyIncome = sum(RECURRING.filter((r) => r.amount > 0 && r.cadence === 'monthly').map((r) => r.amount));
@@ -536,16 +560,32 @@ export function respond(method, path, params) {
     });
     case '/trading212/connection': return ok({ data: { connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, last_sync_status: 'ok', account_currency: 'CZK' } });
     case '/trading212/positions': {
-      const rows = T212_POSITIONS.map(([ticker, q, avg, price]) => ({ ticker, quantity: q, average_price: avg, current_price: price, market_value: q * price, unrealised_pnl: q * (price - avg), instrument_currency: 'CZK' }));
+      const rows = T212_POSITIONS.map(([ticker, q, avg, price, ccy, short, name]) => {
+        const marketValue = round(q * price * T212_RATE[ccy], 2);
+        const pnl = round(q * (price - avg) * T212_RATE[ccy], 2);
+        return {
+          ticker, display_ticker: short ?? ticker.split('_')[0].replace(/[a-z]+$/, ''), instrument_name: name, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
+          market_value: marketValue, market_value_native: round(q * price, 2),
+          unrealised_pnl: pnl, unrealised_pnl_pct: (pnl / (marketValue - pnl)) * 100,
+        };
+      });
       const total = sum(rows.map((r) => r.market_value));
       return ok({ data: { positions: rows.map((r) => ({ ...r, weight_pct: round((r.market_value / total) * 100, 1) })), synced_at: `${TODAY_ISO}T07:30:00Z`, currency: 'CZK' } });
     }
     case '/trading212/history': {
       const points = Array.from({ length: 90 }, (_, i) => {
         const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
-        return { snapshot_at: `${d.toISOString().slice(0, 10)}T07:30:00Z`, total_value: round(188000 + i * 290 + Math.sin(i / 6) * 4200, 2) };
+        // Deposits of 10 000 Kč on days 25 and 55, each sitting as cash for two days before it's invested.
+        const deposits = 290000 + (i >= 25 ? 10000 : 0) + (i >= 55 ? 10000 : 0);
+        const cash = (i >= 25 && i < 27) || (i >= 55 && i < 57) ? 10000 : 0;
+        return {
+          snapshot_at: `${d.toISOString().slice(0, 10)}T07:30:00Z`,
+          total_value: round(296000 + i * 180 + deposits - 290000 + Math.sin(i / 6) * 4200, 2),
+          cash_value: cash,
+          net_deposits: deposits,
+        };
       });
-      return ok({ data: { points, currency: 'CZK' } });
+      return ok({ data: { points, currency: 'CZK', net_deposits_total: 310000 } });
     }
     case '/statement-import/batches': return ok({
       data: [{ import_batch_id_pk: 'b-1', account_id_fk: 'a-main', file_name: 'statement-september.csv', preset: 'Generic CSV', mapping_json: null, row_count: 64, date_from: iso(TY, TM - 1 || 1, 1), date_to: iso(TY, TM - 1 || 1, 28), created_at: `${iso(TY, TM, 2)}T18:00:00Z` }],

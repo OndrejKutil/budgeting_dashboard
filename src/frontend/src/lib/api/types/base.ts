@@ -125,6 +125,8 @@ export interface Category {
     type: CategoryType;
     is_active: boolean | null;
     spending_type: SpendingType | null;
+    /** Lucide icon name; null = chosen from the name (lib/category-icons). */
+    icon?: string | null;
     created_at: string | null;
 }
 
@@ -133,6 +135,8 @@ export interface Category {
  */
 export interface CategoryInsight {
     name: string;
+    /** Category id, for linking to its transactions; null if unknown. */
+    category_id: number | null;
     total: number;
     share_of_total: number;
 }
@@ -731,14 +735,23 @@ export interface T212Connection {
  * with the base currency is the bug this split exists to prevent.
  */
 export interface T212Position {
+    /** Raw T212 ticker (VWCEd_EQ): the stable key, not for display. */
     ticker: string;
+    /** Ticker for display (VWCE). */
+    display_ticker: string;
+    /** Instrument name from T212's catalogue; null until resolved. */
+    instrument_name: string | null;
     quantity: number;
     /** In `instrument_currency`, NOT the base currency. */
     average_price: number;
     /** In `instrument_currency`, NOT the base currency. */
     current_price: number;
     market_value: number;
+    /** quantity * current_price in `instrument_currency`, unconverted. */
+    market_value_native: number | null;
     unrealised_pnl: number;
+    /** P/L as % of cost basis (0-100 scale), total return in base currency incl. FX. Null without a positive cost basis. */
+    unrealised_pnl_pct: number | null;
     /** Quote currency of the two price fields; null when it couldn't be resolved. */
     instrument_currency: string | null;
     weight_pct: number;
@@ -756,6 +769,10 @@ export interface T212Positions {
 export interface T212ValueHistoryPoint {
     snapshot_at: string;
     total_value: number;
+    /** Uninvested cash at this snapshot (null for none recorded). */
+    cash_value: number | null;
+    /** Deposits − withdrawals up to this snapshot; null until T212's deposit history is fully read. */
+    net_deposits: number | null;
 }
 
 /** Matches backend T212HistoryData schema. */
@@ -763,6 +780,8 @@ export interface T212History {
     points: T212ValueHistoryPoint[];
     /** Currency total_value is converted to (the caller's base currency). */
     currency: string | null;
+    /** Deposits − withdrawals to date; null until T212's deposit history is fully read. */
+    net_deposits_total: number | null;
 }
 
 /** Query span for GET /trading212/history. */
@@ -846,4 +865,19 @@ export interface StatementCommitData {
     balance_adjustment: number | null;
     /** Savings fund id -> opening amount added (non-zero ones only). */
     fund_adjustments: Record<string, number>;
+}
+
+/** One normalized description from the user's history. Matches backend DescriptionIndexEntry. */
+export interface DescriptionIndexEntry {
+    /** normalize_merchant() form; the client matches typed text against it. */
+    key: string;
+    /** Most used spelling, shown in the list and filled in. */
+    text: string;
+    count: number;
+    /** YYYY-MM-DD */
+    last_used: string;
+    /** Category id -> recency-weighted count. */
+    categories: Record<string, number>;
+    /** Account id -> recency-weighted count. */
+    accounts: Record<string, number>;
 }

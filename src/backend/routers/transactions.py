@@ -3,7 +3,7 @@
 import logging
 
 # other
-from datetime import date
+from datetime import date, timedelta
 
 import fastapi
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -16,13 +16,15 @@ from ..data.database import get_db_client
 # helper
 from ..helper.calculations.years_calc import years_with_data
 from ..helper.columns import TRANSACTION_TAGS_COLUMNS, TRANSACTIONS_COLUMNS
+from ..helper.merchant_history import INDEX_LOOKBACK_DAYS, build_description_index
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
-from ..helper.transaction_filters import apply_common_filters
+from ..helper.transaction_filters import apply_common_filters, fetch_all_pages, summarise_amounts
 from ..schemas.base import TagData, TransactionData
 from ..schemas.requests import TransactionRequest
 from ..schemas.responses import (
+    DescriptionIndexResponse,
     TransactionsResponse,
     TransactionSuccessResponse,
     TransactionSummaryResponse,
@@ -71,6 +73,7 @@ async def get_transactions_summary(
     months: str | None = Query(None, description="Comma-separated YYYY-MM list; matches any of them"),
     import_batch_id: str | None = Query(None, description="Only transactions from this statement import"),
     base_currency: str = Query("CZK", description="Currency to convert all amounts into"),
+    by_day: bool = Query(False, description="Also return day_totals: the net per date, transfers excluded"),
 ) -> TransactionSummaryResponse:
     """
     Return count and total_amount for all transactions matching the given filters.
@@ -89,9 +92,14 @@ async def get_transactions_summary(
         needs_type_filter = bool(category_type)
 
         # dim_accounts(currency) is a left join — needed to convert each amount
-        select_parts = [TRANSACTIONS_COLUMNS.AMOUNT.value, "dim_accounts(currency)"]
+        select_parts = [TRANSACTIONS_COLUMNS.ID.value, TRANSACTIONS_COLUMNS.AMOUNT.value, "dim_accounts(currency)"]
         if needs_type_filter:
             select_parts.append("dim_categories_users!inner(type)")
+        elif by_day:
+            # Day totals leave out transfers between own accounts, so they need the type.
+            select_parts.append("dim_categories_users(type)")
+        if by_day:
+            select_parts.append(TRANSACTIONS_COLUMNS.DATE.value)
         if needs_tag_filter:
             select_parts.append("fct_transaction_tags!inner(tag_id_fk)")
 
@@ -103,21 +111,16 @@ async def get_transactions_summary(
             months=months, import_batch_id=import_batch_id,
         )
 
-        response = query.execute()
-        rows = response.data or []
-
-        total = 0.0
-        for row in rows:
-            account = row.get("dim_accounts") or {}
-            currency = account.get("currency") or base_currency
-            total += float(row[TRANSACTIONS_COLUMNS.AMOUNT.value]) * get_rate(currency, base_currency)
+        rows = fetch_all_pages(query.order(TRANSACTIONS_COLUMNS.ID.value))
+        total, day_totals = summarise_amounts(rows, base_currency, get_rate, by_day=by_day)
 
         return TransactionSummaryResponse(
             success=True,
             message="Transaction summary retrieved successfully",
             count=len(rows),
-            total_amount=round(total, 2),
+            total_amount=total,
             base_currency=base_currency,
+            day_totals=day_totals,
         )
 
     except fastapi.HTTPException:
@@ -128,6 +131,50 @@ async def get_transactions_summary(
         raise fastapi.HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve transaction summary",
+        )
+
+
+@router.get("/description-index", response_model=DescriptionIndexResponse)
+@limiter.limit(RATE_LIMITS["read_only"])
+async def get_description_index(
+    request: Request,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user),
+) -> DescriptionIndexResponse:
+    """
+    Every description the user has written in the last two years, with how they filed it.
+
+    Fetched once per session by the add-transaction dialog, which then matches what you type
+    against it on the device -- no request per keystroke. About 30 KB for 700 descriptions.
+    """
+    try:
+        client = get_db_client(user["access_token"])
+        since = date.today() - timedelta(days=INDEX_LOOKBACK_DAYS)
+        query = (
+            client.table("fct_transactions")
+            .select(",".join([
+                TRANSACTIONS_COLUMNS.ID.value,
+                TRANSACTIONS_COLUMNS.NOTES.value,
+                TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
+                TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
+                TRANSACTIONS_COLUMNS.DATE.value,
+            ]))
+            .gte(TRANSACTIONS_COLUMNS.DATE.value, since.isoformat())
+            .not_.is_(TRANSACTIONS_COLUMNS.NOTES.value, "null")
+            .order(TRANSACTIONS_COLUMNS.ID.value)
+        )
+        index = build_description_index(fetch_all_pages(query), today=date.today())
+        return DescriptionIndexResponse(
+            success=True,
+            message="Description index retrieved successfully",
+            data=index,
+        )
+
+    except Exception as e:
+        logger.error(f"Description index query failed: {str(e)}")
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve description index",
         )
 
 

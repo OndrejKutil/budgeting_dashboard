@@ -194,3 +194,66 @@ def fetch_history(client, *, today: datetime.date | None = None) -> MerchantHist
         .execute()
     )
     return MerchantHistory(response.data or [])
+
+
+# ================================================================================================
+#                                   Description index (Add transaction suggestions)
+# ================================================================================================
+
+# The add-transaction dialog matches descriptions on the device, against this index. Two years
+# covers seasonal merchants; older habits mostly mislead (a moved gym, a changed bank account).
+INDEX_LOOKBACK_DAYS = 730
+
+# Recency weighting for the category/account shares: a transaction a year old counts half as
+# much as one from today, so a merchant you recently re-filed follows the new category quickly.
+INDEX_HALF_LIFE_DAYS = 365
+
+
+def build_description_index(rows: list[dict], *, today: datetime.date) -> list[dict]:
+    """
+    [{key, text, count, last_used, categories: {id: weight}, accounts: {id: weight}}], most used
+    first, one entry per normalized description.
+
+    `text` is the most used spelling (what the dialog shows and fills in), `key` the
+    normalize_merchant() form the dialog matches typed text against. Weights are recency
+    weighted counts (see INDEX_HALF_LIFE_DAYS), rounded; `count` is the plain number of rows.
+    """
+    entries: dict[str, dict] = {}
+    for row in rows:
+        note = row.get(TRANSACTIONS_COLUMNS.NOTES.value)
+        category_id = row.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
+        key = normalize_merchant(note)
+        if not key or category_id is None:
+            continue
+        raw_date = str(row.get(TRANSACTIONS_COLUMNS.DATE.value) or "")[:10]
+        try:
+            day = datetime.date.fromisoformat(raw_date)
+        except ValueError:
+            continue
+        weight = 0.5 ** (max(0, (today - day).days) / INDEX_HALF_LIFE_DAYS)
+
+        entry = entries.setdefault(key, {
+            "key": key, "spellings": Counter(), "count": 0, "last_used": raw_date,
+            "categories": Counter(), "accounts": Counter(),
+        })
+        entry["spellings"][" ".join(str(note).split())] += 1
+        entry["count"] += 1
+        entry["last_used"] = max(entry["last_used"], raw_date)
+        entry["categories"][str(category_id)] += weight
+        account_id = row.get(TRANSACTIONS_COLUMNS.ACCOUNT_ID.value)
+        if account_id:
+            entry["accounts"][str(account_id)] += weight
+
+    index = [
+        {
+            "key": entry["key"],
+            "text": entry["spellings"].most_common(1)[0][0],
+            "count": entry["count"],
+            "last_used": entry["last_used"],
+            "categories": {k: round(v, 3) for k, v in entry["categories"].items()},
+            "accounts": {k: round(v, 3) for k, v in entry["accounts"].items()},
+        }
+        for entry in entries.values()
+    ]
+    index.sort(key=lambda e: (e["count"], e["last_used"]), reverse=True)
+    return index

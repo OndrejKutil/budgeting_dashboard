@@ -1,4 +1,5 @@
-import { useRef, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Calendar as CalendarIcon, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -23,11 +24,15 @@ import { TagMultiSelect } from '@/components/TagMultiSelect';
 import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
 import type { Account, Category, SavingsFund, Tag, Transaction } from '@/lib/api/types';
+import { transactionsApi } from '@/lib/api/endpoints/transactions';
+import { suggestFor } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
+import { DescriptionField } from './DescriptionField';
 import {
   CATEGORY_TYPE_LABEL_KEY,
   CATEGORY_TYPE_ORDER,
   DECIMAL_INPUT_PATTERN,
+  DESCRIPTION_INDEX_KEY,
   currencySymbol,
   formatRate,
   isNegativeAmountInput,
@@ -95,6 +100,57 @@ export function TransactionDialog({
   const isWithdrawal = mode === 'withdrawal';
   const modeRefs = useRef<Partial<Record<TransactionMode, HTMLButtonElement | null>>>({});
 
+  // Past descriptions, fetched once and kept for the session; matching happens on the device.
+  const { data: descriptionIndex = [] } = useQuery({
+    queryKey: DESCRIPTION_INDEX_KEY,
+    queryFn: async () => (await transactionsApi.getDescriptionIndex()).data,
+    enabled: open,
+    staleTime: 60 * 60 * 1000,
+  });
+
+  // What the suggestion put in each field. A field is only (re)filled while it is empty or still
+  // holds the suggestion's own value -- anything you chose yourself is never overwritten.
+  const [filled, setFilled] = useState<{ category?: string; account?: string; from?: string; count?: number }>({});
+  useEffect(() => {
+    if (open) setFilled({});
+  }, [open]);
+
+  const applyDescription = (notes: string) => {
+    const prev = formData;
+    const next = { ...prev, notes };
+    const suggestion = isTransfer ? null : suggestFor(descriptionIndex, notes);
+    const nextFilled: typeof filled = {};
+
+    const categoryId = suggestion?.categoryId;
+    const categoryOk = !!categoryId
+      && mode === 'standard'
+      && categories.some((c) => c.categories_id_pk.toString() === categoryId && c.is_active !== false);
+    if (categoryOk && (!prev.category_id_fk || prev.category_id_fk === filled.category)) {
+      next.category_id_fk = categoryId;
+      nextFilled.category = categoryId;
+    } else if (prev.category_id_fk && prev.category_id_fk === filled.category) {
+      next.category_id_fk = '';  // the description no longer backs it: take it back out
+    }
+
+    const accountId = suggestion?.accountId;
+    const accountOk = !!accountId && accounts.some((a) => a.accounts_id_pk === accountId);
+    if (accountOk && (!prev.account_id_fk || prev.account_id_fk === filled.account)) {
+      next.account_id_fk = accountId;
+      nextFilled.account = accountId;
+    } else if (prev.account_id_fk && prev.account_id_fk === filled.account) {
+      next.account_id_fk = '';
+    }
+
+    if (suggestion && (nextFilled.category || nextFilled.account)) {
+      nextFilled.from = suggestion.entry.text;
+      nextFilled.count = suggestion.entry.count;
+    }
+    setFormData(next);
+    setFilled(nextFilled);
+    if (nextFilled.category) clearError('category');
+    if (nextFilled.account) clearError('account');
+  };
+
   const modeOptions: { value: TransactionMode; label: string; help: string | null }[] = [
     { value: 'standard', label: t('pages.transactions.modeStandard'), help: null },
     { value: 'transfer', label: t('pages.transactions.modeTransfer'), help: t('pages.transactions.transferHelp') },
@@ -146,7 +202,13 @@ export function TransactionDialog({
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className="sm:max-w-[28.75rem]">
+      <DialogContent
+        className="sm:max-w-[28.75rem]"
+        onEscapeKeyDown={event => {
+          // Escape with the description list open closes the list, not the dialog.
+          if (document.activeElement?.getAttribute('aria-expanded') === 'true') event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {selectedTransaction
@@ -269,12 +331,12 @@ export function TransactionDialog({
             </Field>
 
             <Field htmlFor="notes" label={t('common.notes')}>
-              <Input
+              <DescriptionField
                 id="notes"
-                autoComplete="off"
                 placeholder={t('pages.transactions.notesPlaceholder')}
                 value={formData.notes}
-                onChange={e => setFormData(prev => ({ ...prev, notes: e.target.value }))}
+                onChange={applyDescription}
+                index={descriptionIndex}
               />
             </Field>
 
@@ -333,6 +395,7 @@ export function TransactionDialog({
                   value={formData.account_id_fk}
                   onValueChange={value => {
                     setFormData(prev => ({ ...prev, account_id_fk: value }));
+                    setFilled(prev => ({ ...prev, account: undefined }));
                     clearError('account');
                   }}
                   placeholder={t('pages.transactions.selectAccount')}
@@ -398,11 +461,19 @@ export function TransactionDialog({
             )}
 
             {mode === 'standard' && (
-              <Field htmlFor="category" label={t('common.category')} error={errors.category}>
+              <Field
+                htmlFor="category"
+                label={t('common.category')}
+                error={errors.category}
+                hint={filled.category && filled.category === formData.category_id_fk && filled.from
+                  ? t('pages.transactions.suggestedFrom', { count: formatNumber(filled.count ?? 0), text: filled.from })
+                  : undefined}
+              >
                 <Select
                   value={formData.category_id_fk}
                   onValueChange={value => {
                     setFormData(prev => ({ ...prev, category_id_fk: value }));
+                    setFilled(prev => ({ ...prev, category: undefined }));
                     clearError('category');
                   }}
                 >

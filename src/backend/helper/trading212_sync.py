@@ -12,7 +12,8 @@ Per-run sequence, calls sequenced never parallel:
   4. resolve each held ticker's quote currency (cached; catalogue fetched only on a miss)
   5. upsert fct_t212_positions, delete stale rows
   6. insert one fct_t212_value_history row
-  7. update last_synced_at / last_sync_status
+  7. read new deposits/withdrawals into fct_t212_cash_flows (best effort, see trading212_cash_flows)
+  8. update last_synced_at / last_sync_status
 
 Partial success is fine -- write what succeeded -- but a failed positions fetch must never
 result in a value-history row, or the chart gets a false dip.
@@ -24,6 +25,7 @@ import time
 
 from . import trading212_client as t212
 from .columns import T212_CONNECTION_COLUMNS, T212_POSITIONS_COLUMNS, T212_VALUE_HISTORY_COLUMNS
+from .trading212_cash_flows import sync_cash_flows
 from .trading212_crypto import T212CredentialsError, decrypt_credentials
 
 logger = logging.getLogger(__name__)
@@ -60,6 +62,11 @@ def _update_connection_status(
 # cron path, where a single run walks every connected user.
 _instrument_currency_cache: dict[str, str] = {}
 
+# Ticker -> (name, short name), from the same catalogue fetch and cached the same way. A ticker
+# is only "known" once both its currency and its name are -- so holdings synced before names
+# existed trigger one catalogue fetch (throttled like any other) and then never again.
+_instrument_name_cache: dict[str, tuple[str | None, str | None]] = {}
+
 # None, not 0.0, for "never fetched": time.monotonic()'s zero point is the *boot* of the machine
 # (or container host), not process start, so a sentinel of 0.0 makes the throttle below read
 # "fetched monotonic() seconds ago". On a freshly booted host that is single-digit seconds, and
@@ -74,40 +81,53 @@ _catalogue_fetched_at: float | None = None
 _CATALOGUE_MIN_INTERVAL_SECONDS = 3600.0
 
 
-def _resolve_instrument_currencies(
+def _resolve_instruments(
     api_key: str, api_secret: str, tickers: set[str], existing_rows: list[dict]
-) -> dict[str, str]:
+) -> dict[str, dict[str, str | None]]:
     """
-    Quote currency per held ticker -- the field T212's portfolio payload leaves out.
+    {ticker: {"currency", "name", "short_name"}} per held ticker -- the fields T212's portfolio
+    payload leaves out.
 
-    Three sources, cheapest first: the process cache, the currencies already stored on this
-    user's existing position rows (so a restarted container doesn't re-pull the catalogue for
-    holdings it already knew), and only then the catalogue itself -- and only if some held
-    ticker is still unresolved.
+    Three sources, cheapest first: the process caches, the values already stored on this user's
+    existing position rows (so a restarted container doesn't re-pull the catalogue for holdings
+    it already knew), and only then the catalogue itself -- and only if some held ticker is still
+    missing its currency or its name.
 
-    A ticker that remains unresolved is simply absent from the returned dict, which the caller
-    stores as a null instrument_currency: the read path renders that as "unknown" instead of
-    assuming a currency, since assuming one is exactly what produced EUR prices labelled CZK.
-    A failed catalogue fetch (including a 429) is logged and otherwise ignored -- positions are
-    worth writing without it, and they keep whatever currency was resolved on an earlier run.
+    A field that stays unresolved comes back as None, which the caller stores as null: the read
+    path renders an unknown currency as "unknown" instead of assuming one (assuming one is
+    exactly what produced EUR prices labelled CZK), and an unknown name as no name. A failed
+    catalogue fetch (including a 429) is logged and otherwise ignored -- positions are worth
+    writing without it, and they keep whatever was resolved on an earlier run.
     """
     global _catalogue_fetched_at
 
     for row in existing_rows:
         ticker = row.get(T212_POSITIONS_COLUMNS.TICKER.value)
-        code = row.get(T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value)
-        if ticker and code:
+        if not ticker:
+            continue
+        if code := row.get(T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value):
             _instrument_currency_cache.setdefault(ticker, code)
+        name = row.get(T212_POSITIONS_COLUMNS.INSTRUMENT_NAME.value)
+        short_name = row.get(T212_POSITIONS_COLUMNS.INSTRUMENT_SHORT_NAME.value)
+        if name or short_name:
+            _instrument_name_cache.setdefault(ticker, (name, short_name))
 
-    unresolved = {ticker for ticker in tickers if ticker not in _instrument_currency_cache}
+    unresolved = {
+        ticker for ticker in tickers
+        if ticker not in _instrument_currency_cache or ticker not in _instrument_name_cache
+    }
     throttled = (
         _catalogue_fetched_at is not None
         and (time.monotonic() - _catalogue_fetched_at) < _CATALOGUE_MIN_INTERVAL_SECONDS
     )
     if unresolved and not throttled:
-        logger.info(f"T212 sync: resolving {len(unresolved)} unknown ticker currency/currencies from the catalogue")
+        logger.info(f"T212 sync: resolving {len(unresolved)} ticker(s) from the instrument catalogue")
         try:
-            _instrument_currency_cache.update(t212.get_instrument_currencies(api_key, api_secret))
+            for ticker, info in t212.get_instrument_catalogue(api_key, api_secret).items():
+                if info.get("currency"):
+                    _instrument_currency_cache[ticker] = info["currency"]  # type: ignore[assignment]
+                if info.get("name") or info.get("short_name"):
+                    _instrument_name_cache[ticker] = (info.get("name"), info.get("short_name"))
         except t212.T212ApiError as e:
             logger.warning(f"T212 sync: instrument catalogue fetch failed: {e}")
         # Stamped even on failure: a broken or rate-limited catalogue shouldn't be retried on
@@ -115,10 +135,21 @@ def _resolve_instrument_currencies(
         _catalogue_fetched_at = time.monotonic()
 
     return {
-        ticker: _instrument_currency_cache[ticker]
+        ticker: {
+            "currency": _instrument_currency_cache.get(ticker),
+            "name": _instrument_name_cache.get(ticker, (None, None))[0],
+            "short_name": _instrument_name_cache.get(ticker, (None, None))[1],
+        }
         for ticker in tickers
-        if ticker in _instrument_currency_cache
     }
+
+
+def _resolve_instrument_currencies(
+    api_key: str, api_secret: str, tickers: set[str], existing_rows: list[dict]
+) -> dict[str, str]:
+    """{ticker: quote currency} for the held tickers whose currency is known."""
+    resolved = _resolve_instruments(api_key, api_secret, tickers, existing_rows)
+    return {ticker: info["currency"] for ticker, info in resolved.items() if info["currency"]}
 
 
 def _classify(e: Exception) -> tuple[str, str]:
@@ -157,7 +188,9 @@ def sync_one_connection(db_client, connection: dict) -> str:
     currency = summary.get("currency")
     cash = summary.get("cash") or {}
     cash_value = (cash.get("availableToTrade") or 0) + (cash.get("inPies") or 0) + (cash.get("reservedForOrders") or 0)
-    invested_value = (summary.get("investments") or {}).get("currentValue") or 0
+    investments = summary.get("investments") or {}
+    invested_value = investments.get("currentValue") or 0
+    realized_pnl = investments.get("realizedProfitLoss")
     total_value = summary.get("totalValue")
     if total_value is None:
         total_value = cash_value + invested_value
@@ -184,14 +217,16 @@ def sync_one_connection(db_client, connection: dict) -> str:
         .select(
             f"{T212_POSITIONS_COLUMNS.ID_PK.value},"
             f"{T212_POSITIONS_COLUMNS.TICKER.value},"
-            f"{T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value}"
+            f"{T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value},"
+            f"{T212_POSITIONS_COLUMNS.INSTRUMENT_NAME.value},"
+            f"{T212_POSITIONS_COLUMNS.INSTRUMENT_SHORT_NAME.value}"
         )
         .eq(T212_POSITIONS_COLUMNS.USER_ID_FK.value, user_id)
         .execute()
     )
     existing_rows = existing.data or []
 
-    instrument_currencies = _resolve_instrument_currencies(
+    instruments = _resolve_instruments(
         api_key, api_secret, {t for t in current_tickers if t}, existing_rows
     )
 
@@ -212,7 +247,9 @@ def sync_one_connection(db_client, connection: dict) -> str:
             T212_POSITIONS_COLUMNS.MARKET_VALUE.value: (p.get("quantity") or 0) * (p.get("currentPrice") or 0),
             T212_POSITIONS_COLUMNS.UNREALISED_PNL.value: p.get("ppl"),
             T212_POSITIONS_COLUMNS.CURRENCY.value: currency,
-            T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value: instrument_currencies.get(p.get("ticker") or ""),
+            T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value: instruments.get(p.get("ticker") or "", {}).get("currency"),
+            T212_POSITIONS_COLUMNS.INSTRUMENT_NAME.value: instruments.get(p.get("ticker") or "", {}).get("name"),
+            T212_POSITIONS_COLUMNS.INSTRUMENT_SHORT_NAME.value: instruments.get(p.get("ticker") or "", {}).get("short_name"),
             T212_POSITIONS_COLUMNS.SYNCED_AT.value: synced_at,
         }
         for p in positions
@@ -237,9 +274,14 @@ def sync_one_connection(db_client, connection: dict) -> str:
         T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value: total_value,
         T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value: cash_value,
         T212_VALUE_HISTORY_COLUMNS.INVESTED_VALUE.value: invested_value,
+        T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value: realized_pnl,
         T212_VALUE_HISTORY_COLUMNS.CURRENCY.value: currency,
         T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value: synced_at,
     }).execute()
+
+    # Last, and on its own budget: deposits are an extra, so a failure or 429 here leaves the
+    # snapshot above intact and the sync "ok". sync_cash_flows never raises.
+    sync_cash_flows(db_client, connection, api_key, api_secret, currency)
 
     _update_connection_status(db_client, connection_id, "ok", error=None, currency=currency)
     return "ok"

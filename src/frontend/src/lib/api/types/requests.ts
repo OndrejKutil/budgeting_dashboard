@@ -141,6 +141,8 @@ export interface CreateCategoryRequest {
     type: string;
     spending_type: string;
     is_active?: boolean;
+    /** Lucide icon name; null/omitted = chosen from the name. */
+    icon?: string | null;
 }
 
 /**
@@ -151,6 +153,8 @@ export interface UpdateCategoryRequest {
     type?: string;
     spending_type?: string;
     is_active?: boolean;
+    /** Lucide icon name; null resets to the name-based default. */
+    icon?: string | null;
 }
 
 // ================================================================================================

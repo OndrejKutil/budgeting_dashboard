@@ -1,8 +1,8 @@
 """
 Thin client for the Trading212 public API (live environment only -- see QUESTIONS.md §7).
 
-Only the two read endpoints this integration needs are wired up: account summary (for
-currency + total value) and open positions. No order-placement endpoint is called anywhere in
+Only read endpoints are wired up: account summary (for currency + total value), open
+positions, the instrument catalogue and the transaction list (deposits/withdrawals). No order-placement endpoint is called anywhere in
 this module -- deliberately, since a granted key's write scope can't be checked in code (T212
 exposes no scope-introspection endpoint; see QUESTIONS.md §2), so the only enforceable
 guarantee is that this client never calls one.
@@ -36,6 +36,10 @@ class T212RateLimitError(T212ApiError):
     """429 -- back off and abort the run. Never retried in a tight loop."""
 
 
+class T212NotFoundError(T212ApiError):
+    """404 -- the path does not exist (used to fall back between documented endpoint paths)."""
+
+
 def _auth(api_key: str, api_secret: str) -> httpx.BasicAuth:
     return httpx.BasicAuth(username=api_key, password=api_secret)
 
@@ -53,6 +57,8 @@ def _get(path: str, api_key: str, api_secret: str) -> dict | list:
         raise T212AuthError("Trading212 rejected the stored credentials.")
     if response.status_code == 429:
         raise T212RateLimitError("Trading212 rate limit hit.")
+    if response.status_code == 404:
+        raise T212NotFoundError(f"Trading212 has no endpoint {path.split('?')[0]}.")
     if response.status_code >= 400:
         logger.error(f"Trading212 returned {response.status_code} for {path}")
         logger.info(f"Trading212 response body: {response.text[:500]}")
@@ -84,38 +90,54 @@ def get_positions(api_key: str, api_secret: str) -> list[dict]:
     Mind the currencies: `averagePrice` and `currentPrice` are quoted in the *instrument's* own
     currency (a Xetra-listed ETF comes back in EUR no matter what the account is denominated
     in), while `ppl` is in the *account* currency. The payload itself says which is which
-    nowhere -- the quote currency has to come from get_instrument_currencies() below.
+    nowhere -- the quote currency has to come from get_instrument_catalogue() below.
     """
     data = _get("/equity/portfolio", api_key, api_secret)
     return data if isinstance(data, list) else []
 
 
-def get_instrument_currencies(api_key: str, api_secret: str) -> dict[str, str]:
+def get_instrument_catalogue(api_key: str, api_secret: str) -> dict[str, dict[str, str | None]]:
     """
-    GET /equity/metadata/instruments -> {ticker: quote currency}.
+    GET /equity/metadata/instruments -> {ticker: {"currency", "name", "short_name"}}.
 
-    The whole tradable catalogue (thousands of instruments, several MB) for what is ultimately
-    one field per held ticker -- T212 exposes no per-ticker metadata lookup. Rate limited far
-    more tightly than the portfolio endpoint, so callers must cache this; see
-    trading212_sync._resolve_instrument_currencies.
+    The whole tradable catalogue (thousands of instruments, several MB) for a few fields per
+    held ticker -- T212 exposes no per-ticker metadata lookup. Rate limited far more tightly than
+    the portfolio endpoint, so callers must cache this; see trading212_sync._resolve_instruments.
 
     Deliberately forgiving about the response shape: accepts `currencyCode` or `currency`, and
-    skips entries missing either field instead of raising. A renamed field then degrades to
-    "currency unknown" (rendered as such) rather than taking the whole sync down.
+    keeps an entry as long as it has a ticker and at least one usable field. A renamed field
+    then degrades to "unknown" for that field (rendered as such) rather than taking the whole
+    sync down.
     """
     data = _get("/equity/metadata/instruments", api_key, api_secret)
     if not isinstance(data, list):
         return {}
 
-    currencies: dict[str, str] = {}
+    def text(value: object) -> str | None:
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    catalogue: dict[str, dict[str, str | None]] = {}
     for item in data:
         if not isinstance(item, dict):
             continue
-        ticker = item.get("ticker")
-        code = item.get("currencyCode") or item.get("currency")
-        if isinstance(ticker, str) and isinstance(code, str) and ticker and code:
-            currencies[ticker] = code
-    return currencies
+        ticker = text(item.get("ticker"))
+        info = {
+            "currency": text(item.get("currencyCode")) or text(item.get("currency")),
+            "name": text(item.get("name")),
+            "short_name": text(item.get("shortName")),
+        }
+        if ticker and any(info.values()):
+            catalogue[ticker] = info
+    return catalogue
+
+
+def get_instrument_currencies(api_key: str, api_secret: str) -> dict[str, str]:
+    """{ticker: quote currency} -- get_instrument_catalogue() narrowed to the currency."""
+    return {
+        ticker: info["currency"]
+        for ticker, info in get_instrument_catalogue(api_key, api_secret).items()
+        if info["currency"]
+    }
 
 
 # T212 quotes some venues in a currency's *minor* unit -- LSE lines come back as "GBX" (pence),
@@ -126,6 +148,58 @@ _MINOR_UNITS: dict[str, tuple[str, float]] = {
     "GBX": ("GBP", 100.0),
     "ZAC": ("ZAR", 100.0),
 }
+
+
+# T212's docs disagree on where the transaction list lives: the current reference puts it under
+# /equity/history/, older pages and most client libraries under /history/. Try the first, fall
+# back on a 404, and remember which one answered for the rest of the process.
+_TRANSACTION_PATHS = ("/equity/history/transactions", "/history/transactions")
+_transaction_path: str | None = None
+TRANSACTIONS_PAGE_SIZE = 50
+
+
+def _relative_path(next_page_path: str) -> str:
+    """nextPagePath comes back absolute ("/api/v0/…"); _get() wants it relative to BASE_URL."""
+    prefix = "/api/v0"
+    return next_page_path[len(prefix):] if next_page_path.startswith(prefix) else next_page_path
+
+
+def get_transactions_page(
+    api_key: str, api_secret: str, page_path: str | None = None
+) -> tuple[list[dict], str | None]:
+    """
+    One page of the account's transaction list (deposits, withdrawals, fees, transfers),
+    newest first -> (items, path of the next page or None).
+
+    page_path is a nextPagePath from an earlier page, to continue from; None starts at the
+    newest item. Items are returned as T212 sends them (`type`, `amount`, `dateTime`,
+    `reference`), apart from dropping anything that isn't an object -- interpreting them is
+    trading212_cash_flows' job. Rate limited to about 6 requests a minute: callers page
+    sequentially and stop on T212RateLimitError instead of retrying.
+    """
+    global _transaction_path
+
+    if page_path:
+        data = _get(_relative_path(page_path), api_key, api_secret)
+    else:
+        candidates = (_transaction_path,) if _transaction_path else _TRANSACTION_PATHS
+        data = None
+        for index, candidate in enumerate(candidates):
+            try:
+                data = _get(f"{candidate}?limit={TRANSACTIONS_PAGE_SIZE}", api_key, api_secret)
+                _transaction_path = candidate
+                break
+            except T212NotFoundError:
+                if index == len(candidates) - 1:
+                    raise
+
+    if isinstance(data, list):  # tolerate an unpaged response
+        return [item for item in data if isinstance(item, dict)], None
+    if not isinstance(data, dict):
+        return [], None
+    items = [item for item in (data.get("items") or []) if isinstance(item, dict)]
+    next_path = data.get("nextPagePath")
+    return items, next_path if isinstance(next_path, str) and next_path else None
 
 
 def to_major_currency(code: str | None) -> tuple[str | None, float]:

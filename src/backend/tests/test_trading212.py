@@ -270,10 +270,18 @@ def test_instrument_currencies_empty_on_unexpected_shape(monkeypatch):
 # ================================================================================================
 
 
+def _as_catalogue(fetch_currencies):
+    """Adapts a {ticker: currency} fake to get_instrument_catalogue's shape."""
+    def fetch(key, secret):
+        return {ticker: {"currency": code, "name": None, "short_name": None} for ticker, code in fetch_currencies(key, secret).items()}
+    return fetch
+
+
 @pytest.fixture
 def cold_catalogue_cache(monkeypatch):
     """The ticker->currency cache is module-level and process-wide; isolate each test from it."""
     monkeypatch.setattr(trading212_sync, "_instrument_currency_cache", {})
+    monkeypatch.setattr(trading212_sync, "_instrument_name_cache", {})
     monkeypatch.setattr(trading212_sync, "_catalogue_fetched_at", None)
     yield
 
@@ -286,10 +294,11 @@ def test_resolve_uses_stored_currencies_without_fetching(cold_catalogue_cache, m
     def explode(*_args, **_kwargs):
         raise AssertionError("catalogue should not be fetched when every ticker is already known")
 
-    monkeypatch.setattr(trading212_sync.t212, "get_instrument_currencies", explode)
+    monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", explode)
 
     resolved = trading212_sync._resolve_instrument_currencies(
-        "k", "s", {"VWCEd_EQ"}, [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR"}]
+        "k", "s", {"VWCEd_EQ"},
+        [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR", "instrument_name": "Vanguard FTSE All-World (Acc)"}],
     )
 
     assert resolved == {"VWCEd_EQ": "EUR"}
@@ -302,7 +311,7 @@ def test_resolve_fetches_catalogue_for_a_new_ticker(cold_catalogue_cache, monkey
         calls.append((key, secret))
         return {"VWCEd_EQ": "EUR", "MWEQd_EQ": "EUR", "UNHELD_EQ": "USD"}
 
-    monkeypatch.setattr(trading212_sync.t212, "get_instrument_currencies", fake_fetch)
+    monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
 
     resolved = trading212_sync._resolve_instrument_currencies(
         "k", "s", {"VWCEd_EQ", "MWEQd_EQ"}, [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR"}]
@@ -318,7 +327,7 @@ def test_resolve_tolerates_failed_catalogue_fetch(cold_catalogue_cache, monkeypa
     def fake_fetch(key, secret):
         raise trading212_client.T212RateLimitError("429")
 
-    monkeypatch.setattr(trading212_sync.t212, "get_instrument_currencies", fake_fetch)
+    monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
 
     resolved = trading212_sync._resolve_instrument_currencies(
         "k", "s", {"VWCEd_EQ", "NEW_EQ"}, [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR"}]
@@ -336,7 +345,7 @@ def test_resolve_does_not_refetch_for_a_permanently_unknown_ticker(cold_catalogu
         calls.append(1)
         return {"SOMETHING_ELSE_EQ": "EUR"}
 
-    monkeypatch.setattr(trading212_sync.t212, "get_instrument_currencies", fake_fetch)
+    monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
 
     for _ in range(3):
         resolved = trading212_sync._resolve_instrument_currencies("k", "s", {"MYSTERY_EQ"}, [])
@@ -358,7 +367,7 @@ def test_resolve_fetches_on_a_freshly_booted_host(cold_catalogue_cache, monkeypa
         calls.append(1)
         return {"VWCEd_EQ": "EUR"}
 
-    monkeypatch.setattr(trading212_sync.t212, "get_instrument_currencies", fake_fetch)
+    monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
     monkeypatch.setattr(trading212_sync.time, "monotonic", lambda: 12.0)  # host up 12 seconds
 
     resolved = trading212_sync._resolve_instrument_currencies("k", "s", {"VWCEd_EQ"}, [])
@@ -407,6 +416,34 @@ def test_convert_positions_uses_instrument_rate_for_value_and_account_rate_for_p
     assert position.current_price == 170.0
     assert position.instrument_currency == "EUR"
     assert position.weight_pct == 100.0
+    assert position.market_value_native == 1700.0   # unconverted, in EUR
+
+
+def test_convert_positions_pnl_pct_is_return_on_cost_in_base_currency(monkeypatch):
+    """
+    A 42 500 Kc position (1 700 EUR) down 2 500 Kc cost 45 000 Kc: a -5.56% return. The EUR
+    prices alone (170 vs 150) say +13.3% -- the difference is FX, and only the base-currency
+    figure agrees with the absolute P/L shown next to it.
+    """
+    monkeypatch.setattr(
+        "backend.helper.trading212_positions.get_rate",
+        lambda frm, to: 25.0 if (frm, to) == ("EUR", "CZK") else 1.0,
+    )
+
+    position = convert_positions([_position_row(unrealised_pnl=-2500.0)], "CZK")[0]
+
+    # Cost 42 500 + 2 500 = 45 000; -2 500 / 45 000.
+    assert position.unrealised_pnl_pct == pytest.approx(-2500.0 / 45000.0 * 100)
+
+
+def test_convert_positions_pnl_pct_none_without_cost_basis(monkeypatch):
+    monkeypatch.setattr("backend.helper.trading212_positions.get_rate", lambda frm, to: 1.0)
+
+    position = convert_positions(
+        [_position_row(instrument_currency="CZK", market_value=100.0, unrealised_pnl=100.0)], "CZK"
+    )[0]
+
+    assert position.unrealised_pnl_pct is None
 
 
 def test_convert_positions_weights_are_computed_after_conversion(monkeypatch):
@@ -448,6 +485,7 @@ def test_convert_positions_normalises_pence_quotes(monkeypatch):
     assert position.average_price == 5.0    # 500p -> 5 GBP
     assert position.current_price == 6.0
     assert position.market_value == pytest.approx(60.0 * 29.0)
+    assert position.market_value_native == pytest.approx(60.0)  # in GBP, not pence
 
 
 def test_convert_positions_falls_back_to_account_currency_when_unknown(monkeypatch):
@@ -468,3 +506,68 @@ def test_convert_positions_falls_back_to_account_currency_when_unknown(monkeypat
 
 def test_convert_positions_empty_snapshot():
     assert convert_positions([], "CZK") == []
+
+
+# ================================================================================================
+#                                   Instrument names
+# ================================================================================================
+
+
+def test_catalogue_parses_names_and_tolerates_missing_fields(monkeypatch):
+    monkeypatch.setattr(
+        trading212_client,
+        "_get",
+        lambda path, key, secret: [
+            {"ticker": "VWCEd_EQ", "currencyCode": "EUR", "name": "Vanguard FTSE All-World (Acc)", "shortName": "VWCE"},
+            {"ticker": "NAME_ONLY_EQ", "name": "Only a name"},
+            {"ticker": "EMPTY_EQ", "name": "  "},
+        ],
+    )
+    assert trading212_client.get_instrument_catalogue("k", "s") == {
+        "VWCEd_EQ": {"currency": "EUR", "name": "Vanguard FTSE All-World (Acc)", "short_name": "VWCE"},
+        "NAME_ONLY_EQ": {"currency": None, "name": "Only a name", "short_name": None},
+    }
+
+
+def test_resolve_fetches_once_for_holdings_stored_before_names(cold_catalogue_cache, monkeypatch):
+    """A stored currency without a name is not 'known': one fetch fills the name in."""
+    calls = []
+
+    def fetch(key, secret):
+        calls.append(1)
+        return {"VWCEd_EQ": {"currency": "EUR", "name": "Vanguard FTSE All-World (Acc)", "short_name": "VWCE"}}
+
+    monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", fetch)
+    rows = [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR"}]
+
+    first = trading212_sync._resolve_instruments("k", "s", {"VWCEd_EQ"}, rows)
+    second = trading212_sync._resolve_instruments("k", "s", {"VWCEd_EQ"}, rows)
+
+    assert first["VWCEd_EQ"] == {"currency": "EUR", "name": "Vanguard FTSE All-World (Acc)", "short_name": "VWCE"}
+    assert second == first
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("ticker", "short_name", "expected"),
+    [
+        ("VWCEd_EQ", None, "VWCE"),
+        ("AAPL_US_EQ", None, "AAPL"),
+        ("CSPXl_EQ", None, "CSPX"),
+        ("VWCEd_EQ", "VWCE", "VWCE"),
+        ("weird", None, "weird"),
+    ],
+)
+def test_display_ticker(ticker, short_name, expected):
+    from backend.helper.trading212_positions import display_ticker
+
+    assert display_ticker(ticker, short_name) == expected
+
+
+def test_convert_positions_carries_names(monkeypatch):
+    monkeypatch.setattr("backend.helper.trading212_positions.get_rate", lambda frm, to: 1.0)
+    position = convert_positions(
+        [_position_row(instrument_name="Vanguard FTSE All-World (Acc)", instrument_short_name=None)], "CZK"
+    )[0]
+    assert position.display_ticker == "VWCE"
+    assert position.instrument_name == "Vanguard FTSE All-World (Acc)"

@@ -500,3 +500,21 @@ def test_summary_calc_non_whole_month_has_no_pace_or_average(monkeypatch, start,
     assert "first" not in calls                              # no extra query
     assert calls["range"][0] == _get_previous_period_dates(start, end)[0]   # no six-month fetch
     assert result.total_expense == 50.0
+
+
+def test_expense_categories_carry_category_id():
+    """Overview links a row to its transactions by id, not by matching names."""
+    rows = [
+        {**tx("2026-01-01", -30.0, "expense", "Groceries"), "category_id_fk": 24},
+        {**tx("2026-01-02", -20.0, "expense", "Groceries"), "category_id_fk": 24},
+        {**tx("2026-01-03", -5.0, "expense", "Cafes"), "category_id_fk": 317},
+    ]
+    cats = {c.name: c for c in _get_expense_categories(prepare_df(rows))}
+    assert cats["Groceries"].category_id == 24
+    assert cats["Groceries"].total == 50.0
+    assert cats["Cafes"].category_id == 317
+
+
+def test_expense_categories_without_ids_report_none():
+    cats = _get_expense_categories(prepare_df([tx("2026-01-01", -5.0, "expense", "Cafes")]))
+    assert cats[0].category_id is None

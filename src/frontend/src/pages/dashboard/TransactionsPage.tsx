@@ -14,27 +14,18 @@ import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurri
 import { Transaction, Category, Account, SavingsFund, CreateTransactionRequest, UpdateTransactionRequest } from '@/lib/api/types';
 import { toast } from '@/hooks/use-toast';
 import { useUser } from '@/contexts/user-context';
-import { formatMoney } from '@/lib/currency';
 import { useDebounce } from '@/hooks/use-debounce';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { TransactionFilters } from './transactions/TransactionFilters';
-import { TransactionList } from './transactions/TransactionList';
+import { TransactionList, type FilterKey } from './transactions/TransactionList';
+import { useUndoableDelete } from './transactions/use-undoable-delete';
 import { TransactionDialog } from './transactions/TransactionDialog';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
   ITEMS_PER_PAGE,
   PartialTransferError,
+  forgetTransactionFilters,
   parseDecimalInput,
   parseMonths,
   transactionCountKey,
@@ -44,7 +35,7 @@ import {
 } from './transactions/helpers';
 
 export default function TransactionsPage() {
-  const { formatCurrency, formatDate, formatNumber, t, locale, currency: userCurrency } = useUser();
+  const { formatCurrency, formatNumber, t, locale, currency: userCurrency } = useUser();
   const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -74,9 +65,7 @@ export default function TransactionsPage() {
   const [isManageTagsOpen, setIsManageTagsOpen] = useState(false);
 
   const clearFilters = () => {
-    const prefix = `budget-dashboard:${location.pathname}`;
-    const keys = ['q', 'category', 'account', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag'];
-    keys.forEach(k => sessionStorage.removeItem(`${prefix}:${k}`));
+    forgetTransactionFilters();
     setSearchParams(new URLSearchParams());
   };
 
@@ -189,12 +178,39 @@ export default function TransactionsPage() {
     placeholderData: keepPreviousData,
   });
 
-  const transactions = transactionsData?.data || [];
+  // No confirmation: the row disappears with an Undo toast and is only deleted on the server
+  // when the undo window closes (see useUndoableDelete).
+  const { remove: deleteWithUndo, hidden: deletedIds } = useUndoableDelete();
+  const transactions = (transactionsData?.data || []).filter((transaction) => !deletedIds.has(transaction.id_pk));
   const rangeStart = transactions.length === 0 ? 0 : offset + 1;
   const rangeEnd = transactions.length === 0 ? 0 : offset + transactions.length;
   const hasNextPage = transactions.length === ITEMS_PER_PAGE;
   const isLoading = isTransactionsLoading;
   const error = transactionsError ? (transactionsError as Error).message : null;
+
+  // Day totals for the dates on this page, over ALL matching transactions on those dates -- a day
+  // split across two pages still shows its whole total. The page's own filters already hold, so
+  // narrowing the date range to the page is enough.
+  const newestDate = transactions[0]?.date.slice(0, 10);
+  const oldestDate = transactions[transactions.length - 1]?.date.slice(0, 10);
+  const { data: dayTotalsData } = useQuery({
+    queryKey: ['transactions-summary', 'by-day', commonFilterParams, oldestDate, newestDate, userCurrency],
+    queryFn: () => transactionsApi.getSummary({
+      ...commonFilterParams,
+      start_date: oldestDate,
+      end_date: newestDate,
+      base_currency: userCurrency,
+      by_day: true,
+    }),
+    enabled: Boolean(newestDate && oldestDate),
+    placeholderData: keepPreviousData,
+  });
+
+  const filterSetters = { category: setCategoryFilter, account: setAccountFilter, fund: setFundFilter };
+  const handleFilter = (key: FilterKey, id: string) => {
+    filterSetters[key](id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
@@ -274,28 +290,7 @@ export default function TransactionsPage() {
     yearFilter, monthFilter, debouncedSearch, debouncedMin, debouncedMax,
   ]);
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => transactionsApi.delete(id),
-    onSuccess: () => {
-      invalidateTransactionData(queryClient);
-      toast({
-        title: t('pages.transactions.deleted'),
-        description: t('pages.transactions.deletedDescription'),
-      });
-    },
-    onError: (err: Error | ApiError) => {
-      const message = getErrorMessage(err, t('pages.transactions.deleteFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
-    }
-  });
-
-  // Deleting is permanent, so the row menu only opens a confirmation; the dialog does the delete.
-  const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
-  const handleDelete = (transaction: Transaction) => setPendingDelete(transaction);
+  const handleDelete = (transaction: Transaction) => deleteWithUndo(transaction.id_pk);
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateTransactionRequest) => transactionsApi.create(payload),
@@ -668,6 +663,10 @@ export default function TransactionsPage() {
         onEdit={openEditModal}
         onCopy={openCopyModal}
         onDelete={handleDelete}
+        dayTotals={dayTotalsData?.day_totals ?? undefined}
+        totalsCurrency={userCurrency}
+        activeFilters={{ category: categoryFilter, account: accountFilter, fund: fundFilter }}
+        onFilter={handleFilter}
       />
 
       <TransactionDialog
@@ -703,42 +702,6 @@ export default function TransactionsPage() {
         onTagDeleted={tagId => setFormData(prev => ({ ...prev, tags: prev.tags.filter(id => id !== tagId) }))}
       />
 
-      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('pages.transactions.deleteConfirmTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('pages.transactions.deleteConfirmDescription')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {pendingDelete && (() => {
-            const account = accountMap[pendingDelete.account_id_fk];
-            const category = categoryMap[pendingDelete.category_id_fk];
-            return (
-              <div className="border-y border-border py-3 text-sm">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{pendingDelete.notes || category?.category_name || t('common.unknown')}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(pendingDelete.date)} · {category?.category_name || t('common.unknown')} · {account?.account_name || t('common.unknown')}
-                    </p>
-                  </div>
-                  <SensitiveValue className="shrink-0 font-medium tabular-nums">
-                    {pendingDelete.amount > 0 ? '+' : ''}{formatMoney(pendingDelete.amount, account?.currency || 'CZK')}
-                  </SensitiveValue>
-                </div>
-              </div>
-            );
-          })()}
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => { if (pendingDelete) deleteMutation.mutate(pendingDelete.id_pk); }}
-            >
-              {t('common.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

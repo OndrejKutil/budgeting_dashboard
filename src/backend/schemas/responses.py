@@ -676,6 +676,9 @@ class TransactionSummaryResponse(BaseModel):
     count: int = Field(..., description="Number of matching transactions")
     total_amount: float = Field(..., description="Sum of amounts for matching transactions, converted to base_currency")
     base_currency: str = Field("CZK", description="Currency the total is expressed in")
+    day_totals: dict[str, float] | None = Field(
+        None, description="With by_day: net per YYYY-MM-DD in base_currency, exclude-type rows left out"
+    )
 
 
 class TransactionYearsResponse(BaseModel):
@@ -683,6 +686,23 @@ class TransactionYearsResponse(BaseModel):
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
     years: list[int] = Field(..., description="Years from the first to the last transaction (always incl. the current year), newest first")
+
+
+class DescriptionIndexEntry(BaseModel):
+    """One normalized description from the user's history (GET /transactions/description-index)."""
+    key: str = Field(..., description="Normalized form the client matches typed text against")
+    text: str = Field(..., description="Most used spelling, shown and filled in")
+    count: int = Field(..., description="Transactions with this description")
+    last_used: str = Field(..., description="Date of the latest one (YYYY-MM-DD)")
+    categories: dict[str, float] = Field(..., description="Category id -> recency-weighted count")
+    accounts: dict[str, float] = Field(..., description="Account id -> recency-weighted count")
+
+
+class DescriptionIndexResponse(BaseModel):
+    """Response schema for GET /transactions/description-index"""
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+    data: list[DescriptionIndexEntry] = Field(default_factory=list, description="Most used first")
 
 
 class FeatureFlagsResponse(BaseModel):

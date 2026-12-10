@@ -129,3 +129,49 @@ def apply_common_filters(
             ) from exc
         query = query.eq(TRANSACTIONS_COLUMNS.IMPORT_BATCH_ID.value, import_batch_id)
     return query
+
+
+# PostgREST caps one response at 1000 rows. postgrest 0.10.8 treats the END of range() as
+# exclusive (it sends "Range: start-(end-1)"), so a page is range(offset, offset + size).
+_PAGE_SIZE = 1000
+
+
+def fetch_all_pages(query, page_size: int = _PAGE_SIZE) -> list[dict]:
+    """
+    Every row of a filtered query, paging past the 1000-row cap. The query must already be
+    ordered by something unique (the id), or pages can overlap or skip rows.
+
+    Without this, a summary over more than 1000 transactions (a busy year) was silently the
+    sum of the first 1000 only.
+    """
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        batch = query.range(offset, offset + page_size).execute().data or []
+        rows.extend(batch)
+        if len(batch) < page_size:
+            return rows
+        offset += page_size
+
+
+def summarise_amounts(rows: list[dict], base_currency: str, get_rate, *, by_day: bool = False) -> tuple[float, dict[str, float] | None]:
+    """
+    (total, day_totals) in base_currency for summary rows.
+
+    The total is every matching row, as the page header has always shown it. day_totals -- only
+    when asked for -- is the net per date with `exclude` rows (transfers between your own
+    accounts, starting balances) left out, so moving money between accounts doesn't show as a
+    day of spending or income.
+    """
+    total = 0.0
+    days: dict[str, float] = {}
+    for row in rows:
+        currency = (row.get("dim_accounts") or {}).get("currency") or base_currency
+        amount = float(row["amount"]) * get_rate(currency, base_currency)
+        total += amount
+        if by_day:
+            category = row.get("dim_categories_users") or {}
+            if category.get("type") != "exclude" and row.get("date"):
+                days[row["date"]] = days.get(row["date"], 0.0) + amount
+    day_totals = {day: round(value, 2) for day, value in days.items()} if by_day else None
+    return round(total, 2), day_totals

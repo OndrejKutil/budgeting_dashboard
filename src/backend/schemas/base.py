@@ -80,6 +80,7 @@ class CategoryData(BaseModel):
     type: CategoryType = Field(..., description="Category type (expense, income, etc.)")
     is_active: bool | None = Field(True, description="Indicates if the category is active")
     spending_type: SpendingType | None = Field(None, description="Type of spending associated with the category")
+    icon: str | None = Field(None, description="Lucide icon name; null = chosen from the name by the frontend")
     created_at: datetime | None = Field(None, description="Record creation timestamp")
 
 
@@ -122,6 +123,7 @@ class UserData(BaseModel):
 class CategoryInsight(BaseModel):
     """Schema for category insight data"""
     name: str = Field(..., description="Category name")
+    category_id: int | None = Field(None, description="Category id, for linking to its transactions")
     total: float = Field(..., description="Total amount spent")
     share_of_total: float = Field(..., description="Percentage share of total expenses")
 
@@ -1011,13 +1013,26 @@ class T212PositionData(BaseModel):
     account genuinely has a EUR price and a CZK value; collapsing both into one currency label
     is what made this table nonsense before.
     """
-    ticker: str = Field(..., description="T212 instrument ticker")
+    ticker: str = Field(..., description="T212 instrument ticker, raw (VWCEd_EQ) -- the stable key")
+    display_ticker: str = Field(..., description="Ticker for display: T212's shortName, else the raw one undecorated (VWCE)")
+    instrument_name: str | None = Field(None, description="Instrument name from T212's catalogue; null until resolved")
     quantity: float = Field(..., description="Shares held")
     average_price: float = Field(..., description="Average price paid per share, in instrument_currency")
     current_price: float = Field(..., description="Current market price per share, in instrument_currency")
     market_value: float = Field(..., description="quantity * current_price, converted to the caller's base currency")
+    market_value_native: float | None = Field(
+        None,
+        description="quantity * current_price in instrument_currency itself (pence quotes normalised "
+                    "to the major unit), unconverted -- the value as the instrument's own market sees it",
+    )
     unrealised_pnl: float = Field(
         ..., description="Unrealised profit/loss on this position, converted to the caller's base currency"
+    )
+    unrealised_pnl_pct: float | None = Field(
+        None,
+        description="unrealised_pnl as a percentage of cost basis (market_value - unrealised_pnl), "
+                    "0-100 scale. Total return in the base currency, FX included. Null without a "
+                    "positive cost basis.",
     )
     instrument_currency: str | None = Field(
         None,
@@ -1039,12 +1054,20 @@ class T212ValueHistoryPoint(BaseModel):
     """One row from fct_t212_value_history."""
     snapshot_at: str = Field(..., description="ISO timestamp of this snapshot")
     total_value: float = Field(..., description="Portfolio total value at this snapshot")
+    cash_value: float | None = Field(None, description="Uninvested cash at this snapshot")
+    net_deposits: float | None = Field(
+        None,
+        description="Deposits minus withdrawals up to this snapshot; null until the deposit history is fully read",
+    )
 
 
 class T212HistoryData(BaseModel):
     """GET /trading212/history."""
     points: list[T212ValueHistoryPoint] = Field(default_factory=list, description="Value-history series")
     currency: str | None = Field(None, description="Currency total_value is converted to (the caller's base currency)")
+    net_deposits_total: float | None = Field(
+        None, description="Deposits minus withdrawals to date; null until the deposit history is fully read"
+    )
 
 
 # ================================================================================================

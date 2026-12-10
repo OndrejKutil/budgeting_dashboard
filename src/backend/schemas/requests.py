@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .base import StatementMapping
 
@@ -148,9 +148,15 @@ class SavingsFundsRequest(BaseModel):
 
 class UpdateProfileRequest(BaseModel):
     """Schema for updating user profile"""
-    full_name: str | None = Field(None, description="User full name")
+    full_name: str | None = Field(None, min_length=1, max_length=80, description="User full name, 1-80 characters after trimming")
     currency: str | None = Field(None, description="User preferred currency (e.g., USD, CZK)")
     locale: str | None = Field(None, description="User preferred locale (e.g., en-US, cs-CZ)")
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _trim_full_name(cls, value):
+        """Surrounding spaces are not part of a name; a blank one fails min_length instead of saving."""
+        return value.strip() if isinstance(value, str) else value
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -212,12 +218,17 @@ class ResetPasswordRequest(BaseModel):
     )
 
 
+# Lucide icon names are kebab case ("gamepad-2"); same check as the column's constraint.
+ICON_PATTERN = r"^[a-z0-9-]{1,40}$"
+
+
 class CategoryRequest(BaseModel):
     """Schema for creating a new category"""
     category_name: str = Field(..., min_length=1, max_length=100, description="Name of the category")
     type: str = Field(..., description="Category type (expense, income, saving, investment, exclude)")
     spending_type: str = Field(..., description="Spending type (Core, Necessary, Fun, Future, Income)")
     is_active: bool | None = Field(True, description="Whether the category is active")
+    icon: str | None = Field(None, pattern=ICON_PATTERN, description="Lucide icon name; omit to choose from the name")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -237,6 +248,9 @@ class CategoryUpdateRequest(BaseModel):
     type: str | None = Field(None, description="Category type (expense, income, saving, investment, exclude)")
     spending_type: str | None = Field(None, description="Spending type (Core, Necessary, Fun, Future, Income)")
     is_active: bool | None = Field(None, description="Whether the category is active")
+    icon: str | None = Field(
+        None, pattern=ICON_PATTERN, description="Lucide icon name; an explicit null goes back to choosing from the name"
+    )
 
     model_config = ConfigDict(
         json_schema_extra={

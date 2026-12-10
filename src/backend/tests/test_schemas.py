@@ -82,3 +82,33 @@ def test_account_creation():
         account_group_id_fk=None
     )
     assert acc.account_name == "Main Bank"
+
+
+def test_update_profile_full_name_is_trimmed_and_bounded():
+    import pydantic
+    import pytest as _pytest
+    from backend.schemas.requests import UpdateProfileRequest
+
+    assert UpdateProfileRequest(full_name="  Ondřej  ").full_name == "Ondřej"
+    assert UpdateProfileRequest(currency="CZK").full_name is None
+    with _pytest.raises(pydantic.ValidationError):
+        UpdateProfileRequest(full_name="   ")
+    with _pytest.raises(pydantic.ValidationError):
+        UpdateProfileRequest(full_name="x" * 81)
+
+
+def test_category_icon_must_be_a_lucide_name():
+    import pytest
+    from backend.schemas.requests import CategoryRequest, CategoryUpdateRequest
+    from pydantic import ValidationError
+
+    base = {"category_name": "Pets", "type": "expense", "spending_type": "Necessary"}
+    assert CategoryRequest(**base, icon="gamepad-2").icon == "gamepad-2"
+    assert CategoryRequest(**base).icon is None
+    for bad in ("Gamepad", "x" * 41, "<svg>", ""):
+        with pytest.raises(ValidationError):
+            CategoryRequest(**base, icon=bad)
+
+    reset = CategoryUpdateRequest(icon=None)
+    assert "icon" in reset.model_fields_set  # explicit null is kept, to reset to the default
+    assert "icon" not in CategoryUpdateRequest(category_name="Pets").model_fields_set

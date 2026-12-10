@@ -266,18 +266,43 @@ export default function Trading212Page() {
   const points = historyData?.points ?? [];
   const historyValues = points.map((point) => point.total_value);
   const historyDates = points.map((point) => point.snapshot_at);
+  // Deposits come from T212's own transaction list and arrive only once all of it has been read
+  // (null until then) -- never shown as a partial, too-low figure.
+  const netDepositsTotal = historyData?.net_deposits_total ?? null;
+  const historyDeposits = netDepositsTotal !== null && points.every((point) => point.net_deposits !== null)
+    ? points.map((point) => point.net_deposits as number)
+    : undefined;
+  const historyCash = points.map((point) => (point.cash_value && Math.abs(point.cash_value) >= 0.5 ? point.cash_value : null));
 
   // The value is the latest synced snapshot of positions; until they load, the history's last point.
   const totalValue = positions.length > 0
     ? positions.reduce((sum, position) => sum + position.market_value, 0)
     : historyValues[historyValues.length - 1] ?? 0;
   const totalPnl = positions.reduce((sum, position) => sum + position.unrealised_pnl, 0);
+  // Return on what the open positions cost, the same definition the backend uses per row.
+  const totalCost = totalValue - totalPnl;
+  const totalPnlPct = positions.length > 0 && totalCost > 0 ? (totalPnl / totalCost) * 100 : null;
   const rawChange = historyValues.length > 1 ? historyValues[historyValues.length - 1] - historyValues[0] : 0;
   const change = Math.abs(rawChange) < 0.5 ? 0 : rawChange;
+  const rawGain = netDepositsTotal === null ? null : totalValue - netDepositsTotal;
+  const totalGain = rawGain === null ? null : Math.abs(rawGain) < 0.5 ? 0 : rawGain;
+  // Nothing (or less than nothing) left deposited: a % of that means nothing, so none is shown.
+  const totalGainPct = totalGain !== null && netDepositsTotal !== null && netDepositsTotal > 0
+    ? (totalGain / netDepositsTotal) * 100
+    : null;
   const spanLabel = (value: T212HistorySpan) =>
     t(`pages.trading212.span${value.charAt(0).toUpperCase() + value.slice(1)}` as 'pages.trading212.span7d');
 
+  // "+5.6 %" / "−2.1 %"; a rounded zero gets no sign.
+  const signedPercent = (pct: number) => {
+    const formatted = formatNumber(pct / 100, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return pct >= 0.05 ? `+${formatted}` : formatted;
+  };
   const money = (value: number) => formatMoneyWhole(value, userCurrency);
+  const formatGain = (gain: number, deposited: number) => {
+    const amount = `${gain >= 0.5 ? '+' : ''}${formatCurrency(gain)}`;
+    return deposited > 0 ? `${amount} (${signedPercent((gain / deposited) * 100)})` : amount;
+  };
   const parts = (value: number) => formatMoneyParts(Math.abs(value) < 0.5 ? 0 : value, userCurrency, 0);
   const metrics: Metric[] = [
     {
@@ -288,6 +313,18 @@ export default function Trading212Page() {
       loading: positionsLoading && historyLoading,
       note: t('pages.trading212.positionsCount', { count: formatNumber(positions.length) }),
     },
+    ...(totalGain === null || netDepositsTotal === null
+      ? []
+      : [{
+          key: 'gain',
+          label: t('pages.trading212.totalGain'),
+          value: totalGain,
+          parts: parts(totalGain),
+          signed: true,
+          loading: historyLoading,
+          sub: totalGainPct === null ? undefined : signedPercent(totalGainPct),
+          note: t('pages.trading212.totalGainHint', { amount: money(netDepositsTotal) }),
+        } satisfies Metric]),
     {
       key: 'pnl',
       label: t('pages.trading212.unrealisedPnl'),
@@ -295,6 +332,7 @@ export default function Trading212Page() {
       parts: parts(totalPnl),
       signed: true,
       loading: positionsLoading,
+      sub: totalPnlPct === null ? undefined : signedPercent(totalPnlPct),
       note: t('pages.trading212.unrealisedHint'),
     },
     {
@@ -422,7 +460,7 @@ export default function Trading212Page() {
       </header>
 
       <section aria-label={t('pages.trading212.valueChartTitle')} className="mt-8 lg:mt-10">
-        <MetricGrid metrics={metrics} size="lg" className="grid-cols-2 lg:grid-cols-3" formatAmount={money} />
+        <MetricGrid metrics={metrics} size="lg" className={cn('grid-cols-2', metrics.length > 3 ? 'lg:grid-cols-4' : 'lg:grid-cols-3')} formatAmount={money} />
 
         <div className="mt-8 flex items-baseline justify-between gap-4">
           <h2 className="text-[0.8125rem] font-normal text-muted-foreground">{t('pages.trading212.valueOverTime')}</h2>
@@ -455,6 +493,11 @@ export default function Trading212Page() {
                 formatValue={formatCurrency}
                 name={t('pages.trading212.valueChartTitle')}
                 ariaLabel={chartAria}
+                baseline={historyDeposits}
+                baselineName={t('pages.trading212.deposited')}
+                gainName={t('pages.trading212.gain')}
+                formatGain={formatGain}
+                extraRows={historyCash.some((value) => value !== null) ? [{ name: t('pages.trading212.cash'), values: historyCash }] : []}
               />
             </div>
           ) : historyLoading ? (
@@ -488,7 +531,47 @@ export default function Trading212Page() {
         ) : positions.length === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">{t('pages.trading212.noPositions')}</p>
         ) : (
-          <Table>
+          <>
+          {/* Phones: one row per position, the way a broker app lists holdings -- what you hold on
+              the left, what it's worth and how it's doing on the right. The 7-column table only fits
+              from md up; below that it scrolled sideways with Value and P/L off-screen. */}
+          <ul className="md:hidden">
+            {sortedPositions.map((position) => {
+              const tone = position.unrealised_pnl > 0 ? 'text-success' : position.unrealised_pnl < 0 ? 'text-destructive' : 'text-muted-foreground';
+              return (
+                <li
+                  key={position.ticker}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[0.9375rem] font-medium">{position.display_ticker}</p>
+                    {/* The name when T212's catalogue gave one, else quantity × price. */}
+                    <p className="truncate text-[0.8125rem] tabular-nums text-muted-foreground">
+                      {position.instrument_name ?? (
+                        <SensitiveValue>
+                          {formatNumber(position.quantity, { maximumFractionDigits: 6 })}
+                          {' × '}
+                          {formatMoneyForeign(position.current_price, position.instrument_currency)}
+                        </SensitiveValue>
+                      )}
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <p className="text-[0.9375rem]">
+                      <SensitiveValue>{formatCurrency(position.market_value)}</SensitiveValue>
+                    </p>
+                    <p className={cn('text-[0.8125rem]', tone)}>
+                      <SensitiveValue>
+                        {`${position.unrealised_pnl > 0 ? '+' : ''}${formatCurrency(position.unrealised_pnl)}`}
+                        {position.unrealised_pnl_pct !== null && ` · ${signedPercent(position.unrealised_pnl_pct)}`}
+                      </SensitiveValue>
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <Table className="hidden md:table">
             <TableHeader>
               <TableRow>
                 <TableHead>{t('pages.trading212.ticker')}</TableHead>
@@ -503,7 +586,14 @@ export default function Trading212Page() {
             <TableBody>
               {sortedPositions.map((position) => (
                 <TableRow key={position.ticker}>
-                  <TableCell>{position.ticker}</TableCell>
+                  <TableCell className="max-w-[16rem]">
+                    <span className="font-medium">{position.display_ticker}</span>
+                    {position.instrument_name && (
+                      <div className="truncate text-[0.75rem] text-muted-foreground" title={position.instrument_name}>
+                        {position.instrument_name}
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     <SensitiveValue>{formatNumber(position.quantity, { maximumFractionDigits: 6 })}</SensitiveValue>
                   </TableCell>
@@ -513,6 +603,14 @@ export default function Trading212Page() {
                   <TableCell className="text-right tabular-nums">{priceCell(position.current_price, position.instrument_currency)}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     <SensitiveValue>{formatCurrency(position.market_value)}</SensitiveValue>
+                    {/* The same value in the instrument's own currency, when that isn't the user's. */}
+                    {position.instrument_currency &&
+                      position.instrument_currency !== userCurrency &&
+                      position.market_value_native !== null && (
+                        <div className="text-[0.75rem] text-muted-foreground">
+                          <SensitiveValue>{formatMoneyForeign(position.market_value_native, position.instrument_currency)}</SensitiveValue>
+                        </div>
+                      )}
                   </TableCell>
                   <TableCell
                     className={cn(
@@ -521,6 +619,11 @@ export default function Trading212Page() {
                     )}
                   >
                     <SensitiveValue>{`${position.unrealised_pnl > 0 ? '+' : ''}${formatCurrency(position.unrealised_pnl)}`}</SensitiveValue>
+                    {position.unrealised_pnl_pct !== null && (
+                      <div className="text-[0.75rem] opacity-80">
+                        <SensitiveValue>{signedPercent(position.unrealised_pnl_pct)}</SensitiveValue>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-right tabular-nums text-muted-foreground">
                     <SensitiveValue>
@@ -531,6 +634,7 @@ export default function Trading212Page() {
               ))}
             </TableBody>
           </Table>
+          </>
         )}
       </section>
     </div>

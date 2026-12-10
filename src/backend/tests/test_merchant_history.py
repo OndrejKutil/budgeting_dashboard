@@ -104,3 +104,34 @@ def test_dominant_account_is_reported():
     [match] = history.match("Lidl")
     assert match.account_id == "acc-a"
     assert round(match.account_share, 2) == 0.67
+
+
+# ------------------------------------------------------------------------------------------------
+#                                   Description index
+# ------------------------------------------------------------------------------------------------
+
+def test_description_index_groups_spellings_and_weights_recent_rows_more():
+    import datetime
+
+    from backend.helper.merchant_history import build_description_index
+
+    today = datetime.date(2026, 12, 10)
+    rows = [
+        {"notes": "Albert", "category_id_fk": 1, "account_id_fk": "a", "date": "2026-12-01"},
+        {"notes": "ALBERT  ", "category_id_fk": 1, "account_id_fk": "a", "date": "2026-11-01"},
+        {"notes": "Albert", "category_id_fk": 2, "account_id_fk": "b", "date": "2025-12-10"},  # a year old
+        {"notes": "Bageterie Boulevard", "category_id_fk": 3, "account_id_fk": "a", "date": "2026-10-01"},
+        {"notes": None, "category_id_fk": 3, "date": "2026-10-01"},
+        {"notes": "Albert", "category_id_fk": None, "date": "2026-10-01"},
+    ]
+
+    index = build_description_index(rows, today=today)
+
+    assert [e["key"] for e in index] == ["albert", "bageterie boulevard"]
+    albert = index[0]
+    assert albert["text"] == "Albert"
+    assert albert["count"] == 3
+    assert albert["last_used"] == "2026-12-01"
+    assert albert["categories"]["2"] == 0.5  # one year old counts half
+    assert albert["categories"]["1"] > 1.9
+    assert set(albert["accounts"]) == {"a", "b"}
