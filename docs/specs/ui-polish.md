@@ -28,6 +28,7 @@ list for positions.
 | 10 | Upcoming recurring on Overview | No |
 | P1 | Edit display name on Profile | **Wave 1** (see 3.5) |
 | I1 | Suggest a category from the description | Explained in 5.1, awaiting decision |
+| 5 | Category icons, option D | **Liked.** Default icons in 6.1; when to build is open |
 | I2 | Instrument names on Trading 212 (option B) | **Wave 1** (see 3.6) |
 | I5 | Deposits on the Trading 212 chart | **Wave 1** (see 3.7) |
 | — | Command palette, payday month, Fio, calendar feed, iOS share | No / not now |
@@ -123,41 +124,60 @@ tickers: `VWCEd_EQ` becomes `VWCE`.
   with a lowercase venue suffix removed (`VWCEd` → `VWCE`).
 - When the name is missing, show the ticker alone, as today.
 
-### 3.7 Deposits on the Trading 212 chart (I5)
+### 3.7 Deposits and cash on the Trading 212 chart (I5)
 
-**Goal:** see how much of the portfolio value is money you put in, and how much the portfolio
-made on top.
+**Goal:** see how much of the portfolio value is money you put in, how much is uninvested cash,
+and how much the portfolio made on top.
 
-**Can it be calculated today?** Only roughly. T212's account summary gives the cost of the
-*open* positions (`investments.totalCost`), but that leaves out sold positions, dividends and
-cash. The ledger already holds your transfers to T212 ("Trading 212" under Monthly / Other
-Investing: 42 050 Kč against a value of 49 249 Kč today). But that depends on every deposit being
-recorded, and on each one being for T212 and not some other broker.
+**Source: Trading 212 only.** The ledger is not used: a T212 deposit recorded in the budget is
+not guaranteed to match one in T212.
 
-**Proposal:** take deposits and withdrawals from T212 itself.
+- **Deposits.** T212's transaction list (`GET /api/v0/history/transactions`; one docs page puts
+  it under `/equity/history/…`, so check the real path) lists movements in and out of the account.
+  It is paged with a cursor (`nextPagePath`) and limited to about 6 requests a minute.
+  - Before building, confirm three things with a real key: the type values for deposits and
+    withdrawals, whether amounts are in the account currency, and that history starts at the
+    first deposit.
+- **Cash.** Already stored. Every sync writes `cash_value` and `invested_value` next to
+  `total_value` in `fct_t212_value_history`, so the chart can split value into invested and cash
+  for every snapshot since the connection. No backfill is needed.
+- **Realised P/L.** The account summary also returns `investments.realizedProfitLoss`. Store it in
+  each snapshot from now on, to cross-check: total gain should be close to realised + unrealised
+  + dividends.
 
-- **Sync:** read T212's transaction history (deposits, withdrawals and transfers, a paginated
-  list). The first sync reads it in full; later syncs read only new entries. Store it in a new
-  table, `fct_t212_cash_flows` (`user_id_fk`, `t212_reference` unique, `type`, `amount`,
-  `currency`, `occurred_at`).
-  - Before building, check the endpoint's rate limit and that its history goes back to the
-    account's first deposit. History from T212 can then go back further than our value history,
-    which only starts at the connection date.
-- **API:** `GET /trading212/history` adds `net_deposits` to every point: the running total of
-  deposits minus withdrawals up to that snapshot, converted to the base currency. It also
-  returns `net_deposits_total` for the headline.
-- **Chart:** the value line as today, plus a flat-stepped "Deposited" line underneath. The gap
-  between them is lightly shaded green, or red where the value is below what went in. The tooltip
-  shows "Value 49 249 Kč · Deposited 42 050 Kč · Gain +7 199 Kč (+17.1 %)".
-- **Metrics row:** one tile becomes **Total gain**: value minus net deposits, with the % of net
-  deposits. That includes realised gains, dividends and interest, which unrealised P/L doesn't.
-  Unrealised P/L stays in the positions table.
-- **Edge cases:**
-  - Deposits in another currency are converted with the stored historical rate for their date, so
-    the figure doesn't move when today's rate changes.
-  - A full withdrawal can make net deposits negative. Then the gain is shown without a %.
-- **Fallback** if the endpoint turns out unusable: use the ledger. Transactions in an account
-  marked as the Trading 212 account count as deposits, with that limitation stated in the UI.
+**Backfill**
+
+| Series | Backfill? |
+|--------|-----------|
+| Deposits / withdrawals | **Yes, in full.** On the first sync after release (and on every new connection), page through the whole list. A few pages at 6 requests a minute take under a minute, run in the background cron, not in the request. Later syncs only fetch until they reach an entry already stored. |
+| Cash / invested split | Already there since the connection date. |
+| Portfolio value before the connection | **No.** T212 has no endpoint for past portfolio value. It could be rebuilt from order history plus historical prices, but T212 doesn't provide prices, so this is out of scope. |
+
+So the deposits line can start before the value line. On the **All** range the chart starts at
+the first value snapshot, and the deposits line starts at the total deposited by that date.
+
+**Storage:** new table `fct_t212_cash_flows` (`user_id_fk`, `t212_reference` unique, `type`,
+`amount`, `currency`, `occurred_at`), plus a `realized_pnl` column on `fct_t212_value_history`.
+Deleted along with the history on disconnect when "delete history" is ticked.
+
+**API:** `GET /trading212/history` adds `net_deposits` and `cash_value` to each point (both in the
+base currency), plus `net_deposits_total`.
+
+**Chart**
+- The value line as today.
+- A flat-stepped **Deposited** line underneath. The gap is lightly shaded green, or red where
+  the value is below what went in.
+- Cash shown as a thin band at the bottom of the area, only when there is any.
+- Tooltip: "Value 49 249 Kč · Cash 0 Kč · Deposited 42 050 Kč · Gain +7 199 Kč (+17.1 %)".
+
+**Metrics row:** a **Total gain** tile: value minus net deposits, with the % of net deposits.
+Unrealised P/L stays in the positions table.
+
+**Edge cases**
+- A deposit in another currency is converted at its own date's rate.
+- Net deposits of zero or below (everything withdrawn) show the gain without a %.
+- Until the first full backfill finishes, the tile and line are hidden. They are never shown as
+  zero.
 
 ## 4. Wave 2
 
@@ -185,30 +205,50 @@ recorded, and on each one being for T212 and not some other broker.
 
 Ordered by value for the effort.
 
-### 5.1 Suggest a category from the description (I1): how it would work
+### 5.1 Suggest a category from the description (I1)
 
-When you type a description in Add transaction, the app looks at your own past transactions
-with the same or a very similar description and fills in the category, and the account too, if
-you always use the same one. Nothing leaves the app, and there's no AI call.
+**User flow (Add transaction, also the duplicate and edit dialogs)**
 
-1. **Match.** The description is normalised: lowercase, accents and surrounding spaces kept, and
-   trailing location noise removed ("Bageterie Boulevard Prague 8, Prague" → "bageterie
-   boulevard"). It's then compared with your past descriptions: exact match first, then
-   similarity using the `pg_trgm` extension the database already has.
-2. **Pick.** Each candidate category is scored by how often you used it for that description, with
-   recent use counting more. It's suggested only when it clearly wins: at least 2 matches and
-   at least 70 % of them. "Albert" (Groceries every time) is suggested. "Trading 212", which is
-   split between Monthly and Other Investing, suggests Monthly Investing, the one you use more
-   often. A description seen once is not enough.
-3. **Show.** The category field is filled only if you haven't touched it. A small note under it
-   says "Suggested from 214 earlier "Albert" transactions", and changing the category replaces it
-   silently. The same rule fills the account when one account clearly wins (Albert → Moneta).
-4. **Autocomplete.** As you type, the description field also offers your most-used matching
-   descriptions ("Max Fitness Dejvice"), so you type "max" and pick it.
+1. You type a description. A list of your matching past descriptions opens under the field, most
+   used first ("Max Fitness Dejvice · 46×"). Arrow keys and Enter, or a tap, pick one.
+2. As soon as the description matches a known one (picked from the list or typed in full), the
+   **category** and **account** fill in. A small note under the category says "From 214 earlier
+   'Albert'".
+   - Both fill in only if you haven't set them yourself in this dialog. Your own choice is never
+     overwritten.
+   - If you clear the description, only the values that were filled in are removed.
+3. The amount and date are never suggested.
+4. You save as usual. The saved transaction becomes part of the history at once, so the next
+   "Albert" counts it.
 
-Backend: `GET /transactions/suggest?notes=…` returns `{ category_id, account_id, match_count,
-descriptions[] }`. The frontend calls it 250 ms after you stop typing. Screenshot and statement
-import can use the same function in place of, or before, their model call.
+**When it suggests:** at least 2 earlier transactions with that description, and at least 70 % of
+them in one category, with recent ones weighted more. The account works the same way.
+
+**Matching:** lowercase, trimmed, extra spaces collapsed, and trailing location noise removed
+("Bageterie Boulevard Prague 8, Prague" → "bageterie boulevard"). A typo-tolerant match is used
+only for the list in step 1, never to fill fields on its own.
+
+**Performance: it all runs on the device**
+- **Data:** one request downloads a compact list of your descriptions with their category and
+  account counts. For the current largest account (2 007 transactions, 701 distinct descriptions)
+  that's about 30 KB of JSON, about 8 KB compressed.
+- **When it loads:** fetched in the background after login and cached for the session (React
+  Query, 1 h stale time). On iOS it's also stored with the offline data. After a save it's
+  updated locally, with no refetch.
+- **Wait time:** none. Matching about 700 strings per keystroke takes well under a millisecond, so
+  the list and the filled-in fields appear as you type, with no debounce or spinner. Nothing
+  runs on the server per keystroke.
+- **Server cost:** one grouped query per user per session (`GROUP BY` normalised notes, category,
+  account), a few milliseconds on 2 000 rows. No new index is needed.
+- **Scale:** at 10× the history, about 7 000 descriptions and around 80 KB, it's still instant on a
+  phone. Beyond that, keep only descriptions from the last 2 years, or used at least twice.
+
+**Expected hit rate (replayed on real history, exact matches only):** of 1 468 transactions with a
+description, 593 (40 %) would have been suggested a category, and 571 of those (96 %) were right.
+The rest are one-off descriptions, which the description list in step 1 still helps with.
+
+**Endpoint:** `GET /transactions/description-index` → `[{ text, count, last_used, categories:
+{id: count}, accounts: {id: count} }]`.
 
 **Other ideas inside the app**
 1. **Suggest a category from the description:** see 5.1.
