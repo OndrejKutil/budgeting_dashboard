@@ -28,7 +28,12 @@ export const trading212Api = {
         (await apiClient.get<T212PositionsResponse>('/trading212/positions', { base_currency: baseCurrency })).data,
 
     getHistory: async (span: T212HistorySpan = '3m', baseCurrency?: string) =>
-        (await apiClient.get<T212HistoryResponse>('/trading212/history', { span, base_currency: baseCurrency })).data,
+        (await apiClient.get<T212HistoryResponse>('/trading212/history', {
+            span,
+            base_currency: baseCurrency,
+            // One point per local calendar day, not per UTC day.
+            tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        })).data,
 
     sync: async () =>
         (await apiClient.post<T212ConnectionSuccessResponse>('/trading212/sync')).data,

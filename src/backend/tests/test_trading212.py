@@ -571,3 +571,31 @@ def test_convert_positions_carries_names(monkeypatch):
     )[0]
     assert position.display_ticker == "VWCE"
     assert position.instrument_name == "Vanguard FTSE All-World (Acc)"
+
+
+# ================================================================================================
+#                                   last_snapshot_per_day
+# ================================================================================================
+
+
+def test_history_keeps_newest_snapshot_per_local_day():
+    from zoneinfo import ZoneInfo
+
+    from backend.routers.trading212 import last_snapshot_per_day
+
+    # Syncs every few hours; 23:00 UTC is already the next day in Prague (UTC+1).
+    stamps = [
+        "2026-12-08T20:00:35+00:00",
+        "2026-12-08T23:00:35+00:00",  # 9 Dec 00:00 Prague
+        "2026-12-09T02:00:35+00:00",
+        "2026-12-09T20:00:35+00:00",
+        "2026-12-09T23:00:35+00:00",  # 10 Dec 00:00 Prague
+        "2026-12-10T14:00:35+00:00",
+    ]
+    rows = [{"snapshot_at": stamp} for stamp in stamps]
+
+    prague = [row["snapshot_at"] for row in last_snapshot_per_day(rows, ZoneInfo("Europe/Prague"))]
+    assert prague == ["2026-12-08T20:00:35+00:00", "2026-12-09T20:00:35+00:00", "2026-12-10T14:00:35+00:00"]
+
+    utc = [row["snapshot_at"] for row in last_snapshot_per_day(rows, datetime.UTC)]
+    assert utc == ["2026-12-08T23:00:35+00:00", "2026-12-09T23:00:35+00:00", "2026-12-10T14:00:35+00:00"]
