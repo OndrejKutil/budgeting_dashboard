@@ -1,5 +1,7 @@
 """Trading212 deposits/withdrawals: reading the paged transaction list, and the net-deposits series."""
 
+from typing import Any
+
 import pytest
 from backend.helper import trading212_cash_flows as cash_flows
 from backend.helper import trading212_client
@@ -17,7 +19,7 @@ class FakeTable:
         self.db = db
         self.name = name
         self._op = "select"
-        self._payload = None
+        self._payload: Any = None
         self._range: tuple[int, int] | None = None
 
     def select(self, *_args, **_kwargs):

@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from '../client';
-import type { Transaction } from '../types/base';
+import type { DescriptionIndexEntry, Transaction } from '../types/base';
 import type { TransactionsResponse, TransactionYearsResponse } from '../types/responses';
 
 import type { CreateTransactionRequest, UpdateTransactionRequest } from '../types/requests';
@@ -49,6 +49,14 @@ type TransactionFilterParams = {
 };
 
 export const transactionsApi = {
+    /** Past descriptions with how they were filed, for on-device suggestions. */
+    getDescriptionIndex: async () => {
+        const response = await apiClient.get<{ success: boolean; message: string; data: DescriptionIndexEntry[] }>(
+            '/transactions/description-index',
+        );
+        return response.data;
+    },
+
     getYears: async () => {
         const response = await apiClient.get<TransactionYearsResponse>('/transactions/years');
         return response.data;

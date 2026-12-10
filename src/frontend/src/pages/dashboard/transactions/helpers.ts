@@ -185,3 +185,6 @@ export function groupByDay<T extends { date: string }>(items: T[]): { date: stri
   }
   return groups;
 }
+
+/** React Query key of the description index (suggestions in the transaction dialog). */
+export const DESCRIPTION_INDEX_KEY = ['transactions', 'description-index'] as const;

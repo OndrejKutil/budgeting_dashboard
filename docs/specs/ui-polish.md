@@ -248,9 +248,9 @@ only for the list in step 1, never to fill fields on its own.
 - **Data:** one request downloads a compact list of your descriptions with their category and
   account counts. For the current largest account (2 007 transactions, 701 distinct descriptions)
   that's about 30 KB of JSON, about 8 KB compressed.
-- **When it loads:** fetched in the background after login and cached for the session (React
-  Query, 1 h stale time). On iOS it's also stored with the offline data. After a save it's
-  updated locally, with no refetch.
+- **When it loads:** fetched when the transaction dialog first opens and cached (React Query,
+  1 h stale time). A save marks it stale with the other transaction data, so the next time the
+  dialog opens it is fetched again (one small request) and includes the new transaction.
 - **Wait time:** none. Matching about 700 strings per keystroke takes well under a millisecond, so
   the list and the filled-in fields appear as you type, with no debounce or spinner. Nothing
   runs on the server per keystroke.
@@ -263,8 +263,13 @@ only for the list in step 1, never to fill fields on its own.
 description, 593 (40 %) would have been suggested a category, and 571 of those (96 %) were right.
 The rest are one-off descriptions, which the description list in step 1 still helps with.
 
-**Endpoint:** `GET /transactions/description-index` → `[{ text, count, last_used, categories:
-{id: count}, accounts: {id: count} }]`.
+**Endpoint:** `GET /transactions/description-index` → `[{ key, text, count, last_used, categories:
+{id: weight}, accounts: {id: weight} }]`, the last two years. Weights are counts halved per year of
+age. `key` is `normalize_merchant(text)`; `src/frontend/src/lib/merchant.ts` has a copy of that
+function for what you type, and the two must change together.
+
+**As built:** the list matches typed word prefixes ("bag bou" → "Bageterie Boulevard"), from the
+first letter. Escape closes the list first, then the dialog. No new migration.
 
 **Other ideas inside the app**
 1. **Suggest a category from the description:** see 5.1.

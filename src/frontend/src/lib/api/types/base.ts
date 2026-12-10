@@ -864,3 +864,18 @@ export interface StatementCommitData {
     /** Savings fund id -> opening amount added (non-zero ones only). */
     fund_adjustments: Record<string, number>;
 }
+
+/** One normalized description from the user's history. Matches backend DescriptionIndexEntry. */
+export interface DescriptionIndexEntry {
+    /** normalize_merchant() form; the client matches typed text against it. */
+    key: string;
+    /** Most used spelling, shown in the list and filled in. */
+    text: string;
+    count: number;
+    /** YYYY-MM-DD */
+    last_used: string;
+    /** Category id -> recency-weighted count. */
+    categories: Record<string, number>;
+    /** Account id -> recency-weighted count. */
+    accounts: Record<string, number>;
+}

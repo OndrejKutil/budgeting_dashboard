@@ -516,6 +516,21 @@ export function respond(method, path, params) {
     case '/net-worth': return netWorth();
     case '/budgets': return budget(params);
     case '/transactions/years': return ok({ years: [TY, TY - 1] });
+    case '/transactions/description-index': {
+      // Plain lowercase stands in for normalize_merchant: the fixture notes have no diacritics or noise.
+      const byKey = new Map();
+      for (const tx of TX) {
+        if (!tx.notes) continue;
+        const key = tx.notes.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+        const e = byKey.get(key) ?? { key, text: tx.notes, count: 0, last_used: tx.date, categories: {}, accounts: {} };
+        e.count += 1;
+        if (tx.date > e.last_used) e.last_used = tx.date;
+        e.categories[tx.category_id_fk] = (e.categories[tx.category_id_fk] ?? 0) + 1;
+        e.accounts[tx.account_id_fk] = (e.accounts[tx.account_id_fk] ?? 0) + 1;
+        byKey.set(key, e);
+      }
+      return ok({ data: [...byKey.values()].sort((a, b) => b.count - a.count) });
+    }
     case '/transactions': { const { txs, page } = transactions(params); return ok({ data: page, count: txs.length }); }
     case '/transactions/summary': {
       const { txs } = transactions(params);

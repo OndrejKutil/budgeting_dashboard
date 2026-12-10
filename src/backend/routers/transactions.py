@@ -3,7 +3,7 @@
 import logging
 
 # other
-from datetime import date
+from datetime import date, timedelta
 
 import fastapi
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -16,6 +16,7 @@ from ..data.database import get_db_client
 # helper
 from ..helper.calculations.years_calc import years_with_data
 from ..helper.columns import TRANSACTION_TAGS_COLUMNS, TRANSACTIONS_COLUMNS
+from ..helper.merchant_history import INDEX_LOOKBACK_DAYS, build_description_index
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
@@ -23,6 +24,7 @@ from ..helper.transaction_filters import apply_common_filters, fetch_all_pages, 
 from ..schemas.base import TagData, TransactionData
 from ..schemas.requests import TransactionRequest
 from ..schemas.responses import (
+    DescriptionIndexResponse,
     TransactionsResponse,
     TransactionSuccessResponse,
     TransactionSummaryResponse,
@@ -129,6 +131,50 @@ async def get_transactions_summary(
         raise fastapi.HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve transaction summary",
+        )
+
+
+@router.get("/description-index", response_model=DescriptionIndexResponse)
+@limiter.limit(RATE_LIMITS["read_only"])
+async def get_description_index(
+    request: Request,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user),
+) -> DescriptionIndexResponse:
+    """
+    Every description the user has written in the last two years, with how they filed it.
+
+    Fetched once per session by the add-transaction dialog, which then matches what you type
+    against it on the device -- no request per keystroke. About 30 KB for 700 descriptions.
+    """
+    try:
+        client = get_db_client(user["access_token"])
+        since = date.today() - timedelta(days=INDEX_LOOKBACK_DAYS)
+        query = (
+            client.table("fct_transactions")
+            .select(",".join([
+                TRANSACTIONS_COLUMNS.ID.value,
+                TRANSACTIONS_COLUMNS.NOTES.value,
+                TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
+                TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
+                TRANSACTIONS_COLUMNS.DATE.value,
+            ]))
+            .gte(TRANSACTIONS_COLUMNS.DATE.value, since.isoformat())
+            .not_.is_(TRANSACTIONS_COLUMNS.NOTES.value, "null")
+            .order(TRANSACTIONS_COLUMNS.ID.value)
+        )
+        index = build_description_index(fetch_all_pages(query), today=date.today())
+        return DescriptionIndexResponse(
+            success=True,
+            message="Description index retrieved successfully",
+            data=index,
+        )
+
+    except Exception as e:
+        logger.error(f"Description index query failed: {str(e)}")
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve description index",
         )
 
 
