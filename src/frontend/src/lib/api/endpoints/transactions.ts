@@ -16,6 +16,8 @@ interface TransactionSummaryResponse {
     /** Already converted into `base_currency` by the backend. */
     total_amount: number;
     base_currency: string;
+    /** With `by_day`: net per YYYY-MM-DD in base_currency, transfers (exclude type) left out. */
+    day_totals?: Record<string, number> | null;
 }
 
 /**
@@ -60,7 +62,7 @@ export const transactionsApi = {
         return response.data;
     },
 
-    getSummary: async (params?: Omit<TransactionFilterParams, 'limit' | 'offset'> & { base_currency?: string }) => {
+    getSummary: async (params?: Omit<TransactionFilterParams, 'limit' | 'offset'> & { base_currency?: string; by_day?: boolean }) => {
         const response = await apiClient.get<TransactionSummaryResponse>(
             '/transactions/summary',
             params as Record<string, string | number | undefined>

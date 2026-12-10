@@ -19,7 +19,7 @@ from ..helper.columns import TRANSACTION_TAGS_COLUMNS, TRANSACTIONS_COLUMNS
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
-from ..helper.transaction_filters import apply_common_filters
+from ..helper.transaction_filters import apply_common_filters, fetch_all_pages, summarise_amounts
 from ..schemas.base import TagData, TransactionData
 from ..schemas.requests import TransactionRequest
 from ..schemas.responses import (
@@ -71,6 +71,7 @@ async def get_transactions_summary(
     months: str | None = Query(None, description="Comma-separated YYYY-MM list; matches any of them"),
     import_batch_id: str | None = Query(None, description="Only transactions from this statement import"),
     base_currency: str = Query("CZK", description="Currency to convert all amounts into"),
+    by_day: bool = Query(False, description="Also return day_totals: the net per date, transfers excluded"),
 ) -> TransactionSummaryResponse:
     """
     Return count and total_amount for all transactions matching the given filters.
@@ -89,9 +90,14 @@ async def get_transactions_summary(
         needs_type_filter = bool(category_type)
 
         # dim_accounts(currency) is a left join — needed to convert each amount
-        select_parts = [TRANSACTIONS_COLUMNS.AMOUNT.value, "dim_accounts(currency)"]
+        select_parts = [TRANSACTIONS_COLUMNS.ID.value, TRANSACTIONS_COLUMNS.AMOUNT.value, "dim_accounts(currency)"]
         if needs_type_filter:
             select_parts.append("dim_categories_users!inner(type)")
+        elif by_day:
+            # Day totals leave out transfers between own accounts, so they need the type.
+            select_parts.append("dim_categories_users(type)")
+        if by_day:
+            select_parts.append(TRANSACTIONS_COLUMNS.DATE.value)
         if needs_tag_filter:
             select_parts.append("fct_transaction_tags!inner(tag_id_fk)")
 
@@ -103,21 +109,16 @@ async def get_transactions_summary(
             months=months, import_batch_id=import_batch_id,
         )
 
-        response = query.execute()
-        rows = response.data or []
-
-        total = 0.0
-        for row in rows:
-            account = row.get("dim_accounts") or {}
-            currency = account.get("currency") or base_currency
-            total += float(row[TRANSACTIONS_COLUMNS.AMOUNT.value]) * get_rate(currency, base_currency)
+        rows = fetch_all_pages(query.order(TRANSACTIONS_COLUMNS.ID.value))
+        total, day_totals = summarise_amounts(rows, base_currency, get_rate, by_day=by_day)
 
         return TransactionSummaryResponse(
             success=True,
             message="Transaction summary retrieved successfully",
             count=len(rows),
-            total_amount=round(total, 2),
+            total_amount=total,
             base_currency=base_currency,
+            day_totals=day_totals,
         )
 
     except fastapi.HTTPException:

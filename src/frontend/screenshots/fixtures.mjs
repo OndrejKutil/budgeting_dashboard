@@ -518,7 +518,12 @@ export function respond(method, path, params) {
     case '/transactions': { const { txs, page } = transactions(params); return ok({ data: page, count: txs.length }); }
     case '/transactions/summary': {
       const { txs } = transactions(params);
-      return ok({ count: txs.length, total_amount: round(sum(txs.map((t) => t.amount)), 2), base_currency: 'CZK' });
+      let day_totals = null;
+      if (params.get('by_day') === 'true') {
+        day_totals = {};
+        for (const t of txs) if (typeOf(t) !== 'exclude') day_totals[t.date] = round((day_totals[t.date] ?? 0) + t.amount, 2);
+      }
+      return ok({ count: txs.length, total_amount: round(sum(txs.map((t) => t.amount)), 2), base_currency: 'CZK', day_totals });
     }
     case '/recurring': {
       const monthlyIncome = sum(RECURRING.filter((r) => r.amount > 0 && r.cadence === 'monthly').map((r) => r.amount));

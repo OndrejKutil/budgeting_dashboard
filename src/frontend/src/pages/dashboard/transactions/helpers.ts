@@ -168,3 +168,20 @@ export function transactionsUrl(filters: Partial<Record<(typeof TRANSACTION_FILT
   const query = params.toString();
   return query ? `/dashboard/transactions?${query}` : '/dashboard/transactions';
 }
+
+/** Local calendar date as YYYY-MM-DD (transaction dates are plain dates, no time zone). */
+export function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** Consecutive runs of the same date, in list order (the list is already newest first). */
+export function groupByDay<T extends { date: string }>(items: T[]): { date: string; items: T[] }[] {
+  const groups: { date: string; items: T[] }[] = [];
+  for (const item of items) {
+    const date = item.date.slice(0, 10);
+    const last = groups[groups.length - 1];
+    if (last && last.date === date) last.items.push(item);
+    else groups.push({ date, items: [item] });
+  }
+  return groups;
+}

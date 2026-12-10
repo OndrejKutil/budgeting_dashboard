@@ -29,7 +29,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { TransactionFilters } from './transactions/TransactionFilters';
-import { TransactionList } from './transactions/TransactionList';
+import { TransactionList, type FilterKey } from './transactions/TransactionList';
 import { TransactionDialog } from './transactions/TransactionDialog';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
@@ -194,6 +194,30 @@ export default function TransactionsPage() {
   const hasNextPage = transactions.length === ITEMS_PER_PAGE;
   const isLoading = isTransactionsLoading;
   const error = transactionsError ? (transactionsError as Error).message : null;
+
+  // Day totals for the dates on this page, over ALL matching transactions on those dates -- a day
+  // split across two pages still shows its whole total. The page's own filters already hold, so
+  // narrowing the date range to the page is enough.
+  const newestDate = transactions[0]?.date.slice(0, 10);
+  const oldestDate = transactions[transactions.length - 1]?.date.slice(0, 10);
+  const { data: dayTotalsData } = useQuery({
+    queryKey: ['transactions-summary', 'by-day', commonFilterParams, oldestDate, newestDate, userCurrency],
+    queryFn: () => transactionsApi.getSummary({
+      ...commonFilterParams,
+      start_date: oldestDate,
+      end_date: newestDate,
+      base_currency: userCurrency,
+      by_day: true,
+    }),
+    enabled: Boolean(newestDate && oldestDate),
+    placeholderData: keepPreviousData,
+  });
+
+  const filterSetters = { category: setCategoryFilter, account: setAccountFilter, fund: setFundFilter };
+  const handleFilter = (key: FilterKey, id: string) => {
+    filterSetters[key](id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
@@ -667,6 +691,10 @@ export default function TransactionsPage() {
         onEdit={openEditModal}
         onCopy={openCopyModal}
         onDelete={handleDelete}
+        dayTotals={dayTotalsData?.day_totals ?? undefined}
+        totalsCurrency={userCurrency}
+        activeFilters={{ category: categoryFilter, account: accountFilter, fund: fundFilter }}
+        onFilter={handleFilter}
       />
 
       <TransactionDialog

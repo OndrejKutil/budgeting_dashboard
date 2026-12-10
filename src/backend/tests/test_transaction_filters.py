@@ -198,3 +198,56 @@ def test_scalar_filters_are_untouched_by_multi_support():
     assert ("gte", "amount", 10.0) in query.calls
     assert ("lte", "amount", 20.0) in query.calls
     assert ("ilike", "notes", "%coffee%") in query.calls
+
+
+# ================================================================================================
+#                                   Summary paging and day totals
+# ================================================================================================
+
+from backend.helper.transaction_filters import fetch_all_pages, summarise_amounts  # noqa: E402
+
+
+class _PagedQuery:
+    def __init__(self, rows):
+        self.rows = rows
+        self.ranges = []
+
+    def range(self, start, end):
+        self.ranges.append((start, end))
+        page = self.rows[start:end]
+
+        class R:
+            data = page
+        return type("Q", (), {"execute": lambda _self: R})()
+
+
+def test_fetch_all_pages_reads_past_the_row_cap():
+    query = _PagedQuery([{"id": i} for i in range(2500)])
+    rows = fetch_all_pages(query, page_size=1000)
+    assert len(rows) == 2500
+    assert query.ranges == [(0, 1000), (1000, 2000), (2000, 3000)]
+
+
+def test_fetch_all_pages_exact_multiple_stops_on_empty_page():
+    assert len(fetch_all_pages(_PagedQuery([{"id": i} for i in range(1000)]), page_size=1000)) == 1000
+
+
+def _rate(frm, to):
+    return 25.0 if (frm, to) == ("EUR", "CZK") else 1.0
+
+
+def test_summarise_amounts_converts_and_groups_by_day_without_transfers():
+    rows = [
+        {"amount": -100, "date": "2026-12-08", "dim_accounts": {"currency": "CZK"}, "dim_categories_users": {"type": "expense"}},
+        {"amount": -2, "date": "2026-12-08", "dim_accounts": {"currency": "EUR"}, "dim_categories_users": {"type": "expense"}},
+        {"amount": 500, "date": "2026-12-08", "dim_accounts": {"currency": "CZK"}, "dim_categories_users": {"type": "exclude"}},
+        {"amount": 30000, "date": "2026-12-10", "dim_accounts": {"currency": "CZK"}, "dim_categories_users": {"type": "income"}},
+    ]
+    total, days = summarise_amounts(rows, "CZK", _rate, by_day=True)
+    assert total == 30350.0                      # the header total still counts everything
+    assert days == {"2026-12-08": -150.0, "2026-12-10": 30000.0}
+
+
+def test_summarise_amounts_without_by_day_returns_no_days():
+    total, days = summarise_amounts([{"amount": 5, "dim_accounts": None}], "CZK", _rate)
+    assert (total, days) == (5.0, None)

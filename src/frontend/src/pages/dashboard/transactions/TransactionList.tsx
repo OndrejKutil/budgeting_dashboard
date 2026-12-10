@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Pencil, Receipt, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,7 @@ import type { Account, Category, SavingsFund, Transaction } from '@/lib/api/type
 import { formatMoney } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { STATEMENT_IMPORT_PATH } from '@/components/layout/nav-config';
-import { typeColor } from './helpers';
+import { groupByDay, localDateKey, typeColor } from './helpers';
 
 interface TransactionListProps {
   transactions: Transaction[];
@@ -37,6 +38,70 @@ interface TransactionListProps {
   onEdit: (transaction: Transaction) => void;
   onCopy: (transaction: Transaction) => void;
   onDelete: (transaction: Transaction) => void;
+  /** Net per date (YYYY-MM-DD) in `totalsCurrency`, across all pages; headers show no total until it loads. */
+  dayTotals?: Record<string, number>;
+  totalsCurrency: string;
+  /** Current filter values (comma-joined ids or 'all'), so a value that is already the filter isn't offered again. */
+  activeFilters: Record<FilterKey, string>;
+  /** Desktop: clicking a category, account or fund in a row filters the list to it. */
+  onFilter: (key: FilterKey, id: string) => void;
+}
+
+export type FilterKey = 'category' | 'account' | 'fund';
+
+/**
+ * A row value that filters the list when clicked (desktop table only). Looks like plain text at
+ * rest; a dotted underline on hover says it does something. A real button, so it works from the
+ * keyboard. Rendered as plain text when the list is already filtered to exactly this value.
+ */
+function FilterValue({
+  filterKey,
+  id,
+  active,
+  onFilter,
+  children,
+}: {
+  filterKey: FilterKey;
+  id: string;
+  active: string;
+  onFilter: (key: FilterKey, id: string) => void;
+  children: ReactNode;
+}) {
+  const { t } = useUser();
+  if (active === id) return <>{children}</>;
+  return (
+    <button
+      type="button"
+      onClick={() => onFilter(filterKey, id)}
+      title={t('pages.transactions.filterByThis')}
+      className="inline-flex max-w-full items-center gap-2 rounded-sm text-left decoration-dotted decoration-foreground/50 underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** "Today", "Yesterday", else "Mon 8 Dec" (with the year when it isn't this year). */
+function useDayLabel() {
+  const { t, formatDate } = useUser();
+  return (date: string) => {
+    const now = new Date();
+    if (date === localDateKey(now)) return t('pages.transactions.today');
+    if (date === localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return t('pages.transactions.yesterday');
+    const [y, m, d] = date.split('-').map(Number);
+    const sameYear = y === now.getFullYear();
+    return formatDate(new Date(y, m - 1, d), { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  };
+}
+
+function DayTotal({ value, currency }: { value: number | undefined; currency: string }) {
+  if (value === undefined) return null;
+  const sign = value > 0.005 ? '+' : value < -0.005 ? '−' : '';
+  return (
+    <span className="tabular-nums">
+      <SensitiveValue>{sign}{formatMoney(Math.abs(value), currency)}</SensitiveValue>
+    </span>
+  );
 }
 
 function TagChips({ tags }: { tags: Transaction['tags'] }) {
@@ -125,8 +190,7 @@ function ColumnHeaders() {
   return (
     <TableHeader>
       <TableRow className="border-b hover:bg-transparent">
-        <TableHead className="w-32 first:pl-4">{t('common.date')}</TableHead>
-        <TableHead>{t('common.notes')}</TableHead>
+        <TableHead className="first:pl-4">{t('common.notes')}</TableHead>
         <TableHead>{t('common.category')}</TableHead>
         <TableHead>{t('common.account')}</TableHead>
         <TableHead className="hidden lg:table-cell">{t('pages.transactions.fund')}</TableHead>
@@ -148,8 +212,7 @@ function ListSkeleton() {
           <TableBody>
             {[1, 2, 3, 4, 5, 6].map(i => (
               <TableRow key={i} className="hover:bg-transparent">
-                <TableCell className="first:pl-4"><Skeleton className="h-4 w-16" /></TableCell>
-                <TableCell><Skeleton className="h-4 w-40" /></TableCell>
+                <TableCell className="first:pl-4"><Skeleton className="h-4 w-40" /></TableCell>
                 <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                 <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                 <TableCell className="hidden lg:table-cell"><Skeleton className="h-4 w-16" /></TableCell>
@@ -193,8 +256,14 @@ export function TransactionList({
   onEdit,
   onCopy,
   onDelete,
+  dayTotals,
+  totalsCurrency,
+  activeFilters,
+  onFilter,
 }: TransactionListProps) {
-  const { t, formatDate } = useUser();
+  const { t } = useUser();
+  const dayLabel = useDayLabel();
+  const days = groupByDay(transactions);
 
   if (error && !isLoading && transactions.length === 0) {
     return (
@@ -230,91 +299,118 @@ export function TransactionList({
         <Table>
           <ColumnHeaders />
           <TableBody>
-            {transactions.map(transaction => {
-              const category = categoryMap[transaction.category_id_fk];
-              const account = accountMap[transaction.account_id_fk];
-              const fund = transaction.savings_fund_id_fk ? fundMap[transaction.savings_fund_id_fk] : null;
-              const color = typeColor(category?.type || 'expense');
-              return (
-                <TableRow key={transaction.id_pk} className="group">
-                  <TableCell
-                    className="whitespace-nowrap text-muted-foreground first:pl-4"
-                    // The type side line: 2px on the row's left edge, coloured by category type.
-                    style={{ boxShadow: `inset 2px 0 0 ${color}` }}
-                  >
-                    {formatDate(transaction.date)}
+            {days.map(day => (
+              <Fragment key={day.date}>
+                {/* Day header: a full-width row, replacing the old Date column. */}
+                <TableRow className="hover:bg-transparent">
+                  {/* Label across Notes..Account, an empty cell under Fund (hidden below lg, like
+                      the column), and the total in the Amount column so the figures line up. */}
+                  <TableCell colSpan={3} className="pb-2 pl-4 pt-5 text-[0.8125rem] text-muted-foreground">
+                    {dayLabel(day.date)}
                   </TableCell>
-                  <TableCell>
-                    <span className="text-foreground">{transaction.notes || '-'}</span>
-                    <TagChips tags={transaction.tags} />
+                  <TableCell className="hidden lg:table-cell" />
+                  <TableCell className="whitespace-nowrap pb-2 pt-5 text-right text-[0.8125rem] text-muted-foreground">
+                    <DayTotal value={dayTotals?.[day.date]} currency={totalsCurrency} />
                   </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2 text-muted-foreground transition-colors group-hover:text-foreground">
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: color }}
-                      />
-                      {category?.category_name || t('common.unknown')}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {account?.account_name || t('common.unknown')}
-                  </TableCell>
-                  <TableCell className="hidden text-muted-foreground lg:table-cell">
-                    {fund ? fund.fund_name : <span className="text-muted-foreground/40">-</span>}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
-                    <Amount transaction={transaction} account={account} />
-                  </TableCell>
-                  <TableCell className="pr-0 text-right last:pr-0">
-                    <RowActions
-                      transaction={transaction}
-                      onEdit={onEdit}
-                      onCopy={onCopy}
-                      onDelete={onDelete}
-                      className="[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
-                    />
-                  </TableCell>
+                  <TableCell className="pb-2 pt-5" />
                 </TableRow>
-              );
-            })}
+                {day.items.map(transaction => {
+                  const category = categoryMap[transaction.category_id_fk];
+                  const account = accountMap[transaction.account_id_fk];
+                  const fund = transaction.savings_fund_id_fk ? fundMap[transaction.savings_fund_id_fk] : null;
+                  const color = typeColor(category?.type || 'expense');
+                  return (
+                    <TableRow key={transaction.id_pk} className="group">
+                      <TableCell
+                        className="first:pl-4"
+                        // The type side line: 2px on the row's left edge, coloured by category type.
+                        style={{ boxShadow: `inset 2px 0 0 ${color}` }}
+                      >
+                        <span className="text-foreground">{transaction.notes || '-'}</span>
+                        <TagChips tags={transaction.tags} />
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {category ? (
+                          <FilterValue filterKey="category" id={String(category.categories_id_pk)} active={activeFilters.category} onFilter={onFilter}>
+                            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                            {category.category_name}
+                          </FilterValue>
+                        ) : t('common.unknown')}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {account ? (
+                          <FilterValue filterKey="account" id={String(account.accounts_id_pk)} active={activeFilters.account} onFilter={onFilter}>
+                            {account.account_name}
+                          </FilterValue>
+                        ) : t('common.unknown')}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground lg:table-cell">
+                        {fund ? (
+                          <FilterValue filterKey="fund" id={String(fund.savings_funds_id_pk)} active={activeFilters.fund} onFilter={onFilter}>
+                            {fund.fund_name}
+                          </FilterValue>
+                        ) : <span className="text-muted-foreground/40">-</span>}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <Amount transaction={transaction} account={account} />
+                      </TableCell>
+                      <TableCell className="pr-0 text-right last:pr-0">
+                        <RowActions
+                          transaction={transaction}
+                          onEdit={onEdit}
+                          onCopy={onCopy}
+                          onDelete={onDelete}
+                          className="[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
+                        />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </Fragment>
+            ))}
           </TableBody>
         </Table>
       </div>
 
-      {/* Mobile rows: notes with "category · date" beneath, amount on the right */}
-      <ul className="md:hidden">
-        {transactions.map(transaction => {
-          const category = categoryMap[transaction.category_id_fk];
-          const account = accountMap[transaction.account_id_fk];
-          const color = typeColor(category?.type || 'expense');
-          return (
-            <li
-              key={transaction.id_pk}
-              className="flex items-center gap-2 border-b border-border py-3 pl-3.5"
-              style={{ boxShadow: `inset 2px 0 0 ${color}` }}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[0.9375rem] text-foreground">
-                  {transaction.notes || t('pages.transactions.noDescription')}
-                </p>
-                {/* Category and account give way first; the date always stays whole. */}
-                <p className="flex min-w-0 gap-1 text-[0.8125rem] text-muted-foreground">
-                  <span className="min-w-0 shrink truncate">{category?.category_name || t('common.unknown')}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="min-w-0 shrink truncate">{account?.account_name || t('common.unknown')}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="shrink-0 whitespace-nowrap">{formatDate(transaction.date)}</span>
-                </p>
-                <TagChips tags={transaction.tags} />
-              </div>
-              <Amount transaction={transaction} account={account} className="shrink-0 text-[0.9375rem]" />
-              <RowActions transaction={transaction} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} className="-mr-2 shrink-0" />
-            </li>
-          );
-        })}
-      </ul>
+      {/* Mobile: day headers that stick under the top bar, then "Category · Account" rows. */}
+      <div className="md:hidden">
+        {days.map(day => (
+          <section key={day.date} aria-label={dayLabel(day.date)}>
+            <h3 className="sticky top-[var(--topbar-height,0px)] z-10 flex items-baseline justify-between gap-4 border-b border-border bg-background pb-1.5 pt-4 text-[0.8125rem] font-normal text-muted-foreground">
+              <span>{dayLabel(day.date)}</span>
+              <DayTotal value={dayTotals?.[day.date]} currency={totalsCurrency} />
+            </h3>
+            <ul>
+              {day.items.map(transaction => {
+                const category = categoryMap[transaction.category_id_fk];
+                const account = accountMap[transaction.account_id_fk];
+                const color = typeColor(category?.type || 'expense');
+                return (
+                  <li
+                    key={transaction.id_pk}
+                    className="flex items-center gap-2 border-b border-border py-3 pl-3.5"
+                    style={{ boxShadow: `inset 2px 0 0 ${color}` }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[0.9375rem] text-foreground">
+                        {transaction.notes || t('pages.transactions.noDescription')}
+                      </p>
+                      <p className="flex min-w-0 gap-1 text-[0.8125rem] text-muted-foreground">
+                        <span className="min-w-0 shrink truncate">{category?.category_name || t('common.unknown')}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="min-w-0 shrink truncate">{account?.account_name || t('common.unknown')}</span>
+                      </p>
+                      <TagChips tags={transaction.tags} />
+                    </div>
+                    <Amount transaction={transaction} account={account} className="shrink-0 text-[0.9375rem]" />
+                    <RowActions transaction={transaction} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} className="-mr-2 shrink-0" />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
 
       {/* Pagination */}
       <div className="flex items-center justify-between gap-3 pt-5">

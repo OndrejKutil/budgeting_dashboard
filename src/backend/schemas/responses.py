@@ -676,6 +676,9 @@ class TransactionSummaryResponse(BaseModel):
     count: int = Field(..., description="Number of matching transactions")
     total_amount: float = Field(..., description="Sum of amounts for matching transactions, converted to base_currency")
     base_currency: str = Field("CZK", description="Currency the total is expressed in")
+    day_totals: dict[str, float] | None = Field(
+        None, description="With by_day: net per YYYY-MM-DD in base_currency, exclude-type rows left out"
+    )
 
 
 class TransactionYearsResponse(BaseModel):

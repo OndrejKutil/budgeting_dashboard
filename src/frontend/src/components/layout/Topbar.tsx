@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Eye, EyeOff, RefreshCw } from 'lucide-react';
@@ -74,6 +74,23 @@ function NavMenu({ group, dueCount }: { group: NavGroup; dueCount: number }) {
 
 export function Topbar() {
   const queryClient = useQueryClient();
+  // Publishes the bar's height as --topbar-height so sticky things below it (day headers in the
+  // transaction list) stop under the bar rather than behind it. Measured, not hard-coded: the
+  // height depends on the iOS safe area and the breakpoint.
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty('--topbar-height', `${header.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--topbar-height');
+    };
+  }, []);
   const { pathname } = useLocation();
   const { t } = useUser();
   const { isPrivacyMode, togglePrivacyMode } = usePrivacyMode();
@@ -90,7 +107,7 @@ export function Topbar() {
   }, [isRefreshing, queryClient]);
 
   return (
-    <header className="safe-top sticky top-0 z-40 bg-gradient-to-b from-background from-60% to-transparent pb-3">
+    <header ref={headerRef} className="safe-top sticky top-0 z-40 bg-gradient-to-b from-background from-60% to-transparent pb-3">
       {/* Full window width: brand at the left edge, actions at the right edge. The equal 1fr
           side columns keep the nav pill centred, in line with the centred content column. */}
       <div className="grid w-full grid-cols-[1fr_auto] items-center gap-4 px-4 pt-3 sm:px-5 lg:grid-cols-[1fr_auto_1fr] lg:px-8 lg:pt-5">
