@@ -560,9 +560,17 @@ export function respond(method, path, params) {
     case '/trading212/history': {
       const points = Array.from({ length: 90 }, (_, i) => {
         const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
-        return { snapshot_at: `${d.toISOString().slice(0, 10)}T07:30:00Z`, total_value: round(188000 + i * 290 + Math.sin(i / 6) * 4200, 2) };
+        // Deposits of 10 000 Kč on days 25 and 55, each sitting as cash for two days before it's invested.
+        const deposits = 290000 + (i >= 25 ? 10000 : 0) + (i >= 55 ? 10000 : 0);
+        const cash = (i >= 25 && i < 27) || (i >= 55 && i < 57) ? 10000 : 0;
+        return {
+          snapshot_at: `${d.toISOString().slice(0, 10)}T07:30:00Z`,
+          total_value: round(296000 + i * 180 + deposits - 290000 + Math.sin(i / 6) * 4200, 2),
+          cash_value: cash,
+          net_deposits: deposits,
+        };
       });
-      return ok({ data: { points, currency: 'CZK' } });
+      return ok({ data: { points, currency: 'CZK', net_deposits_total: 310000 } });
     }
     case '/statement-import/batches': return ok({
       data: [{ import_batch_id_pk: 'b-1', account_id_fk: 'a-main', file_name: 'statement-september.csv', preset: 'Generic CSV', mapping_json: null, row_count: 64, date_from: iso(TY, TM - 1 || 1, 1), date_to: iso(TY, TM - 1 || 1, 28), created_at: `${iso(TY, TM, 2)}T18:00:00Z` }],

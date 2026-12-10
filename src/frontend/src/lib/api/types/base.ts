@@ -767,6 +767,10 @@ export interface T212Positions {
 export interface T212ValueHistoryPoint {
     snapshot_at: string;
     total_value: number;
+    /** Uninvested cash at this snapshot (null for none recorded). */
+    cash_value: number | null;
+    /** Deposits − withdrawals up to this snapshot; null until T212's deposit history is fully read. */
+    net_deposits: number | null;
 }
 
 /** Matches backend T212HistoryData schema. */
@@ -774,6 +778,8 @@ export interface T212History {
     points: T212ValueHistoryPoint[];
     /** Currency total_value is converted to (the caller's base currency). */
     currency: string | null;
+    /** Deposits − withdrawals to date; null until T212's deposit history is fully read. */
+    net_deposits_total: number | null;
 }
 
 /** Query span for GET /trading212/history. */

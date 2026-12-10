@@ -171,14 +171,26 @@ base currency), plus `net_deposits_total`.
 - The value line as today.
 - A flat-stepped **Deposited** line underneath. The gap is lightly shaded green, or red where
   the value is below what went in.
-- Cash shown as a thin band at the bottom of the area, only when there is any.
+- Cash is a tooltip row, shown only on days with any. (Built this way instead of a band: the value
+  axis doesn't start at zero, so a band at the bottom would not show cash at its real size.)
 - Tooltip: "Value 49 249 Kč · Cash 0 Kč · Deposited 42 050 Kč · Gain +7 199 Kč (+17.1 %)".
 
 **Metrics row:** a **Total gain** tile: value minus net deposits, with the % of net deposits.
 Unrealised P/L stays in the positions table.
 
+**As built**
+- The sync reads at most 5 pages per run (one page = 50 items). A longer history finishes over
+  the next syncs: `fct_t212_connection.cash_flows_cursor` keeps the place, and
+  `cash_flows_backfilled_at` marks it done. A 429 stops reading for that run and keeps the place.
+- It tries `/equity/history/transactions` first and falls back to `/history/transactions` on a 404.
+- DEPOSIT counts in and WITHDRAW out, whatever sign T212 gives. TRANSFER keeps its sign. Fees and
+  everything else are stored but count zero.
+- Migration: `20261210010000_add_t212_cash_flows.sql`. Apply it **before** deploying the backend:
+  the sync writes `realized_pnl`, which fails without the column.
+
 **Edge cases**
-- A deposit in another currency is converted at its own date's rate.
+- Deposits are stored in the account currency and converted at the current rate, the same as the
+  value history, so the gap between the two lines is never an exchange-rate artefact.
 - Net deposits of zero or below (everything withdrawn) show the gain without a %.
 - Until the first full backfill finishes, the tile and line are hidden. They are never shown as
   zero.
