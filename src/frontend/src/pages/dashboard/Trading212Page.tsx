@@ -272,11 +272,19 @@ export default function Trading212Page() {
     ? positions.reduce((sum, position) => sum + position.market_value, 0)
     : historyValues[historyValues.length - 1] ?? 0;
   const totalPnl = positions.reduce((sum, position) => sum + position.unrealised_pnl, 0);
+  // Return on what the open positions cost, the same definition the backend uses per row.
+  const totalCost = totalValue - totalPnl;
+  const totalPnlPct = positions.length > 0 && totalCost > 0 ? (totalPnl / totalCost) * 100 : null;
   const rawChange = historyValues.length > 1 ? historyValues[historyValues.length - 1] - historyValues[0] : 0;
   const change = Math.abs(rawChange) < 0.5 ? 0 : rawChange;
   const spanLabel = (value: T212HistorySpan) =>
     t(`pages.trading212.span${value.charAt(0).toUpperCase() + value.slice(1)}` as 'pages.trading212.span7d');
 
+  // "+5.6 %" / "−2.1 %"; a rounded zero gets no sign.
+  const signedPercent = (pct: number) => {
+    const formatted = formatNumber(pct / 100, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return pct >= 0.05 ? `+${formatted}` : formatted;
+  };
   const money = (value: number) => formatMoneyWhole(value, userCurrency);
   const parts = (value: number) => formatMoneyParts(Math.abs(value) < 0.5 ? 0 : value, userCurrency, 0);
   const metrics: Metric[] = [
@@ -295,6 +303,7 @@ export default function Trading212Page() {
       parts: parts(totalPnl),
       signed: true,
       loading: positionsLoading,
+      sub: totalPnlPct === null ? undefined : signedPercent(totalPnlPct),
       note: t('pages.trading212.unrealisedHint'),
     },
     {
@@ -488,7 +497,44 @@ export default function Trading212Page() {
         ) : positions.length === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">{t('pages.trading212.noPositions')}</p>
         ) : (
-          <Table>
+          <>
+          {/* Phones: one row per position, the way a broker app lists holdings -- what you hold on
+              the left, what it's worth and how it's doing on the right. The 7-column table only fits
+              from md up; below that it scrolled sideways with Value and P/L off-screen. */}
+          <ul className="md:hidden">
+            {sortedPositions.map((position) => {
+              const tone = position.unrealised_pnl > 0 ? 'text-success' : position.unrealised_pnl < 0 ? 'text-destructive' : 'text-muted-foreground';
+              return (
+                <li
+                  key={position.ticker}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[0.9375rem] font-medium">{position.ticker}</p>
+                    <p className="truncate text-[0.8125rem] tabular-nums text-muted-foreground">
+                      <SensitiveValue>
+                        {formatNumber(position.quantity, { maximumFractionDigits: 6 })}
+                        {' × '}
+                        {formatMoneyForeign(position.current_price, position.instrument_currency)}
+                      </SensitiveValue>
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <p className="text-[0.9375rem]">
+                      <SensitiveValue>{formatCurrency(position.market_value)}</SensitiveValue>
+                    </p>
+                    <p className={cn('text-[0.8125rem]', tone)}>
+                      <SensitiveValue>
+                        {`${position.unrealised_pnl > 0 ? '+' : ''}${formatCurrency(position.unrealised_pnl)}`}
+                        {position.unrealised_pnl_pct !== null && ` · ${signedPercent(position.unrealised_pnl_pct)}`}
+                      </SensitiveValue>
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <Table className="hidden md:table">
             <TableHeader>
               <TableRow>
                 <TableHead>{t('pages.trading212.ticker')}</TableHead>
@@ -513,6 +559,14 @@ export default function Trading212Page() {
                   <TableCell className="text-right tabular-nums">{priceCell(position.current_price, position.instrument_currency)}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     <SensitiveValue>{formatCurrency(position.market_value)}</SensitiveValue>
+                    {/* The same value in the instrument's own currency, when that isn't the user's. */}
+                    {position.instrument_currency &&
+                      position.instrument_currency !== userCurrency &&
+                      position.market_value_native !== null && (
+                        <div className="text-[0.75rem] text-muted-foreground">
+                          <SensitiveValue>{formatMoneyForeign(position.market_value_native, position.instrument_currency)}</SensitiveValue>
+                        </div>
+                      )}
                   </TableCell>
                   <TableCell
                     className={cn(
@@ -521,6 +575,11 @@ export default function Trading212Page() {
                     )}
                   >
                     <SensitiveValue>{`${position.unrealised_pnl > 0 ? '+' : ''}${formatCurrency(position.unrealised_pnl)}`}</SensitiveValue>
+                    {position.unrealised_pnl_pct !== null && (
+                      <div className="text-[0.75rem] opacity-80">
+                        <SensitiveValue>{signedPercent(position.unrealised_pnl_pct)}</SensitiveValue>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-right tabular-nums text-muted-foreground">
                     <SensitiveValue>
@@ -531,6 +590,7 @@ export default function Trading212Page() {
               ))}
             </TableBody>
           </Table>
+          </>
         )}
       </section>
     </div>

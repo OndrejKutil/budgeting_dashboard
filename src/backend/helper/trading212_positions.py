@@ -26,6 +26,24 @@ from .exchange_rates import get_rate
 logger = logging.getLogger(__name__)
 
 
+def pnl_pct(unrealised_pnl: float, market_value: float) -> float | None:
+    """
+    Unrealised P/L as a percentage of what the position cost, 0-100 scale.
+
+    Both figures are in the same (base) currency, so the cost basis is simply value minus P/L --
+    which makes this the *total* return in the caller's currency, FX move included, the same
+    figure T212 shows next to a position. A price-only return ((current - avg) / avg) would
+    disagree with the absolute P/L next to it whenever the instrument's currency moved.
+
+    None when there is no meaningful cost basis (zero or negative), rather than a division
+    by ~0 that renders as an absurd percentage.
+    """
+    cost_basis = market_value - unrealised_pnl
+    if cost_basis <= 0:
+        return None
+    return unrealised_pnl / cost_basis * 100
+
+
 def convert_positions(rows: list[dict], base_currency: str) -> list:
     """
     Stored position rows -> T212PositionData, newest snapshot as-is (no re-ordering).
@@ -55,13 +73,21 @@ def convert_positions(rows: list[dict], base_currency: str) -> list:
         price_rate = get_rate(instrument_currency or account_currency, base_currency) / minor_unit_divisor
         pnl_rate = get_rate(account_currency, base_currency)
 
+        raw_market_value = float(row[T212_POSITIONS_COLUMNS.MARKET_VALUE.value])
+        # price_rate already folds in the minor-unit divisor; the native figure needs it on its own.
+        market_value_native = raw_market_value / minor_unit_divisor
+        market_value = raw_market_value * price_rate
+        unrealised_pnl = float(row[T212_POSITIONS_COLUMNS.UNREALISED_PNL.value]) * pnl_rate
+
         converted.append({
             "ticker": row[T212_POSITIONS_COLUMNS.TICKER.value],
             "quantity": float(row[T212_POSITIONS_COLUMNS.QUANTITY.value]),
             "average_price": float(row[T212_POSITIONS_COLUMNS.AVERAGE_PRICE.value]) / minor_unit_divisor,
             "current_price": float(row[T212_POSITIONS_COLUMNS.CURRENT_PRICE.value]) / minor_unit_divisor,
-            "market_value": float(row[T212_POSITIONS_COLUMNS.MARKET_VALUE.value]) * price_rate,
-            "unrealised_pnl": float(row[T212_POSITIONS_COLUMNS.UNREALISED_PNL.value]) * pnl_rate,
+            "market_value": market_value,
+            "market_value_native": market_value_native,
+            "unrealised_pnl": unrealised_pnl,
+            "unrealised_pnl_pct": pnl_pct(unrealised_pnl, market_value),
             "instrument_currency": instrument_currency,
         })
 

@@ -738,7 +738,11 @@ export interface T212Position {
     /** In `instrument_currency`, NOT the base currency. */
     current_price: number;
     market_value: number;
+    /** quantity * current_price in `instrument_currency`, unconverted. */
+    market_value_native: number | null;
     unrealised_pnl: number;
+    /** P/L as % of cost basis (0-100 scale), total return in base currency incl. FX. Null without a positive cost basis. */
+    unrealised_pnl_pct: number | null;
     /** Quote currency of the two price fields; null when it couldn't be resolved. */
     instrument_currency: string | null;
     weight_pct: number;

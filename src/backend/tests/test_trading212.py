@@ -407,6 +407,34 @@ def test_convert_positions_uses_instrument_rate_for_value_and_account_rate_for_p
     assert position.current_price == 170.0
     assert position.instrument_currency == "EUR"
     assert position.weight_pct == 100.0
+    assert position.market_value_native == 1700.0   # unconverted, in EUR
+
+
+def test_convert_positions_pnl_pct_is_return_on_cost_in_base_currency(monkeypatch):
+    """
+    A 42 500 Kc position (1 700 EUR) down 2 500 Kc cost 45 000 Kc: a -5.56% return. The EUR
+    prices alone (170 vs 150) say +13.3% -- the difference is FX, and only the base-currency
+    figure agrees with the absolute P/L shown next to it.
+    """
+    monkeypatch.setattr(
+        "backend.helper.trading212_positions.get_rate",
+        lambda frm, to: 25.0 if (frm, to) == ("EUR", "CZK") else 1.0,
+    )
+
+    position = convert_positions([_position_row(unrealised_pnl=-2500.0)], "CZK")[0]
+
+    # Cost 42 500 + 2 500 = 45 000; -2 500 / 45 000.
+    assert position.unrealised_pnl_pct == pytest.approx(-2500.0 / 45000.0 * 100)
+
+
+def test_convert_positions_pnl_pct_none_without_cost_basis(monkeypatch):
+    monkeypatch.setattr("backend.helper.trading212_positions.get_rate", lambda frm, to: 1.0)
+
+    position = convert_positions(
+        [_position_row(instrument_currency="CZK", market_value=100.0, unrealised_pnl=100.0)], "CZK"
+    )[0]
+
+    assert position.unrealised_pnl_pct is None
 
 
 def test_convert_positions_weights_are_computed_after_conversion(monkeypatch):
@@ -448,6 +476,7 @@ def test_convert_positions_normalises_pence_quotes(monkeypatch):
     assert position.average_price == 5.0    # 500p -> 5 GBP
     assert position.current_price == 6.0
     assert position.market_value == pytest.approx(60.0 * 29.0)
+    assert position.market_value_native == pytest.approx(60.0)  # in GBP, not pence
 
 
 def test_convert_positions_falls_back_to_account_currency_when_unknown(monkeypatch):

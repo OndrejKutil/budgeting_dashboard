@@ -1016,8 +1016,19 @@ class T212PositionData(BaseModel):
     average_price: float = Field(..., description="Average price paid per share, in instrument_currency")
     current_price: float = Field(..., description="Current market price per share, in instrument_currency")
     market_value: float = Field(..., description="quantity * current_price, converted to the caller's base currency")
+    market_value_native: float | None = Field(
+        None,
+        description="quantity * current_price in instrument_currency itself (pence quotes normalised "
+                    "to the major unit), unconverted -- the value as the instrument's own market sees it",
+    )
     unrealised_pnl: float = Field(
         ..., description="Unrealised profit/loss on this position, converted to the caller's base currency"
+    )
+    unrealised_pnl_pct: float | None = Field(
+        None,
+        description="unrealised_pnl as a percentage of cost basis (market_value - unrealised_pnl), "
+                    "0-100 scale. Total return in the base currency, FX included. Null without a "
+                    "positive cost basis.",
     )
     instrument_currency: str | None = Field(
         None,

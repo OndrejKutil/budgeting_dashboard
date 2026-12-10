@@ -484,9 +484,12 @@ const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', '
   feature_key: key, feature_name: key, feature_description: null, is_enabled: true,
 }));
 
+// [ticker, quantity, avg price, current price, quote currency]; prices in the quote currency.
 const T212_POSITIONS = [
-  ['VWCE', 42, 2310, 2655], ['CSPX', 9, 11850, 13240], ['EUNL', 18, 2080, 2290], ['IWDA', 11, 2150, 2330], ['AAPL', 6, 4310, 5020],
+  ['VWCE', 42, 92.4, 106.2, 'EUR'], ['CSPX', 9, 474, 529.6, 'EUR'], ['EUNL', 18, 83.2, 91.6, 'EUR'], ['IWDA', 11, 86, 93.2, 'EUR'],
+  ['AAPL', 6, 187.4, 218.3, 'USD'], ['CEZ', 20, 1080, 1012, 'CZK'],
 ];
+const T212_RATE = { EUR: 25, USD: 23, CZK: 1 };
 
 // ---------------------------------------------------------------- router
 
@@ -536,7 +539,15 @@ export function respond(method, path, params) {
     });
     case '/trading212/connection': return ok({ data: { connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, last_sync_status: 'ok', account_currency: 'CZK' } });
     case '/trading212/positions': {
-      const rows = T212_POSITIONS.map(([ticker, q, avg, price]) => ({ ticker, quantity: q, average_price: avg, current_price: price, market_value: q * price, unrealised_pnl: q * (price - avg), instrument_currency: 'CZK' }));
+      const rows = T212_POSITIONS.map(([ticker, q, avg, price, ccy]) => {
+        const marketValue = round(q * price * T212_RATE[ccy], 2);
+        const pnl = round(q * (price - avg) * T212_RATE[ccy], 2);
+        return {
+          ticker, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
+          market_value: marketValue, market_value_native: round(q * price, 2),
+          unrealised_pnl: pnl, unrealised_pnl_pct: (pnl / (marketValue - pnl)) * 100,
+        };
+      });
       const total = sum(rows.map((r) => r.market_value));
       return ok({ data: { positions: rows.map((r) => ({ ...r, weight_pct: round((r.market_value / total) * 100, 1) })), synced_at: `${TODAY_ISO}T07:30:00Z`, currency: 'CZK' } });
     }
