@@ -1,6 +1,7 @@
 # fastapi
 import datetime
 import logging
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fastapi
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -341,12 +342,30 @@ async def get_positions(
         )
 
 
+def last_snapshot_per_day(rows: list[dict], zone: datetime.tzinfo) -> list[dict]:
+    """
+    Collapse value-history rows (ascending by snapshot_at) to each calendar day's last row,
+    in chronological order. The day is taken in `zone`, the user's timezone: keyed on the UTC
+    date, a sync shortly before UTC midnight belongs to the next local day, so that day would
+    plot twice and every other day would show its earliest snapshot instead of its newest.
+    """
+    rows_by_day: dict[datetime.date, dict] = {}
+    for row in rows:
+        snapshot = datetime.datetime.fromisoformat(row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value])
+        if snapshot.tzinfo is None:
+            snapshot = snapshot.replace(tzinfo=datetime.UTC)
+        # Overwriting keeps each day's latest row; dicts keep the first insertion's position.
+        rows_by_day[snapshot.astimezone(zone).date()] = row
+    return list(rows_by_day.values())
+
+
 @router.get("/history", response_model=T212HistoryResponse)
 @limiter.limit(RATE_LIMITS["read_only"])
 async def get_history(
     request: Request,
     span: str = Query("3m", description="7d | 1m | 3m | ytd | 1y | all"),
     base_currency: str = Query("CZK", description="Currency to convert value-history figures into"),
+    tz: str = Query("UTC", description="IANA timezone whose calendar days the series is collapsed to"),
     api_key: str = Depends(api_key_auth),
     user: dict[str, str] = Depends(get_current_user),
 ) -> T212HistoryResponse:
@@ -361,6 +380,13 @@ async def get_history(
             raise fastapi.HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all.",
+            )
+        try:
+            zone = ZoneInfo(tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise fastapi.HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid timezone.",
             )
 
         db = get_db_client(user["access_token"])
@@ -391,14 +417,8 @@ async def get_history(
             query.order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value).order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
         )
 
-        # Cron cadence is once or twice a day, not fixed -- a day with two syncs would otherwise
-        # plot two points. Collapse to one point per calendar day (the day's last snapshot).
-        # Rows arrive ascending by snapshot_at, so overwriting by day key leaves each key mapped
-        # to its latest row while preserving chronological dict-insertion order.
-        rows_by_day: dict[str, dict] = {}
-        for row in history_rows:
-            day_key = row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value][:10]
-            rows_by_day[day_key] = row
+        # Syncs run several times a day (cron plus manual runs): one point per local day.
+        daily_rows = last_snapshot_per_day(history_rows, zone)
 
         # Deposits only once the whole list has been read: a half-read history would put the
         # line too low and the gain too high, which is worse than not showing it yet.
@@ -408,7 +428,7 @@ async def get_history(
             deposits = net_deposits_by_time(load_cash_flows(db, user["user_id"]), base_currency, get_rate)
 
         points = []
-        for row in rows_by_day.values():
+        for row in daily_rows:
             rate = get_rate(row.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value), base_currency)
             cash = row.get(T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value)
             snapshot_at = row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]
