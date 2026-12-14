@@ -393,3 +393,35 @@ class StatementCommitRequest(BaseModel):
         default_factory=list, max_length=50,
         description="Savings fund balances after the last row; each adds an opening transaction for that fund",
     )
+
+
+class ClientErrorRequest(BaseModel):
+    """
+    A frontend crash report. Everything is truncated rather than rejected: this fires while the
+    app is already broken, so a 422 for an over-long stack would lose the report entirely.
+    """
+    message: str = Field(..., min_length=1, description="Error message, truncated to 300 chars")
+    stack: str | None = Field(None, description="Stack or component hint, truncated to 1000 chars")
+    page: str | None = Field(None, description="Page pathname only (no query string), truncated to 200 chars")
+    app_version: str | None = Field(None, description="Frontend build/version, truncated to 50 chars")
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def _truncate_message(cls, v: object) -> object:
+        return v[:300] if isinstance(v, str) else v
+
+    @field_validator("stack", mode="before")
+    @classmethod
+    def _truncate_stack(cls, v: object) -> object:
+        return v[:1000] if isinstance(v, str) else v
+
+    @field_validator("page", mode="before")
+    @classmethod
+    def _pathname_only(cls, v: object) -> object:
+        # Drop any query/fragment that slipped in: they can carry tokens (e.g. OAuth callbacks).
+        return v.split("?", 1)[0].split("#", 1)[0][:200] if isinstance(v, str) else v
+
+    @field_validator("app_version", mode="before")
+    @classmethod
+    def _truncate_version(cls, v: object) -> object:
+        return v[:50] if isinstance(v, str) else v

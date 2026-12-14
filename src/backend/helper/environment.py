@@ -33,3 +33,7 @@ T212_SYNC_JOB_SECRET : str = str(os.getenv("T212_SYNC_JOB_SECRET")) if os.getenv
 # Empty NTFY_TOPIC_URL disables them. NTFY_TOKEN is only needed for a protected topic.
 NTFY_TOPIC_URL : str = str(os.getenv("NTFY_TOPIC_URL")).strip() if os.getenv("NTFY_TOPIC_URL") else ""
 NTFY_TOKEN : str = str(os.getenv("NTFY_TOKEN")).strip() if os.getenv("NTFY_TOKEN") else ""
+
+# Where tapping a developer error push should lead (e.g. the Render logs URL). Optional; only
+# sets ntfy's Click header, so empty just means the notification isn't tappable.
+ERROR_ALERT_LINK : str = str(os.getenv("ERROR_ALERT_LINK")).strip() if os.getenv("ERROR_ALERT_LINK") else ""

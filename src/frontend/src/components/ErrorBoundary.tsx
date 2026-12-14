@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { RefreshCw, Home } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { reportError } from '@/lib/report-error';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -28,9 +29,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // The only client-side error surface today — matches NotFound.tsx's existing console.error
-    // for 404s. No error-tracking service is wired up.
+    // Console for local debugging (matches NotFound.tsx's console.error for 404s); the report
+    // goes to the backend, which pushes it to the developer.
     console.error('Unhandled render error:', error, errorInfo.componentStack);
+    reportError(error, errorInfo.componentStack ?? undefined);
     this.setState({ componentStack: errorInfo.componentStack ?? null });
   }
 
