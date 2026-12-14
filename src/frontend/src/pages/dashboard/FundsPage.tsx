@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ChevronDown, Plus, Target } from 'lucide-react';
+import { ChevronDown, Plus, Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -30,7 +31,7 @@ import { fundsApi } from '@/lib/api/endpoints';
 import { SavingsFund, CreateSavingsFundRequest, UpdateSavingsFundRequest } from '@/lib/api/types';
 import { markOptimistic, optimisticList, patchById, tempUuid, withoutId } from '@/lib/optimistic';
 import { formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
@@ -156,16 +157,12 @@ export default function FundsPage() {
     mutationFn: fundsApi.create,
     onMutate: optimisticCreate.onMutate,
     onSuccess: () => {
-      toast({ title: t('pages.funds.created') });
+      notify.success(t('pages.funds.created'));
     },
     onError: (err: Error | ApiError, _payload, context) => {
       optimisticCreate.rollback(context);
       const message = getErrorMessage(err, t('pages.funds.createFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticCreate.onSettled,
   });
@@ -174,16 +171,12 @@ export default function FundsPage() {
     mutationFn: (data: { id: string; data: UpdateSavingsFundRequest }) => fundsApi.update(data.id, data.data),
     onMutate: optimisticUpdate.onMutate,
     onSuccess: () => {
-      toast({ title: t('pages.funds.updated') });
+      notify.success(t('pages.funds.updated'));
     },
     onError: (err: Error | ApiError, _vars, context) => {
       optimisticUpdate.rollback(context);
       const message = getErrorMessage(err, t('pages.funds.updateFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticUpdate.onSettled,
   });
@@ -200,11 +193,7 @@ export default function FundsPage() {
 
     const userId = tokenManager.getUserId();
     if (!userId) {
-      toast({
-        title: t('common.authenticationError'),
-        description: t('pages.funds.userIdMissing'),
-        variant: 'destructive',
-      });
+      notify.error(t('common.authenticationError'), { description: t('pages.funds.userIdMissing') });
       return;
     }
 
@@ -231,19 +220,12 @@ export default function FundsPage() {
       return optimisticDelete.onMutate(fundId);
     },
     onSuccess: () => {
-      toast({
-        title: t('pages.funds.deleted'),
-        description: t('pages.funds.deletedDescription'),
-      });
+      notify.success(t('pages.funds.deleted'), { description: t('pages.funds.deletedDescription') });
     },
     onError: (err: Error | ApiError, _fundId, context) => {
       optimisticDelete.rollback(context);
       const message = getErrorMessage(err, t('pages.funds.deleteFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticDelete.onSettled,
   });
@@ -275,16 +257,7 @@ export default function FundsPage() {
     return (
       <div>
         {header}
-        <div role="alert" className="flex flex-col items-center justify-center px-6 py-16 text-center">
-          <AlertCircle className="mb-4 h-8 w-8 text-destructive" aria-hidden="true" />
-          <h3 className="text-lg font-medium">{t('pages.funds.failedToLoad')}</h3>
-          <p className="mt-2 max-w-md text-sm text-muted-foreground">
-            {error instanceof Error ? error.message : t('common.unknownError')}
-          </p>
-          <Button variant="outline" className="mt-6" onClick={() => refetch()} disabled={isFetching}>
-            {t('common.retry')}
-          </Button>
-        </div>
+        <QueryErrorState title={t('pages.funds.failedToLoad')} error={error} fallback={t('common.unknownError')} onRetry={() => refetch()} retrying={isFetching} variant="page" />
       </div>
     );
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import {
   BudgetNative,
@@ -56,7 +56,7 @@ export function useNativeAppSettings() {
         setSettings(await BudgetNative.setAppSettings(change));
       } catch (error) {
         if (!isNativeCancel(error)) {
-          toast({ title: t('profile.appSettingFailed'), variant: 'destructive' });
+          notify.error(t('profile.appSettingFailed'));
         }
       } finally {
         setBusy(false);
@@ -68,7 +68,7 @@ export function useNativeAppSettings() {
   const setNotification = useCallback(
     async (kind: NotificationKind, enabled: boolean) => {
       if (enabled && !(await ensureNotificationPermission())) {
-        toast({ title: t('profile.notificationsDenied'), variant: 'destructive' });
+        notify.error(t('profile.notificationsDenied'));
         return;
       }
       setNotificationPref(kind, enabled);
@@ -79,10 +79,7 @@ export function useNativeAppSettings() {
 
   const sendTest = useCallback(async () => {
     const sent = await sendTestNotification(t);
-    toast({
-      title: sent ? t('profile.testNotificationSent') : t('profile.notificationsDenied'),
-      variant: sent ? 'default' : 'destructive',
-    });
+    (sent ? notify.success : notify.error)(sent ? t('profile.testNotificationSent') : t('profile.notificationsDenied'));
   }, [t]);
 
   return { available, settings, prefs, busy, update, setNotification, sendTest, expiryTest, setExpiryTestEnabled };

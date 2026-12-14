@@ -27,7 +27,7 @@ import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { LOCALE_LABELS, LOCALES, type AppLocale } from '@/lib/i18n';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
 import { cn } from '@/lib/utils';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { isNativeApp } from '@/lib/native/budgetNative';
 import { Switch } from '@/components/ui/switch';
 import { LOCK_TIMEOUT_OPTIONS, PAGE_ZOOM_OPTIONS, useNativeAppSettings } from '@/components/native/useNativeAppSettings';
@@ -240,11 +240,7 @@ export default function ProfilePage() {
       window.location.href = response.url;
     } catch (error) {
       console.error(`Failed to link ${provider}:`, error);
-      toast({
-        title: t('profile.linkingFailed'),
-        description: t(provider === 'github' ? 'profile.githubLinkingFailedDescription' : 'profile.googleLinkingFailedDescription'),
-        variant: 'destructive',
-      });
+      notify.error(t('profile.linkingFailed'), { description: t(provider === 'github' ? 'profile.githubLinkingFailedDescription' : 'profile.googleLinkingFailedDescription') });
       setLinking(false);
     }
   };
@@ -253,10 +249,10 @@ export default function ProfilePage() {
     setIsExporting(true);
     try {
       await exportApi.downloadTransactionsCSV();
-      toast({ title: t('profile.exportComplete'), description: t('profile.exportCompleteDescription') });
+      notify.success(t('profile.exportComplete'), { description: t('profile.exportCompleteDescription') });
     } catch (error) {
       console.error('Export failed:', error);
-      toast({ title: t('profile.exportFailed'), description: t('profile.exportFailedDescription'), variant: 'destructive' });
+      notify.error(t('profile.exportFailed'), { description: t('profile.exportFailedDescription') });
     } finally {
       setIsExporting(false);
     }
@@ -268,7 +264,7 @@ export default function ProfilePage() {
       await profileApi.deleteAccount(
         usesPasswordAuth ? { password: deleteConfirmation } : { email_confirmation: deleteConfirmation },
       );
-      toast({ title: t('profile.deleteAccountComplete'), description: t('profile.deleteAccountCompleteDescription') });
+      notify.success(t('profile.deleteAccountComplete'), { description: t('profile.deleteAccountCompleteDescription') });
       // The account no longer exists, so there is no session left to revoke server-side —
       // just drop the local one.
       clearLocalSession();
@@ -276,11 +272,7 @@ export default function ProfilePage() {
     } catch (error) {
       console.error('Account deletion failed:', error);
       // A rejected password or mismatched email comes back as 400/401 with a usable message.
-      toast({
-        title: t('profile.deleteAccountFailed'),
-        description: getErrorMessage(error, t('profile.deleteAccountFailedDescription')),
-        variant: 'destructive',
-      });
+      notify.error(t('profile.deleteAccountFailed'), { description: getErrorMessage(error, t('profile.deleteAccountFailedDescription')) });
       setDeleteConfirmation('');
     } finally {
       setIsDeletingAccount(false);

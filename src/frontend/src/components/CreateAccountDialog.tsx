@@ -11,7 +11,7 @@ import { useUser } from '@/contexts/user-context';
 import { getErrorMessage } from '@/lib/api/client';
 import { accountsApi } from '@/lib/api/endpoints';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 
 const ACCOUNT_TYPES = ['checking', 'savings', 'credit', 'cash', 'investment'] as const;
 
@@ -60,15 +60,11 @@ export function CreateAccountDialog({ open, onOpenChange, initialName = '', init
     mutationFn: accountsApi.create,
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      toast({ title: t('pages.accounts.created') });
+      notify.success(t('pages.accounts.created'));
       onCreated(res?.account_id ?? null);
     },
     onError: (err) => {
-      toast({
-        title: t('common.error'),
-        description: getErrorMessage(err, t('pages.accounts.createFailed')),
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.accounts.createFailed')) });
     },
   });
 

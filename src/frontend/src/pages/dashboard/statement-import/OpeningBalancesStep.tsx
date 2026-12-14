@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUser } from '@/contexts/user-context';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { tokenManager, getErrorMessage } from '@/lib/api/client';
 import { fundsApi } from '@/lib/api/endpoints';
 import type { SavingsFund } from '@/lib/api/types';
@@ -64,11 +64,7 @@ function AddFundForm({
       if (created) onCreated(created.savings_funds_id_pk, balance.trim());
       else onCancel();
     } catch (err) {
-      toast({
-        title: t('common.error'),
-        description: getErrorMessage(err, t('pages.statementImport.newFundFailed')),
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.statementImport.newFundFailed')) });
     } finally {
       setBusy(false);
     }

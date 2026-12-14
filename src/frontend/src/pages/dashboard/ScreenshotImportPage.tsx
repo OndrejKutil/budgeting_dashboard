@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils';
 import { getCurrencyFlag } from '@/lib/currency';
 import { AccountSelect } from '@/components/AccountSelect';
 import { TagMultiSelect } from '@/components/TagMultiSelect';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { screenshotImportApi, accountsApi, categoriesApi, fundsApi, tagsApi } from '@/lib/api/endpoints';
 import type { DraftTransaction, FieldSource, NoTransactionsReason, Tag } from '@/lib/api/types';
@@ -361,7 +361,7 @@ export default function ScreenshotImportPage() {
       setInferenceModel(body.data?.inference_model ?? null);
       setEmptyReason(body.data?.reason ?? null);
       setErrorMessage(null);
-      toast({ title: t('pages.screenshotImport.extracted') });
+      notify.success(t('pages.screenshotImport.extracted'));
     },
     onError: (err) => {
       // A 429 here is the inference provider's per-minute limit, not ours, and it clears on its
@@ -376,11 +376,7 @@ export default function ScreenshotImportPage() {
       setInferenceModel(null);
       setEmptyReason(null);
       setErrorMessage(message);
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
   });
 
@@ -393,9 +389,7 @@ export default function ScreenshotImportPage() {
     },
     onSuccess: (body) => {
       invalidateTransactionData(queryClient);
-      toast({
-        title: t('pages.screenshotImport.importSuccess', { count: body.data?.length ?? drafts.length }),
-      });
+      notify.success(t('pages.screenshotImport.importSuccess', { count: body.data?.length ?? drafts.length }));
       clearSelection();
     },
     onError: (err) => {
@@ -403,11 +397,7 @@ export default function ScreenshotImportPage() {
         err instanceof TagCreateError
           ? t('pages.screenshotImport.createTagFailed', { name: err.tagName })
           : getErrorMessage(err, t('pages.screenshotImport.importFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
   });
 
@@ -469,7 +459,7 @@ export default function ScreenshotImportPage() {
         return next;
       })
     );
-    toast({ title: t('pages.screenshotImport.applyToAllDone', { count: drafts.length }) });
+    notify.success(t('pages.screenshotImport.applyToAllDone', { count: drafts.length }));
     setBulk(EMPTY_BULK);
   };
 

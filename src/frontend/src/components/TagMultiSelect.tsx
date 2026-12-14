@@ -12,7 +12,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { tagsApi } from '@/lib/api/endpoints';
 import type { Tag } from '@/lib/api/types';
 import { useUser } from '@/contexts/user-context';
@@ -161,7 +161,7 @@ export function TagMultiSelect({
       })
       .catch(() => {
         setSearch((current) => current || name);
-        toast({ title: t('pages.transactions.createTagFailed'), variant: 'destructive' });
+        notify.error(t('pages.transactions.createTagFailed'));
       });
   };
 

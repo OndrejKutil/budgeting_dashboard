@@ -12,7 +12,7 @@ import { useFormErrors } from '@/hooks/use-form-errors';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurringApi } from '@/lib/api/endpoints';
 import { Transaction, Category, Account, SavingsFund, CreateTransactionRequest, UpdateTransactionRequest } from '@/lib/api/types';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
@@ -296,7 +296,7 @@ export default function TransactionsPage() {
     mutationFn: (payload: CreateTransactionRequest) => transactionsApi.create(payload),
     onSuccess: () => {
       invalidateTransactionData(queryClient);
-      toast({ title: t('pages.transactions.created') });
+      notify.success(t('pages.transactions.created'));
       closeModal();
     },
     onError: (err: Error | ApiError) => {
@@ -313,7 +313,7 @@ export default function TransactionsPage() {
           .finally(() => queryClient.invalidateQueries({ queryKey: RECURRING_NOTIFICATIONS_KEY }));
       }
       invalidateTransactionData(queryClient);
-      toast({ title: t('pages.transactions.updated') });
+      notify.success(t('pages.transactions.updated'));
       closeModal();
     },
     onError: (err: Error | ApiError) => {
@@ -332,7 +332,7 @@ export default function TransactionsPage() {
     },
     onSuccess: () => {
       invalidateTransactionData(queryClient);
-      toast({ title: t('pages.transactions.transferCompleted') });
+      notify.success(t('pages.transactions.transferCompleted'));
       closeModal();
     },
     onError: (err: Error | ApiError) => {

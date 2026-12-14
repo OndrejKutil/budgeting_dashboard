@@ -24,7 +24,7 @@ import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { ValueLineChart } from '@/components/data/ValueLineChart';
 import { cn } from '@/lib/utils';
 import { formatMoneyForeign, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { getErrorMessage } from '@/lib/api/client';
 import { trading212Api } from '@/lib/api/endpoints';
 import type { T212HistorySpan } from '@/lib/api/types';
@@ -103,17 +103,13 @@ export default function Trading212Page() {
   const connectMutation = useMutation({
     mutationFn: () => trading212Api.connect({ api_key: apiKey, api_secret: apiSecret }),
     onSuccess: () => {
-      toast({ title: t('pages.trading212.connected'), description: t('pages.trading212.connectSuccess') });
+      notify.success(t('pages.trading212.connected'), { description: t('pages.trading212.connectSuccess') });
       setApiKey('');
       setApiSecret('');
       invalidateAll();
     },
     onError: (error) => {
-      toast({
-        title: t('pages.trading212.connectFailed'),
-        description: getErrorMessage(error, t('common.unknownError')),
-        variant: 'destructive',
-      });
+      notify.error(t('pages.trading212.connectFailed'), { description: getErrorMessage(error, t('common.unknownError')) });
     },
   });
 
@@ -121,30 +117,26 @@ export default function Trading212Page() {
     mutationFn: () => trading212Api.sync(),
     onSuccess: (res) => {
       if (res.success) {
-        toast({ title: t('pages.trading212.syncSuccess') });
+        notify.success(t('pages.trading212.syncSuccess'));
       } else {
-        toast({ title: t('pages.trading212.syncFailed'), description: res.message, variant: 'destructive' });
+        notify.error(t('pages.trading212.syncFailed'), { description: res.message });
       }
       invalidateAll();
     },
     onError: (error) => {
-      toast({ title: t('pages.trading212.syncFailed'), description: getErrorMessage(error, t('common.unknownError')), variant: 'destructive' });
+      notify.error(t('pages.trading212.syncFailed'), { description: getErrorMessage(error, t('common.unknownError')) });
     },
   });
 
   const disconnectMutation = useMutation({
     mutationFn: () => trading212Api.disconnect(deleteHistory),
     onSuccess: () => {
-      toast({ title: t('pages.trading212.disconnectSuccess') });
+      notify.success(t('pages.trading212.disconnectSuccess'));
       setDeleteHistory(false);
       invalidateAll();
     },
     onError: (error) => {
-      toast({
-        title: t('pages.trading212.disconnectFailed'),
-        description: getErrorMessage(error, t('common.unknownError')),
-        variant: 'destructive',
-      });
+      notify.error(t('pages.trading212.disconnectFailed'), { description: getErrorMessage(error, t('common.unknownError')) });
     },
   });
 

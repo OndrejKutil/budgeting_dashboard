@@ -23,7 +23,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select"
-import { useToast } from "@/hooks/use-toast"
+import { notify } from "@/lib/notify"
 import { useUser } from "@/contexts/user-context"
 
 // ================================================================================================
@@ -88,7 +88,6 @@ function calcResults(portfolioValue: number, rows: LocalStockRow[]): CalculatedR
 
 export default function DividendCalculator() {
     const { t, locale, formatNumber, currency: userCurrency } = useUser()
-    const { toast } = useToast()
     const queryClient = useQueryClient()
 
     // --- Remote state ---
@@ -140,11 +139,11 @@ export default function DividendCalculator() {
             hasExistingRecord.current = true
             setIsDirty(false)
             queryClient.invalidateQueries({ queryKey: ["dividend-portfolio"] })
-            toast({ title: t('pages.dividendCalculator.saved'), description: res.data.message })
+            notify.success(t('pages.dividendCalculator.saved'), { description: res.data.message })
         },
         onError: (err) => {
             const msg = getErrorMessage(err, t('pages.dividendCalculator.saveFailed'))
-            toast({ title: t('common.error'), description: msg, variant: "destructive" })
+            notify.error(t('common.error'), { description: msg })
         },
     })
 
@@ -156,11 +155,11 @@ export default function DividendCalculator() {
             setRows([EMPTY_ROW()])
             setIsDirty(false)
             queryClient.invalidateQueries({ queryKey: ["dividend-portfolio"] })
-            toast({ title: t('pages.dividendCalculator.deleted'), description: t('pages.dividendCalculator.cleared') })
+            notify.success(t('pages.dividendCalculator.deleted'), { description: t('pages.dividendCalculator.cleared') })
         },
         onError: (err) => {
             const msg = getErrorMessage(err, t('pages.dividendCalculator.deleteFailed'))
-            toast({ title: t('common.error'), description: msg, variant: "destructive" })
+            notify.error(t('common.error'), { description: msg })
         },
     })
 
@@ -205,11 +204,7 @@ export default function DividendCalculator() {
     const handleSave = () => {
         const validRows = rows.filter((r) => r.ticker.trim() !== "")
         if (validRows.length > 0 && weightError) {
-            toast({
-                title: t('pages.dividendCalculator.validationError'),
-                description: t('pages.dividendCalculator.weightError', { weight: calc.totalWeight.toFixed(2) }),
-                variant: "destructive",
-            })
+            // The weights-sum problem is already shown inline under the table; no toast on top.
             return
         }
         const payload: DividendPortfolioRequest = {

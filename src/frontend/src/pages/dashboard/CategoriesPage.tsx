@@ -5,15 +5,16 @@ import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { categoriesApi } from '@/lib/api/endpoints';
 import { Category, CreateCategoryRequest } from '@/lib/api/types';
 import { isOptimistic, markOptimistic, optimisticList, patchById, tempNumericId, withoutId } from '@/lib/optimistic';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { CategoryIconPicker } from './categories/CategoryIconPicker';
 import { fieldAria, useFormErrors } from '@/hooks/use-form-errors';
-import { AlertCircle, Lock, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Lock, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -170,12 +171,12 @@ export default function CategoriesPage() {
     mutationFn: categoriesApi.create,
     onMutate: optimisticCreate.onMutate,
     onSuccess: () => {
-      toast({ title: t('pages.categories.created') });
+      notify.success(t('pages.categories.created'));
     },
     onError: (err: Error | ApiError, _payload, context) => {
       optimisticCreate.rollback(context);
       const message = getErrorMessage(err, t('pages.categories.createFailed'));
-      toast({ title: t('common.error'), description: message, variant: 'destructive' });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticCreate.onSettled,
   });
@@ -185,12 +186,12 @@ export default function CategoriesPage() {
       categoriesApi.update(data.id, data.data),
     onMutate: optimisticUpdate.onMutate,
     onSuccess: () => {
-      toast({ title: t('pages.categories.updated') });
+      notify.success(t('pages.categories.updated'));
     },
     onError: (err: Error | ApiError, _vars, context) => {
       optimisticUpdate.rollback(context);
       const message = getErrorMessage(err, t('pages.categories.updateFailed'));
-      toast({ title: t('common.error'), description: message, variant: 'destructive' });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticUpdate.onSettled,
   });
@@ -203,12 +204,12 @@ export default function CategoriesPage() {
     },
     onSuccess: () => {
       // The backend response message tells us whether it was soft-deleted or hard-deleted
-      toast({ title: t('pages.categories.removed') });
+      notify.success(t('pages.categories.removed'));
     },
     onError: (err: Error | ApiError, _categoryId, context) => {
       optimisticDelete.rollback(context);
       const message = getErrorMessage(err, t('pages.categories.deleteFailed'));
-      toast({ title: t('common.error'), description: message, variant: 'destructive' });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticDelete.onSettled,
   });
@@ -277,18 +278,7 @@ export default function CategoriesPage() {
     return (
       <div>
         {header}
-        <div role="alert" className="flex min-h-[20rem] flex-col items-center justify-center gap-4 text-center">
-          <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-          <div>
-            <p className="font-medium">{t('pages.categories.failedToLoad')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {error instanceof Error ? error.message : t('common.unknownError')}
-            </p>
-          </div>
-          <Button variant="outline" onClick={() => queryClient.invalidateQueries({ queryKey: ['categories'] })}>
-            {t('common.retry')}
-          </Button>
-        </div>
+        <QueryErrorState title={t('pages.categories.failedToLoad')} error={error} fallback={t('common.unknownError')} onRetry={() => queryClient.invalidateQueries({ queryKey: ['categories'] })} />
       </div>
     );
   }
