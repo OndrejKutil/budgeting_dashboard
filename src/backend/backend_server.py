@@ -9,10 +9,12 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from starlette.background import BackgroundTask
 
 # import env configuration
 from .helper import environment as env
 from .helper.errors import flatten_validation_errors, generate_error_id
+from .helper.notifications import alert_server_error
 
 # ================================================================================================
 #                                   Settings and Configuration
@@ -107,9 +109,16 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         f"Unhandled error [{error_id}] on {request.method} {request.url.path}: {exc}",
         exc_info=True,
     )
+    # Prefer the route template so ids in the path don't make every request look like a new
+    # failure to the alert cooldown. Unmatched routes never reach a handler that raises, but fall
+    # back to the raw path anyway.
+    route = getattr(request.scope.get("route"), "path", None) or request.url.path
+    # As a background task the (up to 5s) ntfy POST runs in the threadpool after the 500 has
+    # already been sent, so it can neither delay nor break the response.
     return JSONResponse(
         {"detail": "Something went wrong on our end.", "error_id": error_id},
         status_code=500,
+        background=BackgroundTask(alert_server_error, request.method, route, exc, error_id),
     )
 
 # Include routers (deliberately imported here, after the exception handlers they rely on)
@@ -118,6 +127,7 @@ from .routers import (  # noqa: E402
     accounts,
     budgets,
     categories,
+    client_errors,
     dividends,
     export,
     features,
@@ -158,6 +168,7 @@ app.include_router(features.router, prefix="/features", tags=["Features"])
 app.include_router(screenshot_import.router, prefix="/screenshot-import", tags=["Screenshot Import"])
 app.include_router(statement_import.router, prefix="/statement-import", tags=["Statement Import"])
 app.include_router(trading212.router, prefix="/trading212", tags=["Trading212"])
+app.include_router(client_errors.router, prefix="/client-errors", tags=["Client Errors"])
 
 
 # ================================================================================================

@@ -251,6 +251,16 @@
   }
 }
 
+/* ---- Toasts (Sonner) ----
+   The toaster layer spans the toast column; let clicks through it and only catch them on the
+   toast itself. Motion is already neutralised by the reduced-motion block above. */
+[data-sonner-toaster] {
+  pointer-events: none;
+}
+[data-sonner-toast] {
+  pointer-events: auto;
+}
+
 /* ---- Privacy Mode ---- */
 .privacy-chart-values .recharts-cartesian-axis-tick-value,
 .privacy-chart-values .recharts-label-list text,

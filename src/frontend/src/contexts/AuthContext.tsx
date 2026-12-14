@@ -4,7 +4,7 @@ import { AuthContext } from './auth-context';
 import { ensureFreshAccessToken, tokenManager, getErrorMessage, SESSION_EXPIRED_EVENT } from '@/lib/api/client';
 import { authApi } from '@/lib/api/endpoints';
 import { useNavigate } from 'react-router-dom';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 
 // The localStorage key the api client stores the access token under. Watched so a logout in one
 // tab propagates to the others.
@@ -74,10 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!isAuthenticatedRef.current) return;
 
       clearAuthState();
-      toast({
-        title: 'Session expired',
-        description: 'Please log in again to continue.',
-      });
+      notify.success('Session expired', { description: 'Please log in again to continue.' });
     };
 
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
@@ -105,10 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await authApi.login(email, password);
     setIsAuthenticated(true);
     setUserId(response.user_id);
-    toast({
-      title: 'Welcome back!',
-      description: 'You have successfully logged in.',
-    });
+    notify.success('Welcome back!', { description: 'You have successfully logged in.' });
   }, []);
 
   const register = useCallback(async (email: string, password: string, fullName?: string) => {
@@ -116,10 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await authApi.register(email, password, fullName);
     setIsAuthenticated(true);
     setUserId(response.user_id);
-    toast({
-      title: 'Account created!',
-      description: 'Welcome to your personal finance dashboard.',
-    });
+    notify.success('Account created!', { description: 'Welcome to your personal finance dashboard.' });
   }, []);
 
   const logout = useCallback(async () => {
@@ -128,10 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // a `finally` and never rejects.
     clearAuthState();
     await authApi.logout();
-    toast({
-      title: 'Logged out',
-      description: 'You have been logged out successfully.',
-    });
+    notify.success('Logged out', { description: 'You have been logged out successfully.' });
   }, [clearAuthState]);
 
   /**

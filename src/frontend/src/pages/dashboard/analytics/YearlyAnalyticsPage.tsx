@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { AlertCircle, FileDown } from 'lucide-react';
+import { FileDown } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -18,6 +18,7 @@ import { useUrlState } from '@/hooks/use-url-state';
 import { useAvailableYears } from '@/hooks/use-available-years';
 import { PeriodNavigator } from '@/components/period/PeriodNavigator';
 import { Button } from '@/components/ui/button';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { AnalyticsSkeleton } from '@/components/skeletons';
 import { useUser } from '@/contexts/user-context';
 import { analyticsApi } from '@/lib/api/endpoints';
@@ -185,18 +186,7 @@ export default function YearlyAnalyticsPage() {
     return (
       <div className="screen-content">
         {header(false)}
-        <div role="alert" className="flex min-h-[20rem] flex-col items-center justify-center gap-4 text-center">
-          <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-          <div>
-            <p className="font-medium">{t('pages.yearlyAnalytics.errorTitle')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {error instanceof Error ? error.message : t('states.noDataAvailable')}
-            </p>
-          </div>
-          <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
-            {t('common.retry')}
-          </Button>
-        </div>
+        <QueryErrorState title={t('pages.yearlyAnalytics.errorTitle')} error={error} fallback={t('states.noDataAvailable')} onRetry={() => refetch()} retrying={isFetching} />
       </div>
     );
   }

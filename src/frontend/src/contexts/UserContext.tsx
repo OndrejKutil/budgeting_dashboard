@@ -6,7 +6,7 @@ import { ProfileData } from '@/lib/api/types';
 import type { UpdateProfileRequest } from '@/lib/api/types/requests';
 import { DEFAULT_LOCALE, isAppLocale, translate } from '@/lib/i18n';
 import type { AppLocale, DashboardTranslationKey } from '@/lib/i18n';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { formatMoney, formatMoneyCompact } from '@/lib/currency';
 
 // UserContext imported from ./user-context
@@ -67,15 +67,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
                     setLocale(data.locale);
                 }
                 const nextLocale = isAppLocale(data.locale) ? data.locale : locale;
-                toast({ title: translate(nextLocale, 'context.profileUpdated') });
+                notify.success(translate(nextLocale, 'context.profileUpdated'));
             }
         } catch (error) {
             console.error('Failed to update profile:', error);
-            toast({
-                title: translate(locale, 'context.updateFailed'),
-                description: translate(locale, 'context.updateFailedDescription'),
-                variant: 'destructive'
-            });
+            notify.error(translate(locale, 'context.updateFailed'), { description: translate(locale, 'context.updateFailedDescription') });
             throw error;
         }
     }, [locale]);

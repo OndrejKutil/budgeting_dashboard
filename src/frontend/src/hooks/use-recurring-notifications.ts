@@ -5,7 +5,7 @@ import { recurringApi, transactionsApi } from '@/lib/api/endpoints';
 import type { RecurringNotification, RecurringSuggestion } from '@/lib/api/types';
 import { getErrorMessage } from '@/lib/api/client';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { TRANSACTIONS_PATH } from '@/components/layout/nav-config';
 
@@ -60,7 +60,7 @@ export function useRecurringNotifications() {
 
   const onError = (fallback: string) => (err: unknown) => {
     queryClient.invalidateQueries({ queryKey: RECURRING_NOTIFICATIONS_KEY });
-    toast({ title: t('common.error'), description: getErrorMessage(err, fallback), variant: 'destructive' });
+    notify.error(t('common.error'), { description: getErrorMessage(err, fallback) });
   };
 
   const dismiss = useMutation({
@@ -80,7 +80,7 @@ export function useRecurringNotifications() {
     onMutate: (n) => removeFromCache(n.posting_id),
     onSuccess: () => {
       invalidateTransactionData(queryClient);
-      toast({ title: t('pages.recurring.notifications.deleted') });
+      notify.success(t('pages.recurring.notifications.deleted'));
     },
     onError: onError(t('pages.transactions.deleteFailed')),
   });
@@ -95,7 +95,7 @@ export function useRecurringNotifications() {
     onMutate: (n) => removeFromCache(n.posting_id),
     onSuccess: () => {
       afterLinkChange();
-      toast({ title: t('pages.recurring.matching.unlinked') });
+      notify.success(t('pages.recurring.matching.unlinked'));
     },
     onError: onError(t('pages.recurring.matching.unlinkFailed')),
   });
@@ -111,7 +111,7 @@ export function useRecurringNotifications() {
       afterLinkChange();
       // The next occurrence may already have a match waiting.
       queryClient.invalidateQueries({ queryKey: RECURRING_NOTIFICATIONS_KEY });
-      toast({ title: t('pages.recurring.matching.linked') });
+      notify.success(t('pages.recurring.matching.linked'));
     },
     onError: onError(t('pages.recurring.matching.linkFailed')),
   });

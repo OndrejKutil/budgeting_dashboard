@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/
 import { CategorySelectItems } from '@/components/import/CategorySelectItems';
 import { SuggestionMarker } from '@/components/import/SuggestionMarker';
 import { useUser } from '@/contexts/user-context';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { fundsApi, statementImportApi } from '@/lib/api/endpoints';
 import type { Account, Category, FieldSource, StatementCommitData, StatementPreviewData } from '@/lib/api/types';
@@ -178,7 +178,7 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
         err instanceof ApiError && err.status === 429
           ? t('pages.statementImport.rateLimited')
           : getErrorMessage(err, t('pages.statementImport.importFailed'));
-      toast({ title: t('common.error'), description: message, variant: 'destructive' });
+      notify.error(t('common.error'), { description: message });
     },
   });
 

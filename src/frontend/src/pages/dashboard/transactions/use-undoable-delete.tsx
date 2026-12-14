@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ToastAction } from '@/components/ui/toast';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { transactionsApi } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/client';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
@@ -18,8 +17,8 @@ export const UNDO_WINDOW_MS = 6000;
  * recurring links) changes -- recreating a deleted row would lose all of that.
  *
  * Deletes made while others are still waiting join them: one shared toast ("3 transactions
- * deleted") whose Undo restores all of them, and the window restarts. The toaster shows one toast
- * at a time, so per-row toasts would silently replace each other's Undo buttons.
+ * deleted") whose Undo restores all of them, and the window restarts. Per-row toasts would
+ * replace each other's Undo buttons, so they share one.
  *
  * The pending deletes are sent right away when the page is hidden or closed (keepalive, so the
  * request survives the tab going away) and when the page unmounts (navigating elsewhere in the
@@ -31,7 +30,7 @@ export function useUndoableDelete() {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const pending = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const toastRef = useRef<ReturnType<typeof toast> | null>(null);
+  const toastRef = useRef<string | number | null>(null);
 
   const restore = useCallback((ids: string[]) => {
     setHidden((prev) => {
@@ -57,11 +56,7 @@ export function useUndoableDelete() {
       if (failed.length > 0) {
         restore(failed);
         const reason = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason;
-        toast({
-          title: t('pages.transactions.deleteFailed'),
-          description: getErrorMessage(reason, t('common.unknownError')),
-          variant: 'destructive',
-        });
+        notify.error(t('pages.transactions.deleteFailed'), { description: getErrorMessage(reason, t('common.unknownError')) });
       }
     });
   }, [queryClient, restore, t]);
@@ -72,7 +67,7 @@ export function useUndoableDelete() {
     const ids = [...pending.current];
     pending.current.clear();
     restore(ids);
-    toastRef.current?.dismiss();
+    if (toastRef.current !== null) notify.dismiss(toastRef.current);
   }, [restore]);
 
   const remove = useCallback((id: string) => {
@@ -82,16 +77,15 @@ export function useUndoableDelete() {
     timer.current = setTimeout(() => commit(), UNDO_WINDOW_MS);
 
     const count = pending.current.size;
-    const props = {
-      title: count === 1 ? t('pages.transactions.deleted') : t('pages.transactions.deletedMany', { count }),
-      duration: UNDO_WINDOW_MS,
-      action: (
-        <ToastAction altText={t('pages.transactions.undoDelete')} onClick={undo}>
-          {t('pages.transactions.undo')}
-        </ToastAction>
-      ),
-    };
-    toastRef.current = toast(props);
+    // Replace the previous toast (new count, window restarts) rather than stacking a second Undo.
+    if (toastRef.current !== null) notify.dismiss(toastRef.current);
+    toastRef.current = notify.success(
+      count === 1 ? t('pages.transactions.deleted') : t('pages.transactions.deletedMany', { count }),
+      {
+        duration: UNDO_WINDOW_MS,
+        action: { label: t('pages.transactions.undo'), onClick: undo },
+      },
+    );
   }, [commit, t, undo]);
 
   // Leaving the page (tab closed, app backgrounded, or another route) sends what's pending.

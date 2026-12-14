@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ChevronDown, Info, Plus, Wallet } from 'lucide-react';
+import { ChevronDown, Info, Plus, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { fieldAria, useFormErrors } from '@/hooks/use-form-errors';
@@ -24,7 +25,7 @@ import { getErrorMessage } from '@/lib/api/client';
 import { accountsApi, accountGroupsApi, netWorthApi } from '@/lib/api/endpoints';
 import { Account, AccountGroup, CreateAccountRequest, UpdateAccountRequest } from '@/lib/api/types';
 import { markOptimistic, optimisticList, patchById, tempUuid, withoutId } from '@/lib/optimistic';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { STATEMENT_IMPORT_PATH } from '@/components/layout/nav-config';
@@ -219,19 +220,12 @@ export default function AccountsPage() {
       return optimisticDelete.onMutate(accountId);
     },
     onSuccess: () => {
-      toast({
-        title: t('pages.accounts.deleted'),
-        description: t('pages.accounts.deletedDescription'),
-      });
+      notify.success(t('pages.accounts.deleted'), { description: t('pages.accounts.deletedDescription') });
     },
     onError: (err, _accountId, context) => {
       optimisticDelete.rollback(context);
       const message = getErrorMessage(err, t('pages.accounts.deleteFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticDelete.onSettled,
   });
@@ -244,16 +238,12 @@ export default function AccountsPage() {
     mutationFn: accountsApi.create,
     onMutate: optimisticCreate.onMutate,
     onSuccess: () => {
-      toast({ title: t('pages.accounts.created') });
+      notify.success(t('pages.accounts.created'));
     },
     onError: (err, _payload, context) => {
       optimisticCreate.rollback(context);
       const message = getErrorMessage(err, t('pages.accounts.createFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticCreate.onSettled,
   });
@@ -262,16 +252,12 @@ export default function AccountsPage() {
     mutationFn: (data: { id: string; data: UpdateAccountRequest }) => accountsApi.update(data.id, data.data),
     onMutate: optimisticUpdate.onMutate,
     onSuccess: () => {
-      toast({ title: t('pages.accounts.updated') });
+      notify.success(t('pages.accounts.updated'));
     },
     onError: (err, _vars, context) => {
       optimisticUpdate.rollback(context);
       const message = getErrorMessage(err, t('pages.accounts.updateFailed'));
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: message });
     },
     onSettled: optimisticUpdate.onSettled,
   });
@@ -279,48 +265,36 @@ export default function AccountsPage() {
   const createGroupMutation = useMutation({
     mutationFn: accountGroupsApi.create,
     onSuccess: () => {
-      toast({ title: t('pages.accounts.groupCreated') });
+      notify.success(t('pages.accounts.groupCreated'));
       void queryClient.invalidateQueries({ queryKey: ['account-groups'] });
     },
     onError: (err) => {
-      toast({
-        title: t('common.error'),
-        description: getErrorMessage(err, t('pages.accounts.groupCreateFailed')),
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.accounts.groupCreateFailed')) });
     },
   });
 
   const renameGroupMutation = useMutation({
     mutationFn: (vars: { id: string; group_name: string }) => accountGroupsApi.update(vars.id, { group_name: vars.group_name }),
     onSuccess: () => {
-      toast({ title: t('pages.accounts.groupRenamed') });
+      notify.success(t('pages.accounts.groupRenamed'));
       void queryClient.invalidateQueries({ queryKey: ['account-groups'] });
     },
     onError: (err) => {
-      toast({
-        title: t('common.error'),
-        description: getErrorMessage(err, t('pages.accounts.groupRenameFailed')),
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.accounts.groupRenameFailed')) });
     },
   });
 
   const deleteGroupMutation = useMutation({
     mutationFn: accountGroupsApi.delete,
     onSuccess: () => {
-      toast({ title: t('pages.accounts.groupDeleted') });
+      notify.success(t('pages.accounts.groupDeleted'));
       void queryClient.invalidateQueries({ queryKey: ['account-groups'] });
       // Members are un-grouped server-side (ON DELETE SET NULL) -- refetch so their cards
       // move back into the native/foreign sections instead of vanishing with the group.
       void queryClient.invalidateQueries({ queryKey: ['accounts'] });
     },
     onError: (err) => {
-      toast({
-        title: t('common.error'),
-        description: getErrorMessage(err, t('pages.accounts.groupDeleteFailed')),
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.accounts.groupDeleteFailed')) });
     },
   });
 
@@ -534,18 +508,7 @@ export default function AccountsPage() {
     body = <AccountsSkeleton />;
   } else if (error && accounts.length === 0) {
     body = (
-      <div role="alert" className="flex min-h-[20rem] flex-col items-center justify-center gap-4 text-center">
-        <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-        <div>
-          <p className="font-medium">{t('pages.accounts.failedToLoad')}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {error instanceof Error ? error.message : t('common.unknownError')}
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
-          {t('common.retry')}
-        </Button>
-      </div>
+      <QueryErrorState title={t('pages.accounts.failedToLoad')} error={error} fallback={t('common.unknownError')} onRetry={() => refetch()} retrying={isFetching} />
     );
   } else if (activeAccounts.length === 0 && inactiveAccounts.length === 0) {
     body = (

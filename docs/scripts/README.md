@@ -13,7 +13,7 @@ Day-to-day usage on the Pi: [`scripts/pi/README.md`](../../scripts/pi/README.md)
 | Path | What |
 |------|------|
 | `scripts/*.py` | The jobs. Each runs **once** and exits. |
-| `scripts/_common.py` | Shared helpers: `env()` (required env var), `post()` (HTTP POST, exit 1 on failure), `logger`. |
+| `scripts/_common.py` | Shared helpers: `env()` (required env var), `post()` (HTTP POST, exit 1 on failure), `notify_failure()` (ntfy push), `logger`. |
 | `scripts/requirements.txt` | Dependencies for all jobs (one shared venv on the Pi). |
 | `scripts/pi/jobs.conf` | Which script runs when. Source of truth for the schedule. |
 | `scripts/pi/bd` | The management CLI (bash). Generates systemd units from `jobs.conf`. |
@@ -40,13 +40,23 @@ Times are Europe/Prague (the Pi's timezone).
 
 - **Run once, then exit.** No `while True` / `schedule` loops — the timer handles timing.
 - **Exit non-zero on failure** so `bd status` shows FAILED. `_common.post()` already does this;
-  otherwise `sys.exit(1)`.
+  otherwise `sys.exit(1)` (and call `notify_failure(reason)` first if you want the push alert).
 - **No secrets in code.** The repo is public. Read config with `env("NAME")`, and add every new
   variable to `scripts/pi/env.example`.
 - **Safe to re-run.** A missed run is caught up after boot and `bd run` can fire it anytime, so
   running twice must not do anything twice (the existing endpoints are idempotent).
 - Log with `logger.info(...)` / `logger.error(...)` to stdout; journald stores it.
 - Extra packages go in `scripts/requirements.txt`.
+
+## Failure alerts
+
+When a job fails, `post()` (HTTP error) and `env()` (missing variable) call
+`_common.notify_failure(reason)` before exiting, which POSTs a one-line push to the ntfy topic in
+`NTFY_TOPIC_URL` (optional `NTFY_TOKEN` for a protected topic). The title carries the script name,
+the body only a short reason (status code / error type, never the response body). The alert is
+best-effort with a 5 s timeout: it can't change the job's exit code, and it is skipped silently
+when `NTFY_TOPIC_URL` is unset. Use the same topic as the backend's `NTFY_TOPIC_URL` to get
+everything on one phone.
 
 ## Adding a job
 

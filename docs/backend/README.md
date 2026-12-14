@@ -230,12 +230,33 @@ pytest                                  # tests + coverage
 | `REASONING_MODEL`     | Text-only reasoning-model identifier for `/screenshot-import` (stage two) and the category-suggestion call of `/statement-import/preview`, e.g. `openai/gpt-oss-120b` |
 | `NTFY_TOPIC_URL`      | Optional ntfy topic URL (e.g. `https://ntfy.sh/<secret-topic>`) for operational push alerts; empty disables them |
 | `NTFY_TOKEN`          | Optional Bearer token for a protected ntfy topic |
+| `ERROR_ALERT_LINK`    | Optional URL opened when an error push is tapped (e.g. the Render logs page) |
 
 > Both model ids must be ones the provider still serves. Groq retires ids on its own schedule and
 > a retired one answers with a 400 `model_decommissioned` or 404 `model_not_found`, which
 > `/screenshot-import/extract` reports as a 503. When `NTFY_TOPIC_URL` is set, the backend also
 > pushes an ntfy notification naming the model (at most once per model every 6 hours) -- if
 > extraction breaks with no code change behind it, check these two values first.
+
+## Developer error alerts
+
+With `NTFY_TOPIC_URL` set, the backend pushes an ntfy alert for two kinds of failure nobody would
+otherwise notice:
+
+- **Unhandled 500s.** The global exception handler sends e.g.
+  `500 on PUT /transactions/: KeyError: 'amount' (ref a1b2c3d4e5f6)`; the `ref` is the `error_id`
+  in the log line and in the response. At most one push per (method, route template, exception
+  type) per 10 minutes. Only the exception text (truncated to 200 chars) is included -- never
+  request bodies, query strings, headers or tokens. The push is sent as a background task after
+  the response, so it can't delay or break it.
+- **Frontend crashes.** `POST /client-errors/` (API key required, no login, rate limited to
+  10/minute) takes `message`, optional `stack`, `page` (pathname only) and `app_version`, logs a
+  warning and forwards a one-line push, deduplicated on the message for 10 minutes. The frontend
+  reports from the error boundary and the `error`/`unhandledrejection` window events
+  (`src/frontend/src/lib/report-error.ts`), only in production builds.
+
+`ERROR_ALERT_LINK` makes the notification tappable. The Raspberry Pi jobs send their own failure
+alerts to the same topic, see [scripts docs](../scripts/README.md).
 
 ---
 
