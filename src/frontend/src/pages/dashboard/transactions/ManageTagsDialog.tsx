@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { tagsApi } from '@/lib/api/endpoints';
 import type { Tag } from '@/lib/api/types';
@@ -51,7 +51,7 @@ export function ManageTagsDialog({ open, onOpenChange, tags, onTagDeleted }: Man
         queryClient.invalidateQueries({ queryKey: ['transactions-summary'] });
         stopEditing();
       })
-      .catch(() => toast({ title: t('pages.transactions.renameTagFailed'), variant: 'destructive' }));
+      .catch(() => notify.error(t('pages.transactions.renameTagFailed')));
   };
 
   return (
@@ -137,7 +137,7 @@ export function ManageTagsDialog({ open, onOpenChange, tags, onTagDeleted }: Man
                                 queryClient.invalidateQueries({ queryKey: ['transactions-summary'] });
                                 onTagDeleted(tag.tags_id_pk);
                               })
-                              .catch(() => toast({ title: t('pages.transactions.deleteTagFailed'), variant: 'destructive' }));
+                              .catch(() => notify.error(t('pages.transactions.deleteTagFailed')));
                           }}
                         >
                           {t('common.delete')}

@@ -3,14 +3,13 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ToastAction } from '@/components/ui/toast';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { accountsApi, categoriesApi, recurringApi } from '@/lib/api/endpoints';
 import type { Recurring, RecurringCandidate } from '@/lib/api/types';
 import { getErrorMessage } from '@/lib/api/client';
 import { formatMoney } from '@/lib/currency';
 import { cn } from '@/lib/utils';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { RECURRING_NOTIFICATIONS_KEY } from '@/hooks/use-recurring-notifications';
 import { useUser } from '@/contexts/user-context';
 
@@ -54,9 +53,9 @@ export function LinkTransactionDialog({ template, name, onOpenChange }: Props) {
     mutationFn: (keyword: string) => recurringApi.toggle(id, { match_keyword: keyword }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recurring'] });
-      toast({ title: t('pages.recurring.matching.keywordSaved') });
+      notify.success(t('pages.recurring.matching.keywordSaved'));
     },
-    onError: (err) => toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.updateFailed')), variant: 'destructive' }),
+    onError: (err) => notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.updateFailed')) }),
   });
 
   const link = useMutation({
@@ -67,17 +66,14 @@ export function LinkTransactionDialog({ template, name, onOpenChange }: Props) {
       queryClient.invalidateQueries({ queryKey: ['budget'], refetchType: 'none' });
       onOpenChange(false);
       const keyword = res.suggested_keyword;
-      toast({
-        title: t('pages.recurring.matching.linked'),
+      notify.success(t('pages.recurring.matching.linked'), {
         description: keyword ? t('pages.recurring.matching.useKeyword', { name, keyword }) : undefined,
-        action: keyword ? (
-          <ToastAction altText={t('pages.recurring.matching.useKeywordAction')} onClick={() => saveKeyword.mutate(keyword)}>
-            {t('pages.recurring.matching.useKeywordAction')}
-          </ToastAction>
-        ) : undefined,
+        action: keyword
+          ? { label: t('pages.recurring.matching.useKeywordAction'), onClick: () => saveKeyword.mutate(keyword) }
+          : undefined,
       });
     },
-    onError: (err) => toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.matching.linkFailed')), variant: 'destructive' }),
+    onError: (err) => notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.matching.linkFailed')) }),
   });
 
   const day = (s: string) => formatDate(new Date(`${s}T12:00:00`), { day: 'numeric', month: 'short' });

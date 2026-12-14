@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { useUser } from '@/contexts/user-context';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { getErrorMessage } from '@/lib/api/client';
 import { statementImportApi } from '@/lib/api/endpoints';
 import type { ImportBatchData } from '@/lib/api/types';
@@ -36,20 +36,13 @@ export function UndoImportDialog({ batch, onClose, onUndone }: UndoImportDialogP
       invalidateTransactionData(queryClient);
       queryClient.invalidateQueries({ queryKey: ['statement-import', 'batches'] });
       queryClient.invalidateQueries({ queryKey: ['funds'] });
-      toast({
-        title: t('pages.statementImport.undone'),
-        description: t(pluralKey(locale, body.data.transactions_deleted, 'pages.statementImport.undoneDescription'), {
+      notify.success(t('pages.statementImport.undone'), { description: t(pluralKey(locale, body.data.transactions_deleted, 'pages.statementImport.undoneDescription'), {
           count: formatNumber(body.data.transactions_deleted),
-        }),
-      });
+        }) });
       if (batch && batch.import_batch_id_pk === id) onUndone(batch);
     },
     onError: (err) => {
-      toast({
-        title: t('common.error'),
-        description: getErrorMessage(err, t('pages.statementImport.undoFailed')),
-        variant: 'destructive',
-      });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.statementImport.undoFailed')) });
     },
   });
 

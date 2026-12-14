@@ -21,8 +21,7 @@ import { AlertCircle, Check, Copy, Loader2, MoreHorizontal, Trash2 } from 'lucid
 import { useUser } from '@/contexts/user-context';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { categoriesApi, budgetApi, fundsApi, tagsApi } from '@/lib/api/endpoints';
-import { toast } from '@/hooks/use-toast';
-import { ToastAction } from '@/components/ui/toast';
+import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import {
@@ -164,11 +163,7 @@ export default function BudgetMaker() {
     }, []);
 
     const onSaveError = useCallback((err: unknown) => {
-        toast({
-            title: t('common.error'),
-            description: getErrorMessage(err as Error, t('pages.budgetMaker.saveFailed')),
-            variant: 'destructive',
-        });
+        notify.error(t('common.error'), { description: getErrorMessage(err as Error, t('pages.budgetMaker.saveFailed')) });
     }, [t]);
 
     const autosave = useBudgetAutosave({
@@ -232,23 +227,18 @@ export default function BudgetMaker() {
         // Untouched new rows go silently; anything else gets an undo, since autosave makes deletes stick.
         if (removed.name.trim() === '' && parseAmount(removed.amount) === 0) return;
         const key = periodKey;
-        toast({
-            title: t('pages.budgetMaker.rowRemoved', { name: removed.name || t('pages.budgetMaker.itemName') }),
-            action: (
-                <ToastAction
-                    altText={t('pages.budgetMaker.undo')}
-                    onClick={() => {
-                        if (periodKeyRef.current !== key) return;
-                        setGroup(group, list => {
-                            const next = [...list];
-                            next.splice(Math.min(index, next.length), 0, removed);
-                            return next;
-                        });
-                    }}
-                >
-                    {t('pages.budgetMaker.undo')}
-                </ToastAction>
-            ),
+        notify.success(t('pages.budgetMaker.rowRemoved', { name: removed.name || t('pages.budgetMaker.itemName') }), {
+            action: {
+                label: t('pages.budgetMaker.undo'),
+                onClick: () => {
+                    if (periodKeyRef.current !== key) return;
+                    setGroup(group, list => {
+                        const next = [...list];
+                        next.splice(Math.min(index, next.length), 0, removed);
+                        return next;
+                    });
+                },
+            },
         });
     };
 
@@ -282,14 +272,10 @@ export default function BudgetMaker() {
             markClean(cleared);
             setRows(cleared);
             queryClient.invalidateQueries({ queryKey: ['budget', selectedMonth, selectedYear] });
-            toast({ title: t('pages.budgetMaker.deleted') });
+            notify.success(t('pages.budgetMaker.deleted'));
         },
         onError: (err: Error | ApiError) => {
-            toast({
-                title: t('common.error'),
-                description: getErrorMessage(err, t('pages.budgetMaker.deleteFailed')),
-                variant: 'destructive',
-            });
+            notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.budgetMaker.deleteFailed')) });
         }
     });
 
@@ -308,22 +294,13 @@ export default function BudgetMaker() {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['budget', copyTarget.month, copyTarget.year] });
-            toast({
-                title: t('pages.budgetMaker.copied', { month: monthOptions[copyTarget.month - 1], year: copyTarget.year }),
-                action: (
-                    <ToastAction altText={t('pages.budgetMaker.openTarget')} onClick={() => setPeriod(copyTarget.month, copyTarget.year)}>
-                        {t('pages.budgetMaker.openTarget')}
-                    </ToastAction>
-                ),
+            notify.success(t('pages.budgetMaker.copied', { month: monthOptions[copyTarget.month - 1], year: copyTarget.year }), {
+                action: { label: t('pages.budgetMaker.openTarget'), onClick: () => setPeriod(copyTarget.month, copyTarget.year) },
             });
             setIsCopyOpen(false);
         },
         onError: (err: Error | ApiError) => {
-            toast({
-                title: t('common.error'),
-                description: getErrorMessage(err, t('pages.budgetMaker.copyFailed')),
-                variant: 'destructive',
-            });
+            notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.budgetMaker.copyFailed')) });
         }
     });
 

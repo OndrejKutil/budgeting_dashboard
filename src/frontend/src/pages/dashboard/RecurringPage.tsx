@@ -51,7 +51,7 @@ import {
 import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { cn } from '@/lib/utils';
 import { fieldLine } from '@/components/ui/field-line';
-import { toast } from '@/hooks/use-toast';
+import { notify } from '@/lib/notify';
 import { getErrorMessage } from '@/lib/api/client';
 import { recurringApi, accountsApi, categoriesApi, fundsApi } from '@/lib/api/endpoints';
 import type { Recurring, CreateRecurringRequest, RecurringResponse, RecurringAmountMode, RecurringDateMode } from '@/lib/api/types';
@@ -216,10 +216,10 @@ export default function RecurringPage() {
   const createMutation = useMutation({
     mutationFn: recurringApi.create,
     onMutate: optimisticCreate.onMutate,
-    onSuccess: () => { invalidate(); toast({ title: t('pages.recurring.created') }); },
+    onSuccess: () => { invalidate(); notify.success(t('pages.recurring.created')); },
     onError: (err, _payload, context) => {
       optimisticCreate.rollback(context);
-      toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.createFailed')), variant: 'destructive' });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.createFailed')) });
     },
     onSettled: optimisticCreate.onSettled,
   });
@@ -227,10 +227,10 @@ export default function RecurringPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: CreateRecurringRequest }) => recurringApi.update(id, data),
     onMutate: optimisticUpdate.onMutate,
-    onSuccess: () => { invalidate(); toast({ title: t('pages.recurring.updated') }); },
+    onSuccess: () => { invalidate(); notify.success(t('pages.recurring.updated')); },
     onError: (err, _vars, context) => {
       optimisticUpdate.rollback(context);
-      toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.updateFailed')), variant: 'destructive' });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.updateFailed')) });
     },
     onSettled: optimisticUpdate.onSettled,
   });
@@ -241,10 +241,10 @@ export default function RecurringPage() {
       setDeleteConfirmId(null);
       return optimisticDelete.onMutate(recurringId);
     },
-    onSuccess: () => { invalidate(); toast({ title: t('pages.recurring.deleted'), description: t('pages.recurring.deletedDescription') }); },
+    onSuccess: () => { invalidate(); notify.success(t('pages.recurring.deleted'), { description: t('pages.recurring.deletedDescription') }); },
     onError: (err, _recurringId, context) => {
       optimisticDelete.rollback(context);
-      toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.deleteFailed')), variant: 'destructive' });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.deleteFailed')) });
     },
     onSettled: optimisticDelete.onSettled,
   });
@@ -266,15 +266,15 @@ export default function RecurringPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['recurring'] }),
     onError: (err, _vars, context) => {
       optimisticToggle.rollback(context);
-      toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.updateFailed')), variant: 'destructive' });
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.updateFailed')) });
     },
     onSettled: optimisticToggle.onSettled,
   });
 
   const postMutation = useMutation({
     mutationFn: recurringApi.post,
-    onSuccess: () => { invalidate(); toast({ title: t('pages.recurring.posted'), description: t('pages.recurring.postedDescription') }); },
-    onError: (err) => toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.postFailed')), variant: 'destructive' }),
+    onSuccess: () => { invalidate(); notify.success(t('pages.recurring.posted'), { description: t('pages.recurring.postedDescription') }); },
+    onError: (err) => notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.postFailed')) }),
   });
 
   const skipMutation = useMutation({
@@ -282,9 +282,9 @@ export default function RecurringPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recurring'] });
       queryClient.invalidateQueries({ queryKey: ['budget'], refetchType: 'none' });
-      toast({ title: t('pages.recurring.matching.skipped') });
+      notify.success(t('pages.recurring.matching.skipped'));
     },
-    onError: (err) => toast({ title: t('common.error'), description: getErrorMessage(err, t('pages.recurring.matching.skipFailed')), variant: 'destructive' }),
+    onError: (err) => notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.recurring.matching.skipFailed')) }),
   });
 
   const { errors: formErrors, show: showFormErrors, clear: clearFormError, reset: resetFormErrors } = useFormErrors<'amount' | 'account' | 'category' | 'nextDate'>();

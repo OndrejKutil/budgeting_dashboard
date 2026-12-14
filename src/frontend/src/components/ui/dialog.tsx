@@ -3,7 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { dismissToasts } from "@/hooks/use-toast";
+import { notify } from "@/lib/notify";
 
 const Dialog = DialogPrimitive.Root;
 
@@ -35,7 +35,7 @@ const DialogContent = React.forwardRef<
   // Clear any lingering toast (e.g. "Transaction created") when a modal opens, so it
   // doesn't sit on top of the form the user just opened.
   React.useEffect(() => {
-    dismissToasts();
+    notify.dismiss();
   }, []);
 
   return (
