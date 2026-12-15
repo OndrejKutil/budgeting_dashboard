@@ -405,7 +405,7 @@ class FakeQuery:
         rows = self.rows
         if self._range is not None:
             start, end = self._range
-            rows = rows[start:end]
+            rows = rows[start:end + 1]  # inclusive end, like postgrest-py 2.x
         if self._limit is not None:
             rows = rows[: self._limit]
 

@@ -293,7 +293,8 @@ async def get_all_data(
         query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=True)
 
         if limit is not None and offset is not None:
-            query = query.range(offset, offset + limit)
+            # postgrest-py 2.x's range() end is inclusive: `limit` rows starting at `offset`.
+            query = query.range(offset, offset + limit - 1)
 
         response = query.execute()
         response_data = response.data or []

@@ -204,4 +204,4 @@ async def get_version(request: Request):
 
 
 # Mount MCP server
-app.mount("/mcp", mcp.streamable_http_app())
+app.mount("/", mcp.streamable_http_app())

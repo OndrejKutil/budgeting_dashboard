@@ -287,8 +287,8 @@ def _fetch_tx_rows(db, start: date, end: date) -> list[dict]:
     rows: list[dict] = []
     offset = 0
     while True:
-        # postgrest 0.10's range() end is exclusive (see summary_calc._fetch_summary_transactions).
-        batch = query.range(offset, offset + _TX_PAGE).execute().data or []
+        # postgrest-py 2.x's range() end is inclusive (see summary_calc._fetch_summary_transactions).
+        batch = query.range(offset, offset + _TX_PAGE - 1).execute().data or []
         rows.extend(batch)
         if len(batch) < _TX_PAGE:
             return rows

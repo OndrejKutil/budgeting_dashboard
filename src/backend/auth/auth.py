@@ -1,5 +1,6 @@
 import logging
 import pprint
+from typing import Any
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -94,6 +95,33 @@ async def get_supabase_refresh_token(
 # ================================================================================================
 
     
+def bearer_token(authorization: str) -> str:
+    """Strip an optional `Bearer ` prefix from an Authorization header value."""
+    if authorization.startswith("Bearer "):
+        return authorization.split(" ")[1]
+    return authorization
+
+
+def decode_access_token(access_token: str) -> dict[str, Any]:
+    """
+    Verify a Supabase access token's signature and expiry, and return its claims.
+
+    Framework-agnostic on purpose: raises PyJWT's own errors (`jwt.ExpiredSignatureError`,
+    a subclass of `jwt.InvalidTokenError`) so each caller maps them to its own protocol —
+    HTTP 498/401 in `get_current_user`, a tool error in the MCP server.
+    """
+    # leeway allows for 5 seconds of clock difference between systems
+    # options parameter disables audience verification since Supabase handles this
+    claims: dict[str, Any] = jwt.decode(
+        access_token,
+        SUPABASE_JWT_SECRET,
+        algorithms=["HS256"],
+        leeway=5,
+        options={"verify_aud": False},
+    )
+    return claims
+
+
 async def get_current_user(
         authorization: str = Depends(authorization_header)
 ):
@@ -106,21 +134,10 @@ async def get_current_user(
         )
     
 
-    if authorization.startswith("Bearer "):
-        access_token = authorization.split(" ")[1]
-    else:
-        access_token = authorization
+    access_token = bearer_token(authorization)
 
     try:
-        # leeway allows for 30 seconds of clock difference between systems
-        # options parameter disables audience verification since Supabase handles this
-        payload = jwt.decode(
-            access_token, 
-            SUPABASE_JWT_SECRET, 
-            algorithms=["HS256"],
-            leeway=5,
-            options={"verify_aud": False}
-        )
+        payload = decode_access_token(access_token)
 
     except jwt.ExpiredSignatureError as e:
         logger.error("JWT token expired")

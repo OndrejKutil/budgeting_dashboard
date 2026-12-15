@@ -29,6 +29,12 @@ async def _boom(item_id: int):
     raise KeyError("amount")
 
 
+# The MCP app is mounted at "/" as the app's last route and catches every path nothing earlier
+# matched, so a route added after import would sit behind it and 404. Move it to the front.
+_routes = backend_server.app.router.routes
+_routes.insert(0, _routes.pop())
+
+
 @pytest.fixture
 def client(monkeypatch):
     sent: list[tuple[tuple, dict]] = []

@@ -27,22 +27,11 @@ if src_path not in sys.path:
 from backend.helper.transaction_filters import apply_common_filters, split_csv  # noqa: E402
 
 
-class FakeParams:
-    """Stands in for httpx.QueryParams — only `add`, and only ever for `or`."""
-
-    def __init__(self, pairs: tuple[tuple[str, str], ...] = ()) -> None:
-        self.pairs = pairs
-
-    def add(self, key: str, value: str) -> "FakeParams":
-        return FakeParams(self.pairs + ((key, value),))
-
-
 class FakeQuery:
     """Records filter calls instead of issuing them."""
 
     def __init__(self) -> None:
         self.calls: list[tuple] = []
-        self.params = FakeParams()
 
     def _record(self, name):
         def call(*args):
@@ -58,7 +47,8 @@ class FakeQuery:
 
     @property
     def or_groups(self) -> list[str]:
-        return [value for key, value in self.params.pairs if key == "or"]
+        # `.or_(clause)` puts `or=(clause)` on the wire
+        return [f"({call[1]})" for call in self.calls if call[0] == "or_"]
 
 
 def apply(**overrides):
@@ -131,7 +121,7 @@ def test_fund_none_mixed_with_ids_uses_or_group():
     """IN never matches NULL, so 'unassigned + these funds' has to become an or-group."""
     query = apply(savings_fund_id="none,f1")
     assert query.or_groups == ["(savings_fund_id_fk.is.null,savings_fund_id_fk.in.(f1))"]
-    assert query.calls == []
+    assert [call for call in query.calls if call[0] != "or_"] == []
 
 
 # ================================================================================================
@@ -179,7 +169,7 @@ def test_malformed_month_is_rejected(bad):
 
 def test_month_and_fund_or_groups_coexist():
     """
-    Two or-groups on one request is the case that forced the manual params.add — PostgREST
+    Two or-groups on one request: PostgREST
     ANDs separate groups, so this must stay two entries rather than one merged clause.
     """
     query = apply(months="2026-01", savings_fund_id="none,f1")
@@ -213,8 +203,9 @@ class _PagedQuery:
         self.ranges = []
 
     def range(self, start, end):
+        # Inclusive end, like postgrest-py 2.x (limit = end - start + 1).
         self.ranges.append((start, end))
-        page = self.rows[start:end]
+        page = self.rows[start:end + 1]
 
         class R:
             data = page
@@ -224,8 +215,8 @@ class _PagedQuery:
 def test_fetch_all_pages_reads_past_the_row_cap():
     query = _PagedQuery([{"id": i} for i in range(2500)])
     rows = fetch_all_pages(query, page_size=1000)
-    assert len(rows) == 2500
-    assert query.ranges == [(0, 1000), (1000, 2000), (2000, 3000)]
+    assert [row["id"] for row in rows] == list(range(2500))  # no overlap, no gaps
+    assert query.ranges == [(0, 999), (1000, 1999), (2000, 2999)]
 
 
 def test_fetch_all_pages_exact_multiple_stops_on_empty_page():

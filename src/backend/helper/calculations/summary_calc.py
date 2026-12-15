@@ -147,12 +147,12 @@ def _fetch_summary_transactions(
         query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False).order(TRANSACTIONS_COLUMNS.ID.value, desc=False)
 
         # The summary now reads up to seven months at once; PostgREST caps one response at
-        # 1000 rows, so page through the result. postgrest 0.10.8 treats the END of range()
-        # as exclusive (it sends "Range: start-(end-1)"), so a page is range(offset, offset + size).
+        # 1000 rows, so page through the result. postgrest-py 2.x's range() end is inclusive,
+        # so a page is range(offset, offset + size - 1).
         rows: list[dict[Any, Any]] = []
         offset = 0
         while True:
-            response = query.range(offset, offset + _FETCH_PAGE_SIZE).execute()
+            response = query.range(offset, offset + _FETCH_PAGE_SIZE - 1).execute()
             batch = cast(list[dict[Any, Any]], response.data or [])
             rows.extend(batch)
             if len(batch) < _FETCH_PAGE_SIZE:
