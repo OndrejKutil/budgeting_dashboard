@@ -39,6 +39,12 @@ def _ensure_cache() -> None:
             _cache = {}
 
 
+def known_currencies() -> set[str]:
+    """Every currency that appears in a loaded rate pair (empty if rates couldn't be loaded)."""
+    _ensure_cache()
+    return {currency for pair in _cache for currency in pair}
+
+
 def get_rate(from_currency: str | None, to_currency: str | None) -> float:
     """
     Return the exchange rate to convert one unit of from_currency into to_currency.

@@ -425,3 +425,8 @@ class ClientErrorRequest(BaseModel):
     @classmethod
     def _truncate_version(cls, v: object) -> object:
         return v[:50] if isinstance(v, str) else v
+
+
+class OAuthConsentRequest(BaseModel):
+    """The user's answer on the OAuth consent page (an app such as Claude asking for access)."""
+    action: Literal["approve", "deny"] = Field(..., description="Grant or refuse the requested access")

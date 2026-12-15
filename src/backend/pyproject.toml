@@ -20,24 +20,26 @@ classifiers = [
 
 dependencies = [
     # FastAPI and server dependencies
-    "fastapi==0.104.1",
-    "uvicorn[standard]==0.24.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.31.1",
     # Rate limiting
     "slowapi>=0.1.9",
     # Environment variable management
     "python-dotenv==1.0.0",
     # JWT token handling
-    "PyJWT==2.8.0",
+    "PyJWT[crypto]>=2.10.1",
     # Supabase client for database operations
-    "supabase==1.0.4",
+    "supabase>=2.20",
     # Data validation and serialization
     "pydantic>=2.0.0",
     # HTTP client (dependency of supabase)
-    "httpx>=0.24.0",
+    "httpx>=0.27",
     # Form data handling
-    "python-multipart==0.0.6",
+    "python-multipart>=0.0.9",
     # Data manipulation
     "polars>=0.20.0",
+    # Date arithmetic (imported directly; supabase 1.x used to pull it in transitively)
+    "python-dateutil>=2.8",
     # Fix the missing type hints in some dependencies
     "types-python-dateutil",
     "groq>=1.6.0",
@@ -45,6 +47,8 @@ dependencies = [
     "cryptography>=42.0.0",
     # Reading .xlsx bank statements (statement import)
     "openpyxl>=3.1.0",
+    # MCP server (mcp_server/) exposing the user's data to Claude
+    "mcp>=2.3.0",
 ]
 
 # Install (from src/backend/):

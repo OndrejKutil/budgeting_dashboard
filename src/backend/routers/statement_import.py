@@ -275,7 +275,7 @@ def _sum_amounts(client, column: str, value: str, as_of: datetime.date) -> Decim
     total = Decimal(0)
     offset = 0
     while True:
-        batch = query.range(offset, offset + _FETCH_PAGE_SIZE).execute().data or []
+        batch = query.range(offset, offset + _FETCH_PAGE_SIZE - 1).execute().data or []
         total += sum((Decimal(str(r[TRANSACTIONS_COLUMNS.AMOUNT.value])) for r in batch), Decimal(0))
         if len(batch) < _FETCH_PAGE_SIZE:
             break

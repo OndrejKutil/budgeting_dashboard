@@ -14,6 +14,12 @@ PROJECT_URL : str = str(os.getenv("PROJECT_URL")) if os.getenv("PROJECT_URL") el
 ANON_KEY : str = str(os.getenv("ANON_KEY")) if os.getenv("ANON_KEY") else ""
 SERVICE_ROLE_KEY : str = str(os.getenv("SERVICE_ROLE_KEY")) if os.getenv("SERVICE_ROLE_KEY") else ""
 
+# Public URL of the MCP endpoint, e.g. https://api.example.com/mcp. Setting it turns on OAuth for
+# the MCP server (Supabase Auth is the authorization server) and allows that host past the MCP
+# transport's Host-header check. Empty = local development: no OAuth, the client sends the app's
+# own access token as a Bearer header, and only localhost is accepted.
+MCP_SERVER_URL : str = str(os.getenv("MCP_SERVER_URL")).strip().rstrip("/") if os.getenv("MCP_SERVER_URL") else ""
+
 # Inference provider for screenshot import. Provider-agnostic on purpose — no SDK is committed,
 # so these are whatever the chosen provider needs (httpx is already a dependency for REST calls).
 INFERENCE_API_KEY : str = str(os.getenv("INFERENCE_API_KEY")) if os.getenv("INFERENCE_API_KEY") else ""

@@ -1,5 +1,6 @@
 import { authApi } from '@/lib/api/endpoints';
 import { BudgetNative, NATIVE_OAUTH_CALLBACK_SCHEME, isNativeApp } from '@/lib/native/budgetNative';
+import { postLoginTarget } from '@/lib/post-login-redirect';
 
 export type OAuthProvider = 'github' | 'google';
 
@@ -17,7 +18,7 @@ export const OAUTH_REDIRECT_TARGET_KEY = 'oauth_redirect_target';
  */
 export async function startOAuthSignIn(provider: OAuthProvider): Promise<void> {
   const getUrl = provider === 'github' ? authApi.getGitHubOAuthUrl : authApi.getGoogleOAuthUrl;
-  sessionStorage.setItem(OAUTH_REDIRECT_TARGET_KEY, '/dashboard');
+  sessionStorage.setItem(OAUTH_REDIRECT_TARGET_KEY, postLoginTarget());
 
   if (!isNativeApp()) {
     const response = await getUrl();

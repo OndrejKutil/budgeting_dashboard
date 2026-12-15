@@ -59,8 +59,8 @@ def fetch_existing(client, account_id: str, date_from: datetime.date, date_to: d
     result: list[tuple[str, object]] = []
     offset = 0
     while True:
-        # postgrest 0.10.8 treats the end of range() as exclusive (see summary_calc.py).
-        batch = query.range(offset, offset + _FETCH_PAGE_SIZE).execute().data or []
+        # postgrest-py 2.x's range() end is inclusive (see summary_calc.py).
+        batch = query.range(offset, offset + _FETCH_PAGE_SIZE - 1).execute().data or []
         result.extend((r[TRANSACTIONS_COLUMNS.DATE.value], r[TRANSACTIONS_COLUMNS.AMOUNT.value]) for r in batch)
         if len(batch) < _FETCH_PAGE_SIZE:
             break

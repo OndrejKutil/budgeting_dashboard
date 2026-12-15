@@ -35,13 +35,11 @@ def add_or_group(query, clause: str):
     """
     Attach a PostgREST `or=(...)` group to a query.
 
-    supabase 1.0.4 pins a postgrest-py that predates `.or_()`, so the param is set by
-    hand. httpx's QueryParams.add appends rather than replaces, which matters: the month
-    and savings-fund filters can both need an or-group on the same request, and PostgREST
-    ANDs separate groups together — exactly the semantics we want between two filters.
+    postgrest-py's `.or_()` appends an `or=` param rather than replacing it, which matters:
+    the month and savings-fund filters can both need an or-group on the same request, and
+    PostgREST ANDs separate groups together — exactly the semantics we want between two filters.
     """
-    query.params = query.params.add("or", f"({clause})")
-    return query
+    return query.or_(clause)
 
 
 def month_or_clause(months: list[str]) -> str:
@@ -131,8 +129,8 @@ def apply_common_filters(
     return query
 
 
-# PostgREST caps one response at 1000 rows. postgrest 0.10.8 treats the END of range() as
-# exclusive (it sends "Range: start-(end-1)"), so a page is range(offset, offset + size).
+# PostgREST caps one response at 1000 rows. postgrest-py 2.x's range(start, end) is INCLUSIVE
+# (it sends limit = end - start + 1), so a page is range(offset, offset + size - 1).
 _PAGE_SIZE = 1000
 
 
@@ -147,7 +145,7 @@ def fetch_all_pages(query, page_size: int = _PAGE_SIZE) -> list[dict]:
     rows: list[dict] = []
     offset = 0
     while True:
-        batch = query.range(offset, offset + page_size).execute().data or []
+        batch = query.range(offset, offset + page_size - 1).execute().data or []
         rows.extend(batch)
         if len(batch) < page_size:
             return rows

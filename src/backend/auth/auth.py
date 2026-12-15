@@ -1,5 +1,6 @@
 import logging
 import pprint
+from typing import Any
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -94,6 +95,73 @@ async def get_supabase_refresh_token(
 # ================================================================================================
 
     
+def bearer_token(authorization: str) -> str:
+    """Strip an optional `Bearer ` prefix from an Authorization header value."""
+    if authorization.startswith("Bearer "):
+        return authorization.split(" ")[1]
+    return authorization
+
+
+# Supabase signs access tokens either with the legacy shared secret (HS256) or, once the project
+# has migrated to JWT signing keys, with an asymmetric key (ES256/RS256) whose public half is
+# published at the JWKS endpoint. Both must verify during and after the migration: tokens issued
+# before the rotation stay HS256 until they expire. The MCP server's OAuth tokens come from the
+# same Supabase Auth, so they verify the same way.
+ASYMMETRIC_ALGORITHMS = ["ES256", "RS256"]
+JWKS_URL = f"{PROJECT_URL}/auth/v1/.well-known/jwks.json"
+
+# Fetches the JWKS once and caches the keys (refetching when a token names an unknown key id,
+# i.e. after a rotation). Created lazily so importing this module never touches the network.
+_jwks_client: jwt.PyJWKClient | None = None
+
+
+def _get_jwks_client() -> jwt.PyJWKClient:
+    global _jwks_client
+    if _jwks_client is None:
+        _jwks_client = jwt.PyJWKClient(JWKS_URL, cache_keys=True, lifespan=600, timeout=10)
+    return _jwks_client
+
+
+def decode_access_token(access_token: str) -> dict[str, Any]:
+    """
+    Verify a Supabase access token's signature and expiry, and return its claims.
+
+    Framework-agnostic on purpose: raises PyJWT's own errors (`jwt.ExpiredSignatureError`,
+    a subclass of `jwt.InvalidTokenError`) so each caller maps them to its own protocol —
+    HTTP 498/401 in `get_current_user`, a tool error in the MCP server. If the JWKS can't be
+    fetched it raises `jwt.PyJWKClientConnectionError` (a `PyJWTError`, not an
+    `InvalidTokenError`): our outage, not a bad token.
+
+    Note: the first asymmetric token after startup (and after a rotation) fetches the JWKS
+    synchronously; every other call is served from the cache.
+    """
+    # The algorithm is read from the unverified header only to pick the key. The key then pins
+    # the algorithm: HS256 accepts only the shared secret, the others only a JWKS key, so a
+    # forged header can't make us verify an asymmetric token with the secret or vice versa.
+    algorithm = jwt.get_unverified_header(access_token).get("alg")
+
+    key: Any
+    if algorithm == "HS256":
+        if not SUPABASE_JWT_SECRET:
+            raise jwt.InvalidTokenError("HS256 token but no SUPABASE_JWT_SECRET configured")
+        key, algorithms = SUPABASE_JWT_SECRET, ["HS256"]
+    elif algorithm in ASYMMETRIC_ALGORITHMS:
+        key, algorithms = _get_jwks_client().get_signing_key_from_jwt(access_token).key, ASYMMETRIC_ALGORITHMS
+    else:
+        raise jwt.InvalidAlgorithmError(f"Unsupported token algorithm: {algorithm}")
+
+    # leeway allows for 5 seconds of clock difference between systems
+    # options parameter disables audience verification since Supabase handles this
+    claims: dict[str, Any] = jwt.decode(
+        access_token,
+        key,
+        algorithms=algorithms,
+        leeway=5,
+        options={"verify_aud": False},
+    )
+    return claims
+
+
 async def get_current_user(
         authorization: str = Depends(authorization_header)
 ):
@@ -106,21 +174,10 @@ async def get_current_user(
         )
     
 
-    if authorization.startswith("Bearer "):
-        access_token = authorization.split(" ")[1]
-    else:
-        access_token = authorization
+    access_token = bearer_token(authorization)
 
     try:
-        # leeway allows for 30 seconds of clock difference between systems
-        # options parameter disables audience verification since Supabase handles this
-        payload = jwt.decode(
-            access_token, 
-            SUPABASE_JWT_SECRET, 
-            algorithms=["HS256"],
-            leeway=5,
-            options={"verify_aud": False}
-        )
+        payload = decode_access_token(access_token)
 
     except jwt.ExpiredSignatureError as e:
         logger.error("JWT token expired")
@@ -129,6 +186,14 @@ async def get_current_user(
             status_code=498,  # Custom status code for token expired
             detail="Token expired",
             headers={"WWW-Authenticate": "Bearer", "X-Token-Status": "expired"}
+        )
+    except jwt.PyJWKClientConnectionError as e:
+        # Supabase's JWKS is unreachable: the token may be fine. A 401 here would make the
+        # frontend sign the user out, so report it as a temporary outage instead.
+        logger.error(f"Could not fetch Supabase JWKS: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not verify the session right now; try again shortly.",
         )
     except (PyJWTError, jwt.InvalidTokenError) as e:
         logger.error("JWT validation error")

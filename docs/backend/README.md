@@ -223,6 +223,7 @@ pytest                                  # tests + coverage
 | `PROJECT_URL`         | Supabase project URL                       |
 | `ANON_KEY`            | Supabase anon key                          |
 | `SERVICE_ROLE_KEY`    | Supabase service role key for account deletion |
+| `MCP_SERVER_URL`      | Public URL of the MCP endpoint (`https://<api-host>/mcp`). Set in production: turns on OAuth (Supabase Auth as authorization server) and allows that host past the MCP Host check. Empty locally. |
 | `SUPABASE_JWT_SECRET` | JWT verification secret                    |
 | `DEVELOPMENT_MODE`    | Flag for dev-specific behavior             |
 | `INFERENCE_API_KEY`   | Vision-model API key for `/screenshot-import` |

@@ -1,6 +1,7 @@
 # fastapi
 # logging
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +16,10 @@ from starlette.background import BackgroundTask
 from .helper import environment as env
 from .helper.errors import flatten_validation_errors, generate_error_id
 from .helper.notifications import alert_server_error
+
+# mcp server
+from .mcp_server.server import http_app as mcp_http_app
+from .mcp_server.server import server as mcp
 
 # ================================================================================================
 #                                   Settings and Configuration
@@ -48,7 +53,12 @@ ANON_KEY: str = env.ANON_KEY
 FRONTEND_URLS: list[str] = env.FRONTEND_URL
 
 # Initialize FastAPI app
-app : FastAPI = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with mcp.session_manager.run():   # mounted apps don't run their own startup,
+        yield                               # so the host app has to start the MCP one
+
+app : FastAPI = FastAPI(lifespan=lifespan)
 
 
 
@@ -134,6 +144,7 @@ from .routers import (  # noqa: E402
     login,
     monthly_analytics,
     net_worth,
+    oauth_consent,
     profile,
     recurring,
     savings_funds,
@@ -169,6 +180,7 @@ app.include_router(screenshot_import.router, prefix="/screenshot-import", tags=[
 app.include_router(statement_import.router, prefix="/statement-import", tags=["Statement Import"])
 app.include_router(trading212.router, prefix="/trading212", tags=["Trading212"])
 app.include_router(client_errors.router, prefix="/client-errors", tags=["Client Errors"])
+app.include_router(oauth_consent.router, prefix="/oauth", tags=["OAuth Consent"])
 
 
 # ================================================================================================
@@ -194,3 +206,5 @@ async def get_version(request: Request):
     return {"version": "1.0.0", "description": "Budgeting Dashboard Backend Server"}
 
 
+# Mount MCP server
+app.mount("/", mcp_http_app())

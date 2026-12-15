@@ -3,8 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from './auth-context';
 import { ensureFreshAccessToken, tokenManager, getErrorMessage, SESSION_EXPIRED_EVENT } from '@/lib/api/client';
 import { authApi } from '@/lib/api/endpoints';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { notify } from '@/lib/notify';
+import { rememberPostLoginTarget } from '@/lib/post-login-redirect';
 
 // The localStorage key the api client stores the access token under. Watched so a logout in one
 // tab propagates to the others.
@@ -154,12 +155,18 @@ import { useAuth } from './auth-context';
 export function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
+      // Pages reached from outside the app (an app asking for access via OAuth) must survive
+      // the detour through sign-in. Dashboard pages keep the old behaviour: land on /dashboard.
+      if (location.pathname.startsWith('/oauth/')) {
+        rememberPostLoginTarget(location.pathname + location.search);
+      }
       navigate('/auth/login', { replace: true });
     }
-  }, [isAuthenticated, isLoading, navigate]);
+  }, [isAuthenticated, isLoading, navigate, location.pathname, location.search]);
 
   if (isLoading) {
     return (

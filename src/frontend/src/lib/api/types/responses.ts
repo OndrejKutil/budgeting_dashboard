@@ -517,3 +517,23 @@ export interface ImportBatchDeleteResponse {
     message: string;
     data: { transactions_deleted: number };
 }
+
+/**
+ * A pending OAuth authorization (an app such as Claude asking to connect), for /oauth/consent.
+ * Mirrors backend `OAuthAuthorizationResponse`. When the user already approved this app, only
+ * `redirect_url` is set: go there without asking.
+ */
+export interface OAuthAuthorizationResponse {
+    redirect_url: string | null;
+    authorization_id: string | null;
+    client_name: string | null;
+    client_uri: string | null;
+    client_logo_uri: string | null;
+    redirect_uri: string | null;
+    scopes: string[];
+}
+
+/** Where to send the user after approving or denying. Mirrors backend `OAuthConsentResponse`. */
+export interface OAuthConsentResponse {
+    redirect_url: string;
+}

@@ -30,10 +30,14 @@ def get_db_client(access_token: str | None = None) -> Client:
         raise OSError('Missing environment variables for database connection.')
     
     # Disable auto_refresh_token - the frontend is responsible for token refresh
-    # This prevents the backend from rotating tokens without the frontend knowing
+    # This prevents the backend from rotating tokens without the frontend knowing.
+    # flow_type="implicit": supabase-py 2.x defaults to PKCE, which would make OAuth and
+    # password-reset links return `?code=` (needing a verifier this throwaway client never
+    # keeps) instead of the `#access_token=` fragment the frontend's AuthCallback reads.
     options = ClientOptions(
         auto_refresh_token=False,
-        persist_session=False
+        persist_session=False,
+        flow_type="implicit",
     )
     
     client: Client = create_client(project_url, anon_key, options=options)
@@ -73,7 +77,8 @@ def get_service_db_client() -> Client:
 
     options = ClientOptions(
         auto_refresh_token=False,
-        persist_session=False
+        persist_session=False,
+        flow_type="implicit",
     )
 
     return create_client(project_url, service_role_key, options=options)

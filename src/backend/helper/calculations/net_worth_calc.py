@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from ..columns import ACCOUNTS_COLUMNS, TRANSACTIONS_COLUMNS
+from ..transaction_filters import fetch_all_pages
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +22,18 @@ def calculate_net_worth_timeline(
     (i.e. full history mode).  All transactions up to end_date are always fetched so
     the cumulative balance is accurate regardless of the display window.
     """
-    tx_resp = db_client.table("fct_transactions").select(
-        f"{TRANSACTIONS_COLUMNS.ACCOUNT_ID.value},"
-        f"{TRANSACTIONS_COLUMNS.AMOUNT.value},"
-        f"{TRANSACTIONS_COLUMNS.DATE.value},"
-        f"{TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value}"
-    ).lte(TRANSACTIONS_COLUMNS.DATE.value, end_date.isoformat()).execute()
+    # Paged past PostgREST's 1000-row cap (ordered by id so pages never overlap); a single
+    # .execute() made net worth the running sum of only the first 1000 transactions.
+    tx_rows = fetch_all_pages(
+        db_client.table("fct_transactions").select(
+            f"{TRANSACTIONS_COLUMNS.ACCOUNT_ID.value},"
+            f"{TRANSACTIONS_COLUMNS.AMOUNT.value},"
+            f"{TRANSACTIONS_COLUMNS.DATE.value},"
+            f"{TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value}"
+        )
+        .lte(TRANSACTIONS_COLUMNS.DATE.value, end_date.isoformat())
+        .order(TRANSACTIONS_COLUMNS.ID.value)
+    )
 
     acct_resp = db_client.table("dim_accounts").select(
         f"{ACCOUNTS_COLUMNS.ID.value},{ACCOUNTS_COLUMNS.CURRENCY.value}"
@@ -34,7 +41,7 @@ def calculate_net_worth_timeline(
 
     resolved_start = start_date  # may still be None; resolved below after we have data
 
-    if not tx_resp.data:
+    if not tx_rows:
         effective_start = resolved_start or end_date
         days = (end_date - effective_start).days + 1
         dates = [(effective_start + timedelta(days=i)).isoformat() for i in range(days)]
@@ -47,7 +54,7 @@ def calculate_net_worth_timeline(
 
     from ..exchange_rates import get_rate
 
-    df = pl.from_dicts(tx_resp.data).with_columns(
+    df = pl.from_dicts(tx_rows).with_columns(
         pl.col(TRANSACTIONS_COLUMNS.DATE.value).str.to_date().alias(TRANSACTIONS_COLUMNS.DATE.value)
     )
 
