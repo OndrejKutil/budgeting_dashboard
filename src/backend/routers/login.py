@@ -6,10 +6,10 @@ from typing import Literal
 import fastapi
 import httpx
 from fastapi import APIRouter, Depends, Request, status
-from gotrue.errors import AuthApiError
 
 # supabase client
 from supabase.client import Client
+from supabase_auth.errors import AuthApiError
 
 # auth dependencies
 from ..auth.auth import api_key_auth, get_current_user
@@ -224,14 +224,20 @@ async def reset_password(
     The access token is provided in the URL fragment when user clicks the reset link.
     """
     try:
-        supabase_client: Client = get_db_client()
-        
-        # Update the user's password using the access token from the reset link.
-        # Supabase will validate the token; if it is invalid or expired, this call will fail.
-        supabase_client.auth.update_user(
-            {"password": body.new_password},
-            access_token=body.access_token,
-        )
+        # Update the password via GoTrue's REST API, authorised by the access token from the
+        # reset link. supabase-auth 2.x's `auth.update_user()` only works on a client holding a
+        # full session (it has no access_token argument), and the reset link gives us no
+        # refresh token to build one. GoTrue validates the token; invalid/expired → 4xx.
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.put(
+                f"{env.PROJECT_URL}/auth/v1/user",
+                json={"password": body.new_password},
+                headers={
+                    "apikey": env.ANON_KEY,
+                    "Authorization": f"Bearer {body.access_token}",
+                },
+            )
+        response.raise_for_status()
         
         return MessageResponse(
             success=True,
