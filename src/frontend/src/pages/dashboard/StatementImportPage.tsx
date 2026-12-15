@@ -1,36 +1,32 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheet, Info, ShieldCheck } from 'lucide-react';
+import { Info, ShieldCheck } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/ui/empty-state';
 import { CreateAccountDialog } from '@/components/CreateAccountDialog';
 import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { useUser } from '@/contexts/user-context';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { accountsApi, categoriesApi, statementImportApi } from '@/lib/api/endpoints';
 import type { StatementCommitData, StatementMapping, StatementPreviewData } from '@/lib/api/types';
+import { BackLink, YourImportsLink } from '@/components/import/ImportNav';
+import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { DoneStep } from './statement-import/DoneStep';
 import { MappingStep } from './statement-import/MappingStep';
-import { PastImports } from './statement-import/PastImports';
 import { ReviewStep } from './statement-import/ReviewStep';
 import { UploadStep } from './statement-import/UploadStep';
 
 const FEATURE_KEY = 'statement_import';
-const USE_AI_STORAGE_KEY = 'statement-import-use-ai';
-
-const readStoredUseAi = () => {
-  try {
-    return localStorage.getItem(USE_AI_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-};
 
 type Phase = 'upload' | 'mapping' | 'review' | 'done';
 
+/**
+ * /dashboard/import/statement: the do-it-yourself import, open to everyone. The statement_import
+ * feature flag only adds the "Suggest categories with AI" switch; without it, categories come from
+ * the user's own past choices and nothing is sent to a model.
+ */
 export default function StatementImportPage() {
   const { t } = useUser();
-  const { enabled, isLoading: flagLoading } = useFeatureFlag(FEATURE_KEY);
+  const { enabled: aiEnabled, isLoading: flagLoading } = useFeatureFlag(FEATURE_KEY);
   const queryClient = useQueryClient();
 
   const [phase, setPhase] = useState<Phase>('upload');
@@ -43,8 +39,6 @@ export default function StatementImportPage() {
   const [sentMapping, setSentMapping] = useState<StatementMapping | null>(null);
   // The account the preview was run for (the user's choice, or the one just created).
   const [previewAccountId, setPreviewAccountId] = useState('');
-  // "Suggest categories with AI": remembered between visits.
-  const [useAi, setUseAi] = useState(readStoredUseAi);
   const [createOpen, setCreateOpen] = useState(false);
   const [result, setResult] = useState<StatementCommitData | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -52,26 +46,15 @@ export default function StatementImportPage() {
   const { data: accounts = [], isLoading: accountsLoading } = useQuery({
     queryKey: ['accounts'],
     queryFn: async () => (await accountsApi.getAll()).data || [],
-    enabled,
   });
   const { data: categories = [], isLoading: categoriesLoading } = useQuery({
     queryKey: ['categories'],
     queryFn: async () => (await categoriesApi.getAll()).data || [],
-    enabled,
   });
 
   const activeAccounts = useMemo(() => accounts.filter((a) => a.account_is_active !== false), [accounts]);
   const accountId = chosenAccountId || (activeAccounts.length === 1 ? activeAccounts[0].accounts_id_pk : '');
   const reviewAccount = accounts.find((a) => a.accounts_id_pk === previewAccountId);
-
-  const changeUseAi = (value: boolean) => {
-    setUseAi(value);
-    try {
-      localStorage.setItem(USE_AI_STORAGE_KEY, String(value));
-    } catch {
-      // Storage unavailable: the choice just is not remembered.
-    }
-  };
 
   const reset = () => {
     setPhase('upload');
@@ -86,7 +69,8 @@ export default function StatementImportPage() {
 
   const previewMutation = useMutation({
     mutationFn: (vars: { accountId: string; mapping: StatementMapping | null }) =>
-      statementImportApi.preview({ file: file as File, accountId: vars.accountId || undefined, mapping: vars.mapping, useAi }),
+      // Never AI here: the review step offers it as a button (flagged users only).
+      statementImportApi.preview({ file: file as File, accountId: vars.accountId || undefined, mapping: vars.mapping, useAi: false }),
     onSuccess: (body, vars) => {
       const data = body.data;
       setErrorMessage(null);
@@ -148,19 +132,6 @@ export default function StatementImportPage() {
     );
   }
 
-  if (!enabled) {
-    return (
-      <div>
-        {title}
-        <EmptyState
-          icon={<FileSpreadsheet className="h-8 w-8 text-muted-foreground" />}
-          title={t('pages.statementImport.notEnabledTitle')}
-          description={t('pages.statementImport.notEnabledDescription')}
-        />
-      </div>
-    );
-  }
-
   const loadingData = accountsLoading || categoriesLoading;
   const isReading = previewMutation.isPending && phase !== 'mapping';
 
@@ -168,8 +139,13 @@ export default function StatementImportPage() {
     <div>
       <header className="grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:items-start">
         <div>
-          {title}
+          <BackLink to={IMPORT_PATH} label={t('pages.imports.title')} />
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            {title}
+            <YourImportsLink />
+          </div>
           <p className="mt-1 max-w-[65ch] text-[0.8125rem] text-muted-foreground">{t('pages.statementImport.description')}</p>
+          {aiEnabled && (
           <p className="mt-3 flex max-w-[65ch] gap-2 text-[0.8125rem] text-muted-foreground">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
@@ -179,6 +155,7 @@ export default function StatementImportPage() {
               </a>
             </span>
           </p>
+          )}
         </div>
         {/* Why the import simplifies things, shown before any work; the opening-balances step
             repeats it with the actual date, next to the fields it explains. */}
@@ -209,13 +186,10 @@ export default function StatementImportPage() {
                   setFile(next);
                   setErrorMessage(null);
                 }}
-                useAi={useAi}
-                onUseAiChange={changeUseAi}
                 onContinue={() => readFile(null)}
                 isReading={isReading}
                 errorMessage={errorMessage}
               />
-              {!isReading && <PastImports accounts={accounts} />}
             </>
           )}
 
@@ -242,6 +216,12 @@ export default function StatementImportPage() {
               fileName={file.name}
               categories={categories}
               onBack={reset}
+              onSuggestWithAi={
+                aiEnabled
+                  ? async () =>
+                      (await statementImportApi.preview({ file, accountId: previewAccountId, mapping: sentMapping, useAi: true })).data
+                  : undefined
+              }
               onCommitted={(data) => {
                 setResult(data);
                 setPhase('done');

@@ -2,7 +2,6 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Calendar,
   CircleDollarSign,
-  FileSpreadsheet,
   GitFork,
   Landmark,
   LayoutDashboard,
@@ -36,7 +35,13 @@ export interface NavGroup {
 export const TRANSACTIONS_PATH = '/dashboard/transactions';
 export const RECURRING_PATH = '/dashboard/recurring';
 export const PROFILE_PATH = '/dashboard/profile';
+// Import: one entry point (reached from Profile and the empty Accounts / Transactions pages, not
+// the menu), the AI and do-it-yourself paths, and the list of past imports.
+export const IMPORT_PATH = '/dashboard/import';
+export const AI_IMPORT_PATH = '/dashboard/import/ai';
 export const STATEMENT_IMPORT_PATH = '/dashboard/import/statement';
+export const SCREENSHOT_IMPORT_PATH = '/dashboard/import/screenshot';
+export const IMPORTS_HISTORY_PATH = '/dashboard/import/history';
 
 export const overviewItem: NavItem = { labelKey: 'nav.overview', href: '/dashboard', icon: LayoutDashboard };
 export const transactionsItem: NavItem = { labelKey: 'nav.transactions', href: TRANSACTIONS_PATH, icon: Receipt };
@@ -76,8 +81,7 @@ export const navGroups: readonly NavGroup[] = [
     labelKey: 'nav.tools',
     items: [
       // Gated items only appear when their feature flag is on for this user.
-      { labelKey: 'nav.screenshotImport', href: '/dashboard/import/screenshot', icon: ScanLine, flag: 'screenshot_import' },
-      { labelKey: 'nav.statementImport', href: STATEMENT_IMPORT_PATH, icon: FileSpreadsheet, flag: 'statement_import' },
+      { labelKey: 'nav.screenshotImport', href: SCREENSHOT_IMPORT_PATH, icon: ScanLine, flag: 'screenshot_import' },
       { labelKey: 'nav.trading212', href: '/dashboard/trading212', icon: LineChart, flag: 't212_integration' },
       { labelKey: 'nav.investingCalculator', href: '/dashboard/investing-calculator', icon: Landmark },
       { labelKey: 'nav.dividendCalculator', href: '/dashboard/dividend-calculator', icon: CircleDollarSign },

@@ -19,6 +19,8 @@ const TRANSACTION_DERIVED_KEYS = [
   'emergency-fund',
   // Each auto-post notification embeds its transaction; deleting the transaction removes it.
   'recurring-notifications',
+  // The import list (Import -> Your imports): every import writes transactions, undo deletes them.
+  'imports',
 ] as const;
 
 /**

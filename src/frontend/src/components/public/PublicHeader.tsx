@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 
 const PUBLIC_NAV = [
   { to: '/how-it-works', label: 'How it works' },
+  { to: '/ai', label: 'AI assistant' },
   { to: '/faq', label: 'FAQ' },
   { to: '/about', label: 'About' },
 ] as const;

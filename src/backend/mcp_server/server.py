@@ -6,23 +6,29 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
 from ..helper import environment as env
+from . import prompts
 from .auth import SupabaseTokenVerifier
-from .tools import analytics, categories, lookups, recurring, transactions, whoami
+from .guide import GuideTopic, guide_text
+from .tools import analytics, categories, imports, lookups, recurring, setup, transactions, whoami
+from .tools._common import READ_ONLY
 
 # Sent to the client once, at connection time: context that applies to every tool, so it
 # doesn't have to be repeated in each tool's description.
 INSTRUCTIONS = """\
-Read-only access to the user's personal budgeting data (Budgeting Dashboard).
+Access to the user's personal budgeting data (Budgeting Dashboard): read it, and import
+transactions (for example from a bank statement the user gives you).
 
-- Amounts on transactions are signed: negative = money out, positive = money in.
-- Each account has its own currency. Tools that total or compare amounts take a `currency`
-  (default CZK) and convert with daily exchange rates.
-- Categories have a type (income, expense, saving, transfer, investment, exclude). Transfers
-  and 'exclude' are movements between the user's own accounts, not real spending.
-- Filters take IDs: look them up with list_categories, list_accounts, list_savings_funds and
-  list_tags first.
-- For totals and breakdowns use summarize_transactions or the overview tools; use
-  search_transactions only to look at individual transactions.
+- Amounts are signed: negative = money out, positive = money in, in the account's currency.
+  Tools that total amounts take a `currency` (default CZK) and convert with daily rates.
+- Category types decide where money counts; exclude-type rows (moves between own accounts,
+  starting balances) are neither income nor spending.
+- Filters and imports take IDs: look them up with list_categories, list_accounts,
+  list_savings_funds and list_tags.
+- For totals use summarize_transactions or the overview tools; search_transactions is for
+  looking at individual transactions.
+- Before recording anything, read get_guide('import') and ask the user: which account, what to
+  create, how to treat transfers and balances. Create accounts or categories, and finish an
+  import, only after the user said yes. get_guide explains funds, transfers, balances and budgets.
 """
 
 
@@ -100,6 +106,19 @@ lookups.register(server)
 transactions.register(server)
 analytics.register(server)
 recurring.register(server)
+setup.register(server)
+imports.register(server)
+prompts.register(server)
+
+
+@server.tool(annotations=READ_ONLY)
+def get_guide(topic: GuideTopic) -> str:
+    """
+    How Budgeting Dashboard works, for one topic: overview, categories (types and matching
+    merchants), funds (savings goals), transfers (between own accounts), balances (starting
+    balances), budgets, import (the steps for importing a statement). Read before recording data.
+    """
+    return guide_text(topic)
 
 
 @server.tool()

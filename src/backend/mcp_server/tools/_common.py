@@ -14,9 +14,14 @@ from ..auth import McpUser
 
 logger = logging.getLogger(__name__)
 
-# Every tool so far only reads (readOnlyHint on the wire). openWorldHint=False: it touches only the user's own data,
-# not the open internet. Clients may use these hints to skip confirmation prompts.
+# Hints for the client (readOnlyHint etc. on the wire). openWorldHint=False everywhere: tools touch
+# only the user's own data, not the open internet. Clients use them to decide when to ask the user
+# before running a tool: read-only tools may run freely, the others ask first.
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+# Adds data without changing or removing anything that exists.
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+# Removes data (undoing an import).
+DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
 
 DEFAULT_CURRENCY = "CZK"
 

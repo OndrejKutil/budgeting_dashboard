@@ -148,7 +148,8 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 | `net_worth`          | `/net-worth`   | Net-worth chart data                       |
 | `features`           | `/features`    | Per-user feature flags (read-only)         |
 | `screenshot_import`  | `/screenshot-import` | Screenshot → draft transactions (flag-gated) |
-| `statement_import`   | `/statement-import` | Bank statement CSV/XLSX → reviewed transactions, past imports, undo (flag-gated; rules in `helper/statement_import/`) |
+| `statement_import`   | `/statement-import` | Bank statement CSV/XLSX → reviewed transactions (open to all; the flag gates only AI category suggestions; rules in `helper/statement_import/`) |
+| `imports`            | `/imports`          | Past imports of every kind (file, screenshot, AI app) and undo |
 
 > The auto-generated OpenAPI at `/docs` (Swagger) and `/redoc` is the canonical, always
 > up-to-date endpoint reference — there is no hand-maintained endpoint list.
@@ -159,7 +160,8 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 
 `/statement-import/preview` parses a bank export into draft rows and writes nothing; `/commit`
 saves the reviewed rows as one `fct_import_batches` batch (all rows in one insert, the batch row
-deleted again if that fails); `DELETE /batches/{id}` is undo. Parsing lives in
+deleted again if that fails). Listing and undo are `/imports` (`routers/imports.py`), shared with
+screenshot and AI imports; batch and balance helpers are in `helper/imports.py`. Parsing lives in
 `helper/statement_import/` (`reader` → `mapping` presets → `normalize` → `duplicates` →
 `suggest`). A bank preset is only added from a real export. The suggestion call sends the model
 merchant text, direction, kind and short scrubbed messages only -- never amounts, dates or
@@ -167,6 +169,18 @@ account numbers. Its failure never fails the preview (`suggestions_available: fa
 switch the model off per import (`use_ai=false`), and transfers to the account holder's own name are
 never sent. Commit can also book savings-fund opening balances (`fund_balances`). Spec:
 [`docs/specs/statement-import.md`](../specs/statement-import.md).
+
+### AI import over MCP
+
+An AI app connected to the MCP server imports with `start_import` → `add_import_rows` (≤ 500 rows
+a call, every ID checked against the user's own) → `finish_import`, which checks the row count
+and total the AI says it sent, skips rows already in the ledger (account, date, amount, one for
+one), adds starting-balance and fund-opening rows, and commits. Rows wait in
+`fct_import_staged_rows` until then, so a half-sent import never shows in balances; pending
+batches older than 24 h are cleared on the next `start_import`. `create_account` and
+`create_category` add what the user agreed to. `get_guide(topic)` (`mcp_server/guide.py`)
+explains the app's money model to the AI, and `mcp_server/prompts.py` offers ready-made prompts
+(import a statement, review a month, plan a budget, tidy categories).
 
 ## Schemas
 

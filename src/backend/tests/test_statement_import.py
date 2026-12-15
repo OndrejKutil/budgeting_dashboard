@@ -52,6 +52,7 @@ from backend.helper.statement_import.suggest import (  # noqa: E402
     parse_model_answer,
     scrub,
 )
+from backend.routers import imports as imports_router  # noqa: E402
 from backend.routers import statement_import as router_module  # noqa: E402
 from backend.schemas.base import FieldSource, StatementMapping  # noqa: E402
 from backend.schemas.requests import StatementCommitRequest  # noqa: E402
@@ -666,6 +667,7 @@ def endpoints(monkeypatch):
     monkeypatch.setattr(router_module, "is_feature_enabled", lambda token, key: True)
     db = _FakeDB()
     monkeypatch.setattr(router_module, "get_db_client", lambda token: db)
+    monkeypatch.setattr(imports_router, "get_db_client", lambda token: db)
     return db
 
 
@@ -814,7 +816,7 @@ async def test_commit_skips_zero_adjustment(endpoints):
 async def test_undo_deletes_transactions_then_batch(endpoints):
     result = await router_module.commit_statement(request=_request(), payload=_commit_request(), user=USER, api_key="k")
     batch_id = result.data.batch.import_batch_id_pk
-    undo = await router_module.undo_batch(request=_request(), batch_id=batch_id, user=USER, api_key="k")
+    undo = await imports_router.undo_import(request=_request(), batch_id=batch_id, user=USER, api_key="k")
     assert undo.data.transactions_deleted == 2
     assert endpoints.transactions == [] and endpoints.batches == []
     tx_delete = endpoints.log.index(("fct_transactions", "delete"))
@@ -825,7 +827,7 @@ async def test_undo_deletes_transactions_then_batch(endpoints):
 async def test_undo_unknown_batch_is_404(endpoints):
     for batch_id in ("not-a-uuid", "22222222-2222-2222-2222-222222222222"):
         with pytest.raises(fastapi.HTTPException) as exc:
-            await router_module.undo_batch(request=_request(), batch_id=batch_id, user=USER, api_key="k")
+            await imports_router.undo_import(request=_request(), batch_id=batch_id, user=USER, api_key="k")
         assert exc.value.status_code == 404
 
 
@@ -898,17 +900,20 @@ async def test_preview_foreign_account_is_404(endpoints):
     assert exc.value.status_code == 404
 
 
-async def test_feature_flag_off_is_403_everywhere(endpoints, monkeypatch):
+async def test_feature_flag_only_gates_the_ai(endpoints, monkeypatch):
+    """Statement import is open to everyone; without the flag nothing is sent to the model."""
     monkeypatch.setattr(router_module, "is_feature_enabled", lambda token, key: False)
-    calls = [
-        router_module.preview_statement(request=_request(), file=_upload(b"x"), account_id=None, mapping=None,
-                                        user=USER, api_key="k"),
-        router_module.commit_statement(request=_request(), payload=_commit_request(), user=USER, api_key="k"),
-        router_module.list_batches(request=_request(), user=USER, api_key="k"),
-        router_module.undo_batch(request=_request(), batch_id="11111111-1111-1111-1111-111111111111",
-                                 user=USER, api_key="k"),
-    ]
-    for call in calls:
-        with pytest.raises(fastapi.HTTPException) as exc:
-            await call
-        assert exc.value.status_code == 403
+    monkeypatch.setattr(router_module, "_load_history", lambda token: MerchantHistory([]))
+
+    def no_model():
+        raise AssertionError("the model must not be called without the flag")
+
+    monkeypatch.setattr(router_module, "get_llm_client", no_model)
+    result = await router_module.preview_statement(
+        request=_request(), file=_upload(_csv_bytes(RB_HEADER, RB_ROWS)), account_id="11111111-0000-0000-0000-000000000000",
+        mapping=None, use_ai=True, user=USER, api_key="k",
+    )
+    assert result.data.ai_skipped is True
+    commit = await router_module.commit_statement(request=_request(), payload=_commit_request(), user=USER, api_key="k")
+    assert commit.data.rows_written == 2
+    assert endpoints.batches[0]["source"] == "file"

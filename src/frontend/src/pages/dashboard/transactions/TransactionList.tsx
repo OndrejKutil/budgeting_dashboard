@@ -17,7 +17,7 @@ import { useUser } from '@/contexts/user-context';
 import type { Account, Category, SavingsFund, Transaction } from '@/lib/api/types';
 import { formatMoney } from '@/lib/currency';
 import { cn } from '@/lib/utils';
-import { STATEMENT_IMPORT_PATH } from '@/components/layout/nav-config';
+import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { groupByDay, localDateKey, typeColor } from './helpers';
 
 interface TransactionListProps {
@@ -288,7 +288,7 @@ export function TransactionList({
         title={t('pages.transactions.noTransactionsTitle')}
         description={t('pages.transactions.noTransactionsDescription')}
         action={{ label: t('pages.transactions.add'), onClick: onAdd }}
-        secondaryAction={showImportLink ? { label: t('pages.statementImport.importFromBank'), to: STATEMENT_IMPORT_PATH } : undefined}
+        secondaryAction={showImportLink ? { label: t('pages.statementImport.importFromBank'), to: IMPORT_PATH } : undefined}
       />
     );
   }

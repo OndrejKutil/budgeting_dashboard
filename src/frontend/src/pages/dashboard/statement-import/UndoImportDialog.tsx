@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { useUser } from '@/contexts/user-context';
 import { notify } from '@/lib/notify';
 import { getErrorMessage } from '@/lib/api/client';
-import { statementImportApi } from '@/lib/api/endpoints';
+import { importsApi } from '@/lib/api/endpoints';
 import type { ImportBatchData } from '@/lib/api/types';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { pluralKey } from './helpers';
@@ -25,17 +25,15 @@ interface UndoImportDialogProps {
   onUndone: (batch: ImportBatchData) => void;
 }
 
-/** Confirmation for undoing an import. Shared by the done screen and the past-imports list. */
+/** Confirmation for undoing an import. Shared by the done screen and the Your imports page. */
 export function UndoImportDialog({ batch, onClose, onUndone }: UndoImportDialogProps) {
   const { t, locale, formatNumber } = useUser();
   const queryClient = useQueryClient();
 
   const undoMutation = useMutation({
-    mutationFn: (id: string) => statementImportApi.undo(id),
+    mutationFn: (id: string) => importsApi.undo(id),
     onSuccess: (body, id) => {
       invalidateTransactionData(queryClient);
-      queryClient.invalidateQueries({ queryKey: ['statement-import', 'batches'] });
-      queryClient.invalidateQueries({ queryKey: ['funds'] });
       notify.success(t('pages.statementImport.undone'), { description: t(pluralKey(locale, body.data.transactions_deleted, 'pages.statementImport.undoneDescription'), {
           count: formatNumber(body.data.transactions_deleted),
         }) });

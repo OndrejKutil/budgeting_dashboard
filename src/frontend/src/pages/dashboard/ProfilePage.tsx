@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTheme } from 'next-themes';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, Download, Loader2, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -26,6 +26,9 @@ import { authApi, exportApi, profileApi } from '@/lib/api/endpoints';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { LOCALE_LABELS, LOCALES, type AppLocale } from '@/lib/i18n';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
+import { IMPORT_PATH } from '@/components/layout/nav-config';
+import { CopyButton } from '@/components/import/CopyButton';
+import { AI_PAGE_PATH, MCP_SERVER_URL } from '@/lib/mcp';
 import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
 import { isNativeApp } from '@/lib/native/budgetNative';
@@ -49,20 +52,25 @@ const GoogleIcon = ({ className }: { className?: string }) => (
 
 const OAUTH_REDIRECT_TARGET_KEY = 'oauth_redirect_target';
 
+/** The MCP server's ready-made prompts (backend mcp_server/prompts.py), as AI apps list them. */
+const MCP_PROMPTS = ['Import a bank statement', 'Review a month', 'Plan a budget', 'Tidy up my categories'];
+
 /** A settings section: heading over a strong hairline, then its rows. */
 function Section({
+  id,
   title,
   description,
   tone,
   children,
 }: {
+  id?: string;
   title: string;
   description: string;
   tone?: 'danger';
   children: ReactNode;
 }) {
   return (
-    <section className="mt-14">
+    <section id={id} className="mt-14 scroll-mt-28">
       <div className="border-b border-foreground/30 pb-3">
         <h2 className={cn('text-[1.125rem] font-medium tracking-[-0.01em]', tone === 'danger' && 'text-destructive')}>
           {title}
@@ -571,6 +579,8 @@ export default function ProfilePage() {
         </Row>
       </Section>
 
+      <AiAssistantSection />
+
       <Section title={t('profile.dataManagement')} description={t('profile.dataManagementDescription')}>
         <Row label={t('profile.exportTransactions')} hint={t('profile.exportDescription')}>
           <Button variant="outline" onClick={() => void handleExport()} disabled={isExporting} className="h-10 px-4">
@@ -578,8 +588,10 @@ export default function ProfilePage() {
             {isExporting ? t('profile.exporting') : t('profile.exportCsv')}
           </Button>
         </Row>
-        <Row label={t('profile.importTransactions')} hint={t('profile.importDescription')} muted>
-          <span className="text-[0.8125rem] text-muted-foreground">{t('common.comingSoon')}</span>
+        <Row label={t('profile.importTransactions')} hint={t('profile.importDescription')}>
+          <Button asChild variant="outline" className="h-10 px-4">
+            <Link to={IMPORT_PATH}>{t('profile.importOpen')}</Link>
+          </Button>
         </Row>
       </Section>
 
@@ -654,5 +666,49 @@ export default function ProfilePage() {
         </Row>
       </Section>
     </div>
+  );
+}
+
+
+/**
+ * Profile -> AI assistant: how to connect an AI app to the MCP server. Linked from the public
+ * /ai page and the AI import page as /dashboard/profile#ai-assistant, so it scrolls itself into
+ * view when opened that way.
+ */
+function AiAssistantSection() {
+  const { t } = useUser();
+
+  useEffect(() => {
+    if (window.location.hash === '#ai-assistant') {
+      document.getElementById('ai-assistant')?.scrollIntoView({ block: 'start' });
+    }
+  }, []);
+
+  return (
+    <Section id="ai-assistant" title={t('profile.aiAssistant')} description={t('profile.aiAssistantDescription')}>
+      <Row label={t('profile.aiAddress')} hint={t('profile.aiAddressHint')}>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <code className="break-all rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-left font-mono text-[0.8125rem]">
+            {MCP_SERVER_URL}
+          </code>
+          <CopyButton text={MCP_SERVER_URL} label={t('pages.imports.copy')} />
+        </div>
+      </Row>
+      <Row label={t('profile.aiPrompts')} hint={t('profile.aiPromptsHint')}>
+        <div className="flex flex-wrap gap-2 sm:justify-end">
+          {MCP_PROMPTS.map((prompt) => (
+            <span key={prompt} className="rounded-full border border-border px-3 py-1.5 text-[0.8125rem]">
+              {prompt}
+            </span>
+          ))}
+        </div>
+      </Row>
+      <Row label={t('profile.aiDisconnect')} hint={t('profile.aiDisconnectHint')} />
+      <p className="pt-4 text-sm">
+        <Link to={AI_PAGE_PATH} className="underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
+          {t('profile.aiMore')}
+        </Link>
+      </p>
+    </Section>
   );
 }

@@ -42,6 +42,8 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { useUser } from '@/contexts/user-context';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { CategorySelectItems } from '@/components/import/CategorySelectItems';
+import { BackLink, YourImportsLink } from '@/components/import/ImportNav';
+import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { FieldStatus } from '@/components/import/FieldStatus';
 
 const FEATURE_KEY = 'screenshot_import';
@@ -501,23 +503,39 @@ export default function ScreenshotImportPage() {
   return (
     <div>
       <header>
-        {title}
-        <p className="mt-1 max-w-[65ch] text-[0.8125rem] text-muted-foreground">{t('pages.screenshotImport.description')}</p>
-        {/* Data-handling disclosure: what leaves the app before the user uploads anything. Links open in a
-            new tab so a chosen screenshot and typed instructions aren't lost. */}
-        <p className="mt-3 flex max-w-[65ch] gap-2 text-[0.8125rem] text-muted-foreground">
-          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            {t('pages.screenshotImport.dataNotice')}{' '}
-            <a href="/privacy#screenshot-import" target="_blank" rel="noreferrer" className="text-foreground underline decoration-foreground/30 underline-offset-4">
-              {t('pages.screenshotImport.dataNoticeLink')}
-            </a>
-            {' · '}
-            <a href="https://console.groq.com/docs/your-data" target="_blank" rel="noreferrer" className="text-foreground underline decoration-foreground/30 underline-offset-4">
-              {t('pages.screenshotImport.providerPolicyLink')}
-            </a>
-          </span>
-        </p>
+        <BackLink to={IMPORT_PATH} label={t('pages.imports.title')} />
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          {title}
+          <YourImportsLink />
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="max-w-[65ch] text-[0.8125rem] text-muted-foreground">{t('pages.screenshotImport.description')}</p>
+          {/* Data-handling disclosure, one click away: what leaves the app before the user uploads
+              anything. Links open in a new tab so a chosen screenshot and typed instructions aren't lost. */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('pages.screenshotImport.dataNoticeButton')}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] text-[0.8125rem] leading-relaxed text-muted-foreground">
+              <p>{t('pages.screenshotImport.dataNotice')}</p>
+              <p className="mt-2">
+                <a href="/privacy#screenshot-import" target="_blank" rel="noreferrer" className="text-foreground underline decoration-foreground/30 underline-offset-4">
+                  {t('pages.screenshotImport.dataNoticeLink')}
+                </a>
+                {' · '}
+                <a href="https://console.groq.com/docs/your-data" target="_blank" rel="noreferrer" className="text-foreground underline decoration-foreground/30 underline-offset-4">
+                  {t('pages.screenshotImport.providerPolicyLink')}
+                </a>
+              </p>
+            </PopoverContent>
+          </Popover>
+        </div>
       </header>
 
       {/* Upload: the screenshot on the left, instructions and the extract action on the right. */}

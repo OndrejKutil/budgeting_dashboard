@@ -29,6 +29,7 @@ const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const FaqPage = lazy(() => import("./pages/FaqPage"));
 const HowItWorksPage = lazy(() => import("./pages/HowItWorksPage"));
+const AiAssistantPage = lazy(() => import("./pages/AiAssistantPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 
 // Dashboard
@@ -47,6 +48,9 @@ const DividendCalculator = lazy(() => import("./pages/dashboard/DividendCalculat
 const RecurringPage = lazy(() => import("./pages/dashboard/RecurringPage"));
 const ScreenshotImportPage = lazy(() => import("./pages/dashboard/ScreenshotImportPage"));
 const StatementImportPage = lazy(() => import("./pages/dashboard/StatementImportPage"));
+const ImportPage = lazy(() => import("./pages/dashboard/ImportPage"));
+const AiImportPage = lazy(() => import("./pages/dashboard/AiImportPage"));
+const ImportsHistoryPage = lazy(() => import("./pages/dashboard/ImportsHistoryPage"));
 const Trading212Page = lazy(() => import("./pages/dashboard/Trading212Page"));
 const CashFlowPage = lazy(() => import("./pages/dashboard/analytics/CashFlowPage"));
 
@@ -117,6 +121,7 @@ const AppContent = () => {
               <Route path="/privacy" element={withSuspense(<PrivacyPage />)} />
               <Route path="/faq" element={withSuspense(<FaqPage />)} />
               <Route path="/how-it-works" element={withSuspense(<HowItWorksPage />)} />
+              <Route path="/ai" element={withSuspense(<AiAssistantPage />)} />
               <Route path="/about" element={withSuspense(<AboutPage />)} />
 
               {/* Protected dashboard routes */}
@@ -143,6 +148,9 @@ const AppContent = () => {
                 <Route path="budget-maker" element={withSuspense(<BudgetMaker />, <BudgetMakerSkeleton />)} />
                 <Route path="investing-calculator" element={withSuspense(<InvestingCalculator />, <DashboardSkeleton />)} />
                 <Route path="dividend-calculator" element={withSuspense(<DividendCalculator />, <DashboardSkeleton />)} />
+                <Route path="import" element={withSuspense(<ImportPage />, <DashboardSkeleton />)} />
+                <Route path="import/ai" element={withSuspense(<AiImportPage />, <DashboardSkeleton />)} />
+                <Route path="import/history" element={withSuspense(<ImportsHistoryPage />, <DashboardSkeleton />)} />
                 <Route path="import/screenshot" element={withSuspense(<ScreenshotImportPage />, <DashboardSkeleton />)} />
                 <Route path="import/statement" element={withSuspense(<StatementImportPage />, <DashboardSkeleton />)} />
                 <Route path="trading212" element={withSuspense(<Trading212Page />, <DashboardSkeleton />)} />

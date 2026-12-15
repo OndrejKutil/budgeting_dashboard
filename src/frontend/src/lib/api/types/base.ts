@@ -846,9 +846,17 @@ export interface StatementPreviewData {
 }
 
 /** One past import (a row of fct_import_batches). */
+/** How an import came in: a bank file, a screenshot, or an AI app over MCP. */
+export type ImportSource = 'file' | 'screenshot' | 'ai';
+
+/** One past import (a row of fct_import_batches), the unit of "Undo". */
 export interface ImportBatchData {
     import_batch_id_pk: string;
-    account_id_fk: string;
+    /** Null when the import spans accounts. */
+    account_id_fk: string | null;
+    source: ImportSource;
+    /** For source 'ai': the app that imported it, e.g. Claude. */
+    source_name: string | null;
     file_name: string | null;
     preset: string | null;
     mapping_json: Record<string, unknown> | null;

@@ -1149,9 +1149,11 @@ class StatementPreviewData(BaseModel):
 
 
 class ImportBatchData(BaseModel):
-    """One past import (a row of fct_import_batches)."""
+    """One past import (a row of fct_import_batches): a bank file, a screenshot or an AI app."""
     import_batch_id_pk: str = Field(..., description="Batch ID")
-    account_id_fk: str = Field(..., description="Account the file was imported into")
+    account_id_fk: str | None = Field(None, description="Account imported into; null when the import spans accounts")
+    source: Literal["file", "screenshot", "ai"] = Field("file", description="How the transactions were imported")
+    source_name: str | None = Field(None, description="For source 'ai': the app that imported them, e.g. Claude")
     file_name: str | None = Field(None, description="Original file name")
     preset: str | None = Field(None, description="Preset key used, or null for a custom mapping")
     mapping_json: dict[str, Any] | None = Field(None, description="The StatementMapping used")

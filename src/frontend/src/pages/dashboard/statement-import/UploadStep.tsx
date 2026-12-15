@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from 'react';
 import { AlertCircle, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
-import { Switch } from '@/components/ui/switch';
 import { AccountSelect } from '@/components/AccountSelect';
 import { useUser } from '@/contexts/user-context';
 import type { Account } from '@/lib/api/types';
@@ -15,8 +14,6 @@ interface UploadStepProps {
   onAccountChange: (id: string) => void;
   file: File | null;
   onFileChange: (file: File | null) => void;
-  useAi: boolean;
-  onUseAiChange: (value: boolean) => void;
   onContinue: () => void;
   isReading: boolean;
   /** Why the last attempt failed (the backend's `detail`). */
@@ -32,8 +29,6 @@ export function UploadStep({
   onAccountChange,
   file,
   onFileChange,
-  useAi,
-  onUseAiChange,
   onContinue,
   isReading,
   errorMessage,
@@ -157,17 +152,6 @@ export function UploadStep({
         ) : (
           <p className="text-[0.8125rem] text-muted-foreground">{t('pages.statementImport.noAccountsHint')}</p>
         )}
-        <div className="mt-6 flex items-start gap-3">
-          <Switch id="statement-use-ai" checked={useAi} onCheckedChange={onUseAiChange} aria-describedby="statement-use-ai-hint" />
-          <div className="min-w-0">
-            <label htmlFor="statement-use-ai" className="block cursor-pointer text-[0.9375rem]">
-              {t('pages.statementImport.useAi')}
-            </label>
-            <p id="statement-use-ai-hint" className="mt-0.5 text-[0.8125rem] text-muted-foreground">
-              {t('pages.statementImport.useAiHint')}
-            </p>
-          </div>
-        </div>
         <div className="mt-6">
           <Button type="button" className="h-11 px-5" disabled={!canContinue} onClick={onContinue}>
             {t('pages.statementImport.continue')}
