@@ -62,6 +62,7 @@ export function PublicFooter({ showCta = true }: { showCta?: boolean }) {
           </div>
           <Column title="Product">
             <li><Link to="/how-it-works" className={linkClass}>How it works</Link></li>
+            <li><Link to="/ai" className={linkClass}>AI assistant</Link></li>
             <li><Link to="/faq" className={linkClass}>FAQ</Link></li>
           </Column>
           <Column title="Project">

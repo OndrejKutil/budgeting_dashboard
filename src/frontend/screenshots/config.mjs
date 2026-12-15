@@ -22,6 +22,7 @@ export const PAGES = [
   { name: 'Login', path: '/auth/login' },
   { name: 'Register', path: '/auth/register' },
   { name: 'How it works', path: '/how-it-works' },
+  { name: 'AI assistant', path: '/ai' },
   { name: 'FAQ', path: '/faq' },
   { name: 'About', path: '/about' },
   { name: 'Overview', path: '/dashboard', auth: true },

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
+import { ChevronRight } from 'lucide-react';
 import { SankeyChart } from '@/components/analytics/SankeyChart';
 import { LineRows, type LineRow } from '@/components/data/LineRows';
 import { useAuth } from '@/contexts/auth-context';
@@ -49,6 +50,14 @@ export function MonthHero() {
       className="grid items-center gap-x-8 gap-y-12 xl:min-h-[calc(100svh-10rem)] xl:grid-cols-[minmax(0,36fr)_minmax(0,64fr)]"
     >
       <div>
+        <Link
+          to="/ai"
+          className="mb-6 inline-flex h-[2.125rem] items-center gap-2.5 rounded-full border border-foreground/15 bg-foreground/[0.04] pl-1 pr-2 text-[0.8125rem] text-foreground transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">New</span>
+          Connect your AI assistant
+          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+        </Link>
         <h1
           id="landing-title"
           className="text-balance text-[clamp(2.5rem,3.8vw,3.5rem)] font-bold leading-[1.05] tracking-[-0.03em]"
