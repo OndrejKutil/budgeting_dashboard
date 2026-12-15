@@ -95,23 +95,38 @@ export default function AiAssistantPage() {
       <section aria-labelledby="ai-ask" className="mt-20">
         <h2 id="ai-ask" className="text-[1.375rem] font-medium tracking-[-0.01em]">What a conversation looks like</h2>
         <div className="mt-6 flex max-w-[46rem] flex-col gap-5 rounded-2xl border border-border p-5 sm:p-7">
-          <Question>Why was November so expensive?</Question>
+          <Question>How am I doing this year?</Question>
           <Answer>
-            You spent 38 600 Kč, about 9 000 more than your usual month. Most of the difference is Travel (6 800 Kč, the Vienna trip)
-            and Gifts (2 900 Kč). Groceries and bills were normal.
+            Through November you earned 572 000 Kč, spent 334 000 Kč (about 30 400 a month, under your 32 000 budget on average) and
+            put 198 000 Kč into savings and investments. That leaves about 3 600 Kč of free cash flow a month.
           </Answer>
-          <Question>Was that the only month I went over budget? Show me.</Question>
-          <Answer>No, February and August went over too. Here is the year so far:</Answer>
+          <Question>Show me my spending by month.</Question>
           <SpendingChart />
-          <Answer>
-            February was the car insurance (6 200 Kč, paid once a year) and August the summer holiday. Without those one-offs you
-            stayed under 32 000 Kč every month.
-          </Answer>
-          <Question>So how much should I set aside each month for those?</Question>
-          <Answer>
-            Your yearly one-offs add up to about 22 000 Kč, so roughly 1 850 Kč a month. Put it in a savings fund for them and the
-            spikes stop hitting your budget. Want me to suggest next month's budget with that included?
-          </Answer>
+          <Answer>February (car insurance), August (holiday) and November (Vienna) went over budget. December is still running.</Answer>
+          <Question>I want to go to Japan in May, about 1 500 €. What should I cut to afford it?</Question>
+          <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+            <p>
+              1 500 € is about 37 500 Kč, so 7 500 Kč a month for the next five months. With 3 600 Kč free each month you are 3 900 Kč
+              short, so here is where it could come from without touching your savings:
+            </p>
+            <table className="w-full text-left">
+              <caption className="sr-only">Monthly cuts to afford the trip</caption>
+              <thead>
+                <tr className="text-[0.8125rem]">
+                  <th scope="col" className="pb-1.5 font-normal">Cut</th>
+                  <th scope="col" className="pb-1.5 text-right font-normal">Now</th>
+                  <th scope="col" className="pb-1.5 text-right font-normal">Saves / month</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums text-foreground">
+                <tr className="border-t border-border"><td className="py-1.5">Eating out down to 2 500 Kč</td><td className="py-1.5 text-right">4 100</td><td className="py-1.5 text-right">1 600</td></tr>
+                <tr className="border-t border-border"><td className="py-1.5">Cancel Disney+ and the gym (2 visits since July)</td><td className="py-1.5 text-right">1 250</td><td className="py-1.5 text-right">1 250</td></tr>
+                <tr className="border-t border-border"><td className="py-1.5">Shopping and tech down to 1 900 Kč</td><td className="py-1.5 text-right">2 950</td><td className="py-1.5 text-right">1 050</td></tr>
+                <tr className="border-t border-foreground/30 font-medium"><td className="py-1.5">Together</td><td /><td className="py-1.5 text-right">3 900</td></tr>
+              </tbody>
+            </table>
+            <p>That gets you to 7 500 Kč a month, and Japan is paid for by May. Want me to turn this into next month&apos;s budget?</p>
+          </div>
         </div>
         <p className="mt-3 text-[0.8125rem] text-muted-foreground">An example on sample data.</p>
       </section>
