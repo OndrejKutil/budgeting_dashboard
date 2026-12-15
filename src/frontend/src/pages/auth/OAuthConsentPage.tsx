@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useUser } from '@/contexts/user-context';
 import { getErrorMessage } from '@/lib/api/client';
 import { oauthConsentApi } from '@/lib/api/endpoints';
-import type { OAuthAuthorizationResponse } from '@/lib/api/types';
+import type { OAuthAuthorizationResponse, ProfileData } from '@/lib/api/types';
 import { forgetPostLoginTarget } from '@/lib/post-login-redirect';
 
 /** Host of a URL for display ("claude.ai"), or null if it doesn't parse. */
@@ -21,28 +21,35 @@ function hostOf(url: string | null): string | null {
 }
 
 /**
- * What the MCP server's tools return (backend `mcp_server/tools/`), shown so the user knows
- * exactly what they're sharing. Adding or removing a tool means updating this list.
+ * What the MCP server's tools (backend `mcp_server/tools/`) can do, per kind of data, so the user
+ * knows exactly what they allow. Adding or removing a tool means updating this list.
  */
-const READABLE_DATA: ReadonlyArray<readonly [string, string]> = [
-  ['Your account', 'email address'],
-  ['Transactions', 'dates, amounts, notes, and their category, account, fund and tags'],
-  ['Accounts', 'names, types, currencies, groups and balances'],
-  ['Categories', 'names and types'],
-  ['Tags', 'names'],
-  ['Savings funds', 'targets and progress'],
-  ['Recurring payments', 'amounts, how often, next date'],
-  ['Budgets', 'monthly plans compared with actual spending'],
-  ['Analytics', 'monthly and yearly overviews'],
-  ['Net worth', 'history over time, including investments'],
+const PERMISSIONS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['Transactions', ['Read', 'Create', 'Edit', 'Delete']],
+  ['Accounts', ['Read', 'Create', 'Edit', 'Delete (archived if it has transactions)']],
+  ['Categories', ['Read', 'Create', 'Edit', 'Delete (archived if in use)']],
+  ['Savings funds', ['Read', 'Create', 'Edit', 'Delete (archived if in use)']],
+  ['Tags', ['Read', 'Create', 'Edit', 'Delete']],
+  ['Recurring payments', ['Read', 'Create', 'Edit', 'Delete']],
+  ['Budgets', ['Read', 'Create', 'Edit', 'Delete']],
+  ['Imports', ['Read', 'Import transactions', 'Undo an import']],
+  ['Analytics and net worth', ['Read']],
+  ['Your account', ['Read your email address']],
 ];
 
-/** What the import and setup tools (backend `mcp_server/tools/imports.py`, `setup.py`) can write. */
-const WRITABLE_DATA: ReadonlyArray<readonly [string, string]> = [
-  ['Import transactions', 'after showing you what it will add, as one import you can undo'],
-  ['Create accounts and categories', 'the ones you agree to'],
-  ['Undo its imports', 'when you ask it to'],
-];
+const PROVIDER_NAMES: Record<string, string> = { email: 'email', google: 'Google', github: 'GitHub' };
+
+/** "Jan Novák (Google)", or the email when there's no name; the provider is the latest sign-in's. */
+function signedInLabel(profile: ProfileData | null): string | null {
+  if (!profile) return null;
+  const name = profile.user_metadata?.full_name?.trim() || profile.email;
+  if (!name) return null;
+  const latest = [...(profile.identities ?? [])].sort((a, b) =>
+    (b.last_sign_in_at ?? '').localeCompare(a.last_sign_in_at ?? ''),
+  )[0]?.provider;
+  const provider = latest ? (PROVIDER_NAMES[latest] ?? latest) : null;
+  return provider ? `${name} (${provider})` : name;
+}
 
 /**
  * /oauth/consent: an app (e.g. Claude, connecting to the MCP server) asks for access to the
@@ -106,6 +113,7 @@ export default function OAuthConsentPage() {
 
   const clientName = details?.client_name || 'An application';
   const returnHost = hostOf(details?.redirect_uri ?? null);
+  const signedIn = signedInLabel(profile);
 
   if (error && !details) {
     return (
@@ -126,41 +134,37 @@ export default function OAuthConsentPage() {
   }
 
   return (
-    <AuthLayout title={`Connect ${clientName}?`} subtitle="It is asking for access to your budgeting data.">
-      <div className="space-y-6">
+    <AuthLayout title={`Connect ${clientName}?`} subtitle={`If you allow it, ${clientName} can:`} fitScreen>
+      <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-auto">
         {error && (
           <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
             {error}
           </div>
         )}
 
-        <div className="space-y-3 text-[0.9375rem]">
-          <p className="font-medium">If you allow it, {clientName} can read:</p>
-          <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
-            {READABLE_DATA.map(([name, detail]) => (
-              <li key={name}>
-                <span className="font-medium text-foreground">{name}</span>: {detail}
+        {/* Only this list scrolls on desktop, so Allow / Deny stay on screen. */}
+        <div
+          tabIndex={0}
+          aria-label={`What ${clientName} can do`}
+          className="rounded-xl border border-border px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 lg:flex-auto lg:overflow-y-auto"
+        >
+          <ul className="text-[0.9375rem]">
+            {PERMISSIONS.map(([kind, actions]) => (
+              <li key={kind} className="border-b border-border py-2.5 last:border-b-0">
+                <span className="font-medium">{kind}</span>
+                <ul className="mt-0.5 list-disc pl-5 text-[0.8125rem] leading-relaxed text-muted-foreground">
+                  {actions.map((action) => <li key={action}>{action}</li>)}
+                </ul>
               </li>
             ))}
           </ul>
-          <p className="pt-2 font-medium">And it can:</p>
-          <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
-            {WRITABLE_DATA.map(([name, detail]) => (
-              <li key={name}>
-                <span className="font-medium text-foreground">{name}</span>: {detail}
-              </li>
-            ))}
-          </ul>
-          <p className="text-muted-foreground">
-            It can't edit or delete anything else. Your imports are listed under Profile → Import → Your imports.
-          </p>
         </div>
 
-        <dl className="space-y-1 border-t pt-4 text-sm text-muted-foreground">
-          {profile?.email && (
+        <dl className="space-y-1 text-sm text-muted-foreground">
+          {signedIn && (
             <div>
               <dt className="inline">Signed in as </dt>
-              <dd className="inline font-medium text-foreground">{profile.email}</dd>
+              <dd className="inline font-medium text-foreground">{signedIn}</dd>
             </div>
           )}
           {returnHost && (

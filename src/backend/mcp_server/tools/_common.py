@@ -20,7 +20,10 @@ logger = logging.getLogger(__name__)
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 # Adds data without changing or removing anything that exists.
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
-# Removes data (undoing an import).
+# Changes data that exists (editing a transaction, renaming a category). destructiveHint is true
+# because the old values are gone, so clients ask first.
+EDIT = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
+# Removes data (deleting, undoing an import).
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
 
 DEFAULT_CURRENCY = "CZK"

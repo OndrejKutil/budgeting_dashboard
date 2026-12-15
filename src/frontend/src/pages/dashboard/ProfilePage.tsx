@@ -28,6 +28,7 @@ import { LOCALE_LABELS, LOCALES, type AppLocale } from '@/lib/i18n';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
 import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { CopyButton } from '@/components/import/CopyButton';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AI_PAGE_PATH, MCP_SERVER_URL } from '@/lib/mcp';
 import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
@@ -52,8 +53,6 @@ const GoogleIcon = ({ className }: { className?: string }) => (
 
 const OAUTH_REDIRECT_TARGET_KEY = 'oauth_redirect_target';
 
-/** The MCP server's ready-made prompts (backend mcp_server/prompts.py), as AI apps list them. */
-const MCP_PROMPTS = ['Import a bank statement', 'Review a month', 'Plan a budget', 'Tidy up my categories'];
 
 /** A settings section: heading over a strong hairline, then its rows. */
 function Section({
@@ -671,44 +670,56 @@ export default function ProfilePage() {
 
 
 /**
- * Profile -> AI assistant: how to connect an AI app to the MCP server. Linked from the public
- * /ai page and the AI import page as /dashboard/profile#ai-assistant, so it scrolls itself into
- * view when opened that way.
+ * Profile -> AI assistant: one row; "Set up" opens the steps for connecting an AI app to the MCP
+ * server. Linked from the public /ai page as /dashboard/profile#ai-assistant, which scrolls here
+ * and opens the steps.
  */
 function AiAssistantSection() {
   const { t } = useUser();
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (window.location.hash === '#ai-assistant') {
       document.getElementById('ai-assistant')?.scrollIntoView({ block: 'start' });
+      setOpen(true);
     }
   }, []);
 
   return (
     <Section id="ai-assistant" title={t('profile.aiAssistant')} description={t('profile.aiAssistantDescription')}>
-      <Row label={t('profile.aiAddress')} hint={t('profile.aiAddressHint')}>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <code className="break-all rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-left font-mono text-[0.8125rem]">
-            {MCP_SERVER_URL}
-          </code>
-          <CopyButton text={MCP_SERVER_URL} label={t('pages.imports.copy')} />
-        </div>
+      <Row label={t('profile.aiConnect')} hint={t('profile.aiConnectHint')}>
+        <Button variant="outline" className="h-10 px-4" onClick={() => setOpen(true)}>
+          {t('profile.aiSetUp')}
+        </Button>
       </Row>
-      <Row label={t('profile.aiPrompts')} hint={t('profile.aiPromptsHint')}>
-        <div className="flex flex-wrap gap-2 sm:justify-end">
-          {MCP_PROMPTS.map((prompt) => (
-            <span key={prompt} className="rounded-full border border-border px-3 py-1.5 text-[0.8125rem]">
-              {prompt}
-            </span>
-          ))}
-        </div>
-      </Row>
-      <Row label={t('profile.aiDisconnect')} hint={t('profile.aiDisconnectHint')} />
-      <p className="pt-4 text-sm">
-        <Link to={AI_PAGE_PATH} className="underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
-          {t('profile.aiMore')}
-        </Link>
-      </p>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {/* No description: the steps below are the content, and the section above already says what this is. */}
+        <DialogContent className="sm:max-w-[32rem]" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>{t('profile.aiConnect')}</DialogTitle>
+          </DialogHeader>
+          <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">
+            <li>{t('profile.aiStep1')}</li>
+            <li>
+              {t('profile.aiStep2')}
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-muted/40 px-3 py-2.5 font-mono text-[0.8125rem]">
+                  {MCP_SERVER_URL}
+                </code>
+                <CopyButton text={MCP_SERVER_URL} label={t('pages.imports.copy')} />
+              </div>
+            </li>
+            <li>{t('profile.aiStep3')}</li>
+            <li>{t('profile.aiStep4')}</li>
+          </ol>
+          <DialogFooter className="items-center sm:justify-between">
+            <Link to={AI_PAGE_PATH} className="text-sm underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
+              {t('profile.aiMore')}
+            </Link>
+            <Button onClick={() => setOpen(false)}>{t('profile.aiDone')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Section>
   );
 }

@@ -284,22 +284,31 @@ def test_net_worth_rejects_reversed_window(fake):
 #                                           Registration
 # ================================================================================================
 
-WRITE_TOOLS = {"create_account", "create_category", "start_import", "add_import_rows", "finish_import"}
-DESTRUCTIVE_TOOLS = {"undo_import"}
+WRITE_TOOLS = {
+    "create_account", "create_category", "create_savings_fund", "create_tag", "create_transactions",
+    "create_recurring", "start_import", "add_import_rows", "finish_import",
+}
+EDIT_TOOLS = {
+    "update_transaction", "update_account", "update_category", "update_savings_fund", "update_tag",
+    "update_recurring", "set_budget",
+}
+DESTRUCTIVE_TOOLS = {
+    "delete_transactions", "delete_account", "delete_category", "delete_savings_fund", "delete_tag",
+    "delete_recurring", "delete_budget", "undo_import",
+}
 
 
 def test_tools_say_whether_they_write():
     """Clients ask the user before running a tool that isn't read-only, so the hints must be right."""
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
-    assert WRITE_TOOLS | DESTRUCTIVE_TOOLS <= set(tools)
+    assert WRITE_TOOLS | EDIT_TOOLS | DESTRUCTIVE_TOOLS <= set(tools)
+    assert "ping" not in tools and "whoami" not in tools
     for name, tool in tools.items():
         hints = tool.annotations
-        if name in ("ping", "whoami"):
-            continue
         assert hints is not None, name
         if name in WRITE_TOOLS:
             assert hints.read_only_hint is False and hints.destructive_hint is False, name
-        elif name in DESTRUCTIVE_TOOLS:
+        elif name in EDIT_TOOLS | DESTRUCTIVE_TOOLS:
             assert hints.read_only_hint is False and hints.destructive_hint is True, name
         else:
             assert hints.read_only_hint, name

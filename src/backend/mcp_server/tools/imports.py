@@ -170,13 +170,13 @@ def _pending_batch(client: Any, import_id: str) -> dict[str, Any]:
     return cast(dict[str, Any], batch)
 
 
-def _ids(client: Any, table: str, id_col: str, active_col: str | None = None) -> set[str]:
+def owned_ids(client: Any, table: str, id_col: str, active_col: str | None = None) -> set[str]:
     cols = id_col if active_col is None else f"{id_col},{active_col}"
     rows = _rows(client.table(table).select(cols).execute().data)
     return {str(r[id_col]) for r in rows if active_col is None or r.get(active_col) is not False}
 
 
-def _row_problems(
+def row_problems(
     rows: list[ImportRow],
     accounts: set[str],
     categories: set[str],
@@ -320,12 +320,12 @@ def register(mcp: MCPServer) -> None:
             client = get_db_client(user.access_token)
             _pending_batch(client, import_id)
 
-            problems = _row_problems(
+            problems = row_problems(
                 rows,
-                accounts=_ids(client, "dim_accounts", ACCOUNTS_COLUMNS.ID.value, ACCOUNTS_COLUMNS.IS_ACTIVE.value),
-                categories=_ids(client, "dim_categories_users", CATEGORIES_COLUMNS.ID.value, CATEGORIES_COLUMNS.IS_ACTIVE.value),
+                accounts=owned_ids(client, "dim_accounts", ACCOUNTS_COLUMNS.ID.value, ACCOUNTS_COLUMNS.IS_ACTIVE.value),
+                categories=owned_ids(client, "dim_categories_users", CATEGORIES_COLUMNS.ID.value, CATEGORIES_COLUMNS.IS_ACTIVE.value),
                 funds=fetch_active_fund_ids(client),
-                tags=_ids(client, "dim_tags", TAGS_COLUMNS.ID.value),
+                tags=owned_ids(client, "dim_tags", TAGS_COLUMNS.ID.value),
                 today=datetime.date.today(),
             )
             if problems:
@@ -550,7 +550,7 @@ def _balance_rows(
     if not closing_balances and not fund_balances:
         return [], [], []
 
-    accounts = _ids(client, "dim_accounts", ACCOUNTS_COLUMNS.ID.value, ACCOUNTS_COLUMNS.IS_ACTIVE.value)
+    accounts = owned_ids(client, "dim_accounts", ACCOUNTS_COLUMNS.ID.value, ACCOUNTS_COLUMNS.IS_ACTIVE.value)
     for account_id in [c.account_id for c in closing_balances] + [f.account_id for f in fund_balances]:
         if account_id not in accounts:
             raise ToolError(f"Nothing was saved: account {account_id} is not one of the user's active accounts.")

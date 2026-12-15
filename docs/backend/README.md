@@ -182,6 +182,16 @@ batches older than 24 h are cleared on the next `start_import`. `create_account`
 explains the app's money model to the AI, and `mcp_server/prompts.py` offers ready-made prompts
 (import a statement, review a month, plan a budget, tidy categories).
 
+Everyday changes have their own tools, following the app's rules for each kind of data:
+`create_transactions` / `update_transaction` / `delete_transactions` (≤ 50 IDs) in
+`tools/edit_transactions.py`; create, update and delete for accounts, categories, savings funds and
+tags in `tools/setup.py` (an account or fund must be at zero to delete; anything in use is archived
+instead); recurring payments and `set_budget` / `delete_budget` in `tools/planning.py`, validated
+with the app's own `RecurringRequest` and `BudgetPlan`. Every referenced ID is checked as the user's
+own first, since foreign-key checks bypass RLS. Tools that change or delete data carry
+`destructiveHint`, so clients ask before running them. The consent page
+(`OAuthConsentPage.tsx`, `PERMISSIONS`) lists the same verbs per data type.
+
 ## Schemas
 
 Organized in three files under `schemas/`:

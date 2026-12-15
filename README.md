@@ -1,11 +1,9 @@
+> [!NOTE]
+> **New:** connect your AI assistant (Claude, ChatGPT) to your budget → [budget.ondrejkutil.com/ai](https://budget.ondrejkutil.com/ai)
+
 # Budgeting Dashboard
 
 [![Live Demo](https://img.shields.io/badge/Live%20App-Click%20Here-brightgreen?style=for-the-badge)](https://budget.ondrejkutil.com)
-
-> **New: use your budget from your AI assistant.** Connect Claude, ChatGPT or any app that supports
-> MCP connectors to ask about your money, get charts of it, plan budgets and import years of bank
-> history. See [budget.ondrejkutil.com/ai](https://budget.ondrejkutil.com/ai); the server lives in
-> [`src/backend/mcp_server/`](src/backend/mcp_server/).
 
 ## Tech Stack
 
