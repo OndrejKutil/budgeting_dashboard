@@ -119,6 +119,7 @@ export default function RegisterPage() {
 
   return (
     <AuthLayout
+      showLegalLinks={false}
       title="Create an account"
       subtitle="Create a workspace for your financial records"
     >
