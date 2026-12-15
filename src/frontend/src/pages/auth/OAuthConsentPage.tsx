@@ -21,6 +21,23 @@ function hostOf(url: string | null): string | null {
 }
 
 /**
+ * What the MCP server's tools return (backend `mcp_server/tools/`), shown so the user knows
+ * exactly what they're sharing. Adding or removing a tool means updating this list.
+ */
+const READABLE_DATA: ReadonlyArray<readonly [string, string]> = [
+  ['Your account', 'email address'],
+  ['Transactions', 'dates, amounts, notes, and their category, account, fund and tags'],
+  ['Accounts', 'names, types, currencies, groups and balances'],
+  ['Categories', 'names and types'],
+  ['Tags', 'names'],
+  ['Savings funds', 'targets and progress'],
+  ['Recurring payments', 'amounts, how often, next date'],
+  ['Budgets', 'monthly plans compared with actual spending'],
+  ['Analytics', 'monthly and yearly overviews'],
+  ['Net worth', 'history over time, including investments'],
+];
+
+/**
  * /oauth/consent: an app (e.g. Claude, connecting to the MCP server) asks for access to the
  * user's data. Supabase Auth sends the user here with `?authorization_id=…`; RequireAuth has
  * already made sure they're signed in. Approving or denying returns them to the app.
@@ -111,10 +128,13 @@ export default function OAuthConsentPage() {
         )}
 
         <div className="space-y-3 text-[0.9375rem]">
-          <p className="font-medium">If you allow it, {clientName} can:</p>
+          <p className="font-medium">If you allow it, {clientName} can read:</p>
           <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
-            <li>Read your transactions, accounts, categories, tags and savings funds</li>
-            <li>Read your budgets, recurring payments and analytics</li>
+            {READABLE_DATA.map(([name, detail]) => (
+              <li key={name}>
+                <span className="font-medium text-foreground">{name}</span>: {detail}
+              </li>
+            ))}
           </ul>
           <p className="text-muted-foreground">It can't add, change or delete anything.</p>
         </div>
