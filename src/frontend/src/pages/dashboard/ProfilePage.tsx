@@ -28,7 +28,7 @@ import { LOCALE_LABELS, LOCALES, type AppLocale } from '@/lib/i18n';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
 import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { CopyButton } from '@/components/import/CopyButton';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AI_PAGE_PATH, MCP_SERVER_URL } from '@/lib/mcp';
 import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
@@ -693,10 +693,10 @@ function AiAssistantSection() {
         </Button>
       </Row>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[32rem]">
+        {/* No description: the steps below are the content, and the section above already says what this is. */}
+        <DialogContent className="sm:max-w-[32rem]" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>{t('profile.aiConnect')}</DialogTitle>
-            <DialogDescription>{t('profile.aiAssistantDescription')}</DialogDescription>
           </DialogHeader>
           <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">
             <li>{t('profile.aiStep1')}</li>
@@ -712,7 +712,6 @@ function AiAssistantSection() {
             <li>{t('profile.aiStep3')}</li>
             <li>{t('profile.aiStep4')}</li>
           </ol>
-          <p className="text-[0.8125rem] text-muted-foreground">{t('profile.aiDisconnectHint')}</p>
           <DialogFooter className="items-center sm:justify-between">
             <Link to={AI_PAGE_PATH} className="text-sm underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
               {t('profile.aiMore')}

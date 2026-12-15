@@ -9,26 +9,38 @@ from ..helper import environment as env
 from . import prompts
 from .auth import SupabaseTokenVerifier
 from .guide import GuideTopic, guide_text
-from .tools import analytics, categories, imports, lookups, recurring, setup, transactions, whoami
+from .tools import (
+    analytics,
+    categories,
+    edit_transactions,
+    imports,
+    lookups,
+    planning,
+    recurring,
+    setup,
+    transactions,
+)
 from .tools._common import READ_ONLY
 
 # Sent to the client once, at connection time: context that applies to every tool, so it
 # doesn't have to be repeated in each tool's description.
 INSTRUCTIONS = """\
-Access to the user's personal budgeting data (Budgeting Dashboard): read it, and import
-transactions (for example from a bank statement the user gives you).
+Access to the user's personal budgeting data (Budgeting Dashboard): read it, answer questions
+about it, and -- when the user asks -- record changes: transactions, accounts, categories,
+savings funds, tags, recurring payments, budgets, and imports of bank statements.
 
 - Amounts are signed: negative = money out, positive = money in, in the account's currency.
   Tools that total amounts take a `currency` (default CZK) and convert with daily rates.
 - Category types decide where money counts; exclude-type rows (moves between own accounts,
   starting balances) are neither income nor spending.
-- Filters and imports take IDs: look them up with list_categories, list_accounts,
-  list_savings_funds and list_tags.
+- Tools take IDs: look them up with list_categories, list_accounts, list_savings_funds,
+  list_tags, list_recurring and search_transactions.
 - For totals use summarize_transactions or the overview tools; search_transactions is for
   looking at individual transactions.
-- Before recording anything, read get_guide('import') and ask the user: which account, what to
-  create, how to treat transfers and balances. Create accounts or categories, and finish an
-  import, only after the user said yes. get_guide explains funds, transfers, balances and budgets.
+- Before creating, changing or deleting anything, say exactly what will change (before and
+  after, or the list of what goes) and wait for the user's yes. Never delete to "clean up" on
+  your own. A bank statement goes through the import tools (get_guide('import')), not
+  create_transactions. get_guide explains funds, transfers, balances and budgets.
 """
 
 
@@ -100,13 +112,14 @@ def http_app() -> Starlette:
     )
 
 
-whoami.register(server)
 categories.register(server)
 lookups.register(server)
 transactions.register(server)
 analytics.register(server)
 recurring.register(server)
 setup.register(server)
+edit_transactions.register(server)
+planning.register(server)
 imports.register(server)
 prompts.register(server)
 
@@ -120,7 +133,3 @@ def get_guide(topic: GuideTopic) -> str:
     """
     return guide_text(topic)
 
-
-@server.tool()
-def ping() -> str:
-    return "pong"

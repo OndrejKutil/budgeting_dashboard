@@ -35,6 +35,10 @@ PRIMARY_KEYS = {
     "fct_transactions": ("id_pk", "uuid"),
     "dim_categories_users": ("categories_id_pk", "int"),
     "dim_accounts": ("accounts_id_pk", "uuid"),
+    "dim_savings_funds": ("savings_funds_id_pk", "uuid"),
+    "dim_tags": ("tags_id_pk", "int"),
+    "dim_recurring": ("recurring_id_pk", "uuid"),
+    "fct_budgets": ("id_pk", "uuid"),
 }
 
 
