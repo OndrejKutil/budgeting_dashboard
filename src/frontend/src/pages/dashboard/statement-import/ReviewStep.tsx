@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeftRight, Info, Loader2, Undo2 } from 'lucide-react';
+import { AlertCircle, ArrowLeftRight, Info, Loader2, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CategorySelectItems } from '@/components/import/CategorySelectItems';
@@ -35,6 +35,11 @@ interface ReviewStepProps {
   categories: Category[];
   onBack: () => void;
   onCommitted: (data: StatementCommitData) => void;
+  /**
+   * Reads the same file again with AI category suggestions on. Present only for users with the
+   * statement_import feature flag: the import itself never sends anything to a model.
+   */
+  onSuggestWithAi?: () => Promise<StatementPreviewData>;
 }
 
 /** The category picker of a line. `placeholder` explains an empty / mixed value. */
@@ -66,10 +71,12 @@ function CategoryPicker({
   );
 }
 
-export function ReviewStep({ preview, account, fileName, categories, onBack, onCommitted }: ReviewStepProps) {
+export function ReviewStep({ preview, account, fileName, categories, onBack, onCommitted, onSuggestWithAi }: ReviewStepProps) {
   const { t, locale, formatDate, formatNumber } = useUser();
   const queryClient = useQueryClient();
-  const { rows } = preview;
+  // The preview's rows, plus any categories the AI suggested later (see suggestMutation).
+  const [rows, setRows] = useState(preview.rows);
+  const [aiDone, setAiDone] = useState(false);
   const currency = preview.currency ?? account.currency ?? 'CZK';
 
   // Merchant lines the user moved into "transfers between your own accounts" (not imported).
@@ -86,7 +93,9 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
     [categories],
   );
   const ownDefault = useMemo(() => firstExcludeCategory(categories), [categories]);
-  const [states, setStates] = useState<RowState[]>(() => initialRowStates(rows, grouping, defaults, ownDefault));
+  // What each row started as, to tell the rows the user changed from the ones they didn't.
+  const [baseline] = useState<RowState[]>(() => initialRowStates(rows, grouping, defaults, ownDefault));
+  const [states, setStates] = useState<RowState[]>(baseline);
   const [balance, setBalance] = useState('');
   const [step, setStep] = useState<'review' | 'balances'>('review');
 
@@ -135,6 +144,47 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
     );
   };
 
+  /** A row still as it started: AI suggestions may fill it in. */
+  const untouched = (index: number) =>
+    states[index].included && !states[index].manual && states[index].category === baseline[index].category;
+
+  const suggestMutation = useMutation({
+    mutationFn: () => (onSuggestWithAi ? onSuggestWithAi() : Promise.reject(new Error('AI suggestions are not available'))),
+    onSuccess: (fresh) => {
+      if (!fresh.suggestions_available) {
+        notify.error(t('pages.statementImport.noSuggestions'));
+        return;
+      }
+      const suggested = new Map(
+        fresh.rows.filter((row) => row.category_id_fk !== null).map((row) => [row.row_number, row]),
+      );
+      const filled = new Set<number>();
+      rows.forEach((row, index) => {
+        const next = suggested.get(row.row_number);
+        if (next && row.category_source === 'none' && untouched(index)) filled.add(index);
+      });
+      setRows((prev) =>
+        prev.map((row, index) => {
+          const next = suggested.get(row.row_number);
+          return filled.has(index) && next
+            ? { ...row, category_id_fk: next.category_id_fk, category_source: next.category_source }
+            : row;
+        }),
+      );
+      setStates((prev) =>
+        prev.map((state, index) => {
+          const next = suggested.get(rows[index].row_number);
+          return filled.has(index) && next ? { ...state, category: String(next.category_id_fk) } : state;
+        }),
+      );
+      setAiDone(true);
+      notify.success(t('pages.statementImport.aiSuggested', { count: formatNumber(filled.size) }));
+    },
+    onError: (err) => {
+      notify.error(t('common.error'), { description: getErrorMessage(err, t('pages.statementImport.noSuggestions')) });
+    },
+  });
+
   const included = rows.flatMap((row, index) => (states[index].included && !row.error ? [index] : []));
   const missingCategory = included.filter((index) => !states[index].category).length;
   const balanceValue = parseDecimalInput(balance);
@@ -182,6 +232,8 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
   });
 
   const readable = rows.length - grouping.errorCount;
+  // Rows the AI could still fill in: no category from the user's history and not changed since.
+  const unsuggestedCount = rows.filter((row, index) => row.category_source === 'none' && untouched(index)).length;
   const dateText = (date: string | null) => (date ? formatDate(date, { dateStyle: 'medium' }) : '');
   const needs = (indexes: number[]) => indexes.some((i) => states[i].included && !states[i].category);
 
@@ -260,11 +312,20 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
             })}
           </p>
         )}
-        {preview.ai_skipped && (
-          <p className="mt-1 flex items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {t('pages.statementImport.aiOff')}
-          </p>
+        {onSuggestWithAi && !aiDone && unsuggestedCount > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 px-4"
+              disabled={suggestMutation.isPending}
+              onClick={() => suggestMutation.mutate()}
+            >
+              {suggestMutation.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+              {t('pages.statementImport.suggestWithAi', { count: formatNumber(unsuggestedCount) })}
+            </Button>
+            <p className="text-[0.8125rem] text-muted-foreground">{t('pages.statementImport.suggestWithAiHint')}</p>
+          </div>
         )}
         {!preview.suggestions_available && !preview.ai_skipped && (
           <p className="mt-1 flex items-center gap-1.5 text-[0.8125rem] text-muted-foreground">

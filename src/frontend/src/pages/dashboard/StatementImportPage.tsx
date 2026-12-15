@@ -16,15 +16,6 @@ import { ReviewStep } from './statement-import/ReviewStep';
 import { UploadStep } from './statement-import/UploadStep';
 
 const FEATURE_KEY = 'statement_import';
-const USE_AI_STORAGE_KEY = 'statement-import-use-ai';
-
-const readStoredUseAi = () => {
-  try {
-    return localStorage.getItem(USE_AI_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-};
 
 type Phase = 'upload' | 'mapping' | 'review' | 'done';
 
@@ -48,9 +39,6 @@ export default function StatementImportPage() {
   const [sentMapping, setSentMapping] = useState<StatementMapping | null>(null);
   // The account the preview was run for (the user's choice, or the one just created).
   const [previewAccountId, setPreviewAccountId] = useState('');
-  // "Suggest categories with AI": remembered between visits.
-  const [storedUseAi, setUseAi] = useState(readStoredUseAi);
-  const useAi = aiEnabled && storedUseAi;
   const [createOpen, setCreateOpen] = useState(false);
   const [result, setResult] = useState<StatementCommitData | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -68,15 +56,6 @@ export default function StatementImportPage() {
   const accountId = chosenAccountId || (activeAccounts.length === 1 ? activeAccounts[0].accounts_id_pk : '');
   const reviewAccount = accounts.find((a) => a.accounts_id_pk === previewAccountId);
 
-  const changeUseAi = (value: boolean) => {
-    setUseAi(value);
-    try {
-      localStorage.setItem(USE_AI_STORAGE_KEY, String(value));
-    } catch {
-      // Storage unavailable: the choice just is not remembered.
-    }
-  };
-
   const reset = () => {
     setPhase('upload');
     setFile(null);
@@ -90,7 +69,8 @@ export default function StatementImportPage() {
 
   const previewMutation = useMutation({
     mutationFn: (vars: { accountId: string; mapping: StatementMapping | null }) =>
-      statementImportApi.preview({ file: file as File, accountId: vars.accountId || undefined, mapping: vars.mapping, useAi }),
+      // Never AI here: the review step offers it as a button (flagged users only).
+      statementImportApi.preview({ file: file as File, accountId: vars.accountId || undefined, mapping: vars.mapping, useAi: false }),
     onSuccess: (body, vars) => {
       const data = body.data;
       setErrorMessage(null);
@@ -206,8 +186,6 @@ export default function StatementImportPage() {
                   setFile(next);
                   setErrorMessage(null);
                 }}
-                useAi={useAi}
-                onUseAiChange={aiEnabled ? changeUseAi : undefined}
                 onContinue={() => readFile(null)}
                 isReading={isReading}
                 errorMessage={errorMessage}
@@ -238,6 +216,12 @@ export default function StatementImportPage() {
               fileName={file.name}
               categories={categories}
               onBack={reset}
+              onSuggestWithAi={
+                aiEnabled
+                  ? async () =>
+                      (await statementImportApi.preview({ file, accountId: previewAccountId, mapping: sentMapping, useAi: true })).data
+                  : undefined
+              }
               onCommitted={(data) => {
                 setResult(data);
                 setPhase('done');
