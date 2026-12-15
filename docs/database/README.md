@@ -36,7 +36,7 @@ has Row Level Security enabled**, with policies scoped to `auth.uid()`.
 | Table | Kind | Purpose |
 |-------|------|---------|
 | `dim_accounts` | dim | User money accounts (name, type, currency) → FK to `auth.users` |
-| `dim_categories` | dim | Global default categories (a template, not user-owned) |
+| `dim_categories` | dim | Global default categories (a template, not user-owned; read = any authenticated user, write = migrations only) |
 | `dim_categories_users` | dim | Per-user categories, **seeded from `dim_categories` on signup** by the `seed_default_categories()` trigger |
 | `dim_savings_funds` | dim | Savings goals; soft-deleted via `fund_is_active` when still referenced by transactions |
 | `dim_recurring` | dim | Recurring-transaction templates (`cadence`, `next_date`, `auto_post`; `amount_mode` exact/approximate, `date_mode` exact/window/month, `date_window_days`, `match_keyword` for matching — see `src/backend/helper/recurring_matching.py`) |
@@ -51,8 +51,6 @@ has Row Level Security enabled**, with policies scoped to `auth.uid()`.
 
 **Enums:** `category_type` (`income`, `expense`, `saving`, `transfer`, `investment`,
 `exclude`) and `spending_type` (`Core`, `Fun`, `Future`, `Income`, `Necessary`).
-
-> `test` is a leftover scratch table — safe to drop in a future migration.
 
 **Not captured by the `public`-schema baseline** (re-create manually if rebuilding from
 zero): the trigger on `auth.users` that fires `seed_default_categories()`, plus Auth
