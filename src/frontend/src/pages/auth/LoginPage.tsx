@@ -10,6 +10,7 @@ import { isNativeCancel } from '@/lib/native/budgetNative';
 import { getErrorMessage } from '@/lib/api/client';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { postLoginTarget } from '@/lib/post-login-redirect';
 
 // GitHub icon component
 const GitHubIcon = ({ className }: { className?: string }) => (
@@ -43,7 +44,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/dashboard', { replace: true });
+      navigate(postLoginTarget(), { replace: true });
     }
   }, [isAuthenticated, navigate]);
 
@@ -75,7 +76,7 @@ export default function LoginPage() {
 
     try {
       await login(email, password);
-      navigate('/dashboard');
+      navigate(postLoginTarget());
     } catch (error) {
       setErrors({ general: getErrorMessage(error, 'Invalid email or password. Please try again.') });
     } finally {

@@ -778,3 +778,25 @@ class ImportBatchDeleteResponse(BaseModel):
     success: bool = Field(..., description="Indicates if the undo succeeded")
     message: str = Field(..., description="Response message")
     data: ImportBatchDeleteData = Field(..., description="What was removed")
+
+
+class OAuthAuthorizationResponse(BaseModel):
+    """
+    A pending OAuth authorization request, for the consent page.
+
+    If the user already approved this client, Supabase skips the question: only `redirect_url`
+    is set and the page should go there straight away. Otherwise the client fields describe
+    who is asking, for the user to approve or deny.
+    """
+    redirect_url: str | None = Field(default=None, description="Set when no consent is needed: go here now")
+    authorization_id: str | None = Field(default=None, description="Id to approve or deny")
+    client_name: str | None = Field(default=None, description="Name the client registered with, e.g. 'Claude'")
+    client_uri: str | None = Field(default=None, description="Client's homepage, as it registered it")
+    client_logo_uri: str | None = Field(default=None, description="Client's logo, as it registered it")
+    redirect_uri: str | None = Field(default=None, description="Where the user is sent back to after deciding")
+    scopes: list[str] = Field(default_factory=list, description="Requested scopes")
+
+
+class OAuthConsentResponse(BaseModel):
+    """Where to send the user after they approved or denied (back to the client app)."""
+    redirect_url: str = Field(..., description="Client callback URL carrying the code or the error")

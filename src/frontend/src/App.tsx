@@ -23,6 +23,7 @@ const RegisterPage = lazy(() => import("./pages/auth/RegisterPage"));
 const ForgotPasswordPage = lazy(() => import("./pages/auth/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("./pages/auth/ResetPasswordPage"));
 const AuthCallbackPage = lazy(() => import("./pages/auth/AuthCallbackPage"));
+const OAuthConsentPage = lazy(() => import("./pages/auth/OAuthConsentPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -109,6 +110,9 @@ const AppContent = () => {
               <Route path="/auth/forgot-password" element={withSuspense(<ForgotPasswordPage />)} />
               <Route path="/auth/reset-password" element={withSuspense(<ResetPasswordPage />)} />
               <Route path="/auth/callback" element={withSuspense(<AuthCallbackPage />)} />
+              {/* OAuth consent: an app (e.g. Claude via the MCP server) asks for access. The path is
+                  set in Supabase → Authentication → OAuth Server → Authorization Path. */}
+              <Route path="/oauth/consent" element={<RequireAuth>{withSuspense(<OAuthConsentPage />)}</RequireAuth>} />
               <Route path="/terms" element={withSuspense(<TermsPage />)} />
               <Route path="/privacy" element={withSuspense(<PrivacyPage />)} />
               <Route path="/faq" element={withSuspense(<FaqPage />)} />

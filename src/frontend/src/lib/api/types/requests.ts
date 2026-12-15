@@ -307,3 +307,8 @@ export interface StatementCommitRequest {
     /** Fund balances after the last row; each adds an opening transaction for that fund. */
     fund_balances?: StatementFundBalance[];
 }
+
+/** The user's answer on the OAuth consent page. Mirrors backend `OAuthConsentRequest`. */
+export interface OAuthConsentRequest {
+    action: 'approve' | 'deny';
+}

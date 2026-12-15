@@ -27,7 +27,7 @@ dependencies = [
     # Environment variable management
     "python-dotenv==1.0.0",
     # JWT token handling
-    "PyJWT>=2.10.1",
+    "PyJWT[crypto]>=2.10.1",
     # Supabase client for database operations
     "supabase>=2.20",
     # Data validation and serialization
