@@ -9,11 +9,11 @@ const primaryButton =
 const secondaryButton =
   'inline-flex h-12 items-center rounded-full border border-foreground/20 px-6 text-[0.9375rem] text-foreground transition-colors hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-// Sample spending by month (thousands of Kč) for the chart in the example chat; December is
-// still running. The budget is 32.
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const SPENT = [27.8, 33.9, 29.1, 24.6, 31.2, 28.4, 26.9, 35.7, 30.3, 27.5, 38.6, 16.2];
-const BUDGET = 32;
+// Sample eating-out spending per month (Kč) for the chart in the example chat. September to
+// November average 4 100, the "Now" figure of the first cut in the trip plan.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
+const EATING_OUT = [2900, 3150, 2800, 3300, 3050, 3600, 3400, 3850, 3950, 4250, 4100];
+const AVERAGE = EATING_OUT.reduce((sum, v) => sum + v, 0) / EATING_OUT.length;
 
 const USE_CASES: ReadonlyArray<readonly [string, string]> = [
   ['Understand your money', 'Ask where it went, why a month cost more, or how this year compares with the last. It reads your own numbers and explains them.'],
@@ -32,37 +32,48 @@ function Answer({ children }: { children: ReactNode }) {
   return <p className="text-sm leading-relaxed text-muted-foreground">{children}</p>;
 }
 
-function SpendingChart() {
+function EatingOutChart() {
+  const low = 2400;
+  const high = 4600;
   const height = 180;
-  const max = 42;
-  const y = (value: number) => height - (value / max) * height;
-  const slot = 80;
+  const y = (value: number) => 10 + ((high - value) / (high - low)) * (height - 10);
+  const x = (index: number) => 50 + index * 85;
+  const last = EATING_OUT.length - 1;
   return (
     <figure className="rounded-xl border border-border bg-muted/30 p-4 sm:p-5">
-      <figcaption className="mb-3 text-[0.8125rem] text-muted-foreground">Spending by month, 2026 · budget 32 000 Kč</figcaption>
+      <figcaption className="mb-3 text-[0.8125rem] text-muted-foreground">Eating out by month, 2026 (Kč)</figcaption>
       <svg
-        viewBox={`0 0 ${slot * MONTHS.length} ${height + 22}`}
+        viewBox="-30 0 1000 205"
         className="h-auto w-full"
         role="img"
-        aria-label="Bar chart of monthly spending in 2026 on sample data. February, August and November are over the 32 000 Kč budget; December is still running."
+        aria-label="Line chart of eating out per month on sample data: from about 2 900 Kč in January to 4 100 Kč in November, above the 3 500 Kč average since August."
       >
-        {SPENT.map((value, i) => (
-          <g key={MONTHS[i]}>
-            <rect
-              x={i * slot + 14}
-              y={y(value)}
-              width={slot - 28}
-              height={height - y(value)}
-              rx={4}
-              className={value > BUDGET ? 'fill-primary' : 'fill-muted-foreground'}
-              opacity={value > BUDGET ? 1 : i === MONTHS.length - 1 ? 0.25 : 0.45}
-            />
-            <text x={i * slot + slot / 2} y={height + 17} textAnchor="middle" className="fill-muted-foreground text-[12px]">
-              {MONTHS[i]}
+        {[3000, 4000].map((value) => (
+          <g key={value}>
+            <line x1={30} x2={950} y1={y(value)} y2={y(value)} className="stroke-border" />
+            <text x={24} y={y(value) + 4} textAnchor="end" className="fill-muted-foreground text-[12px]">
+              {value.toLocaleString('cs-CZ')}
             </text>
           </g>
         ))}
-        <line x1={0} x2={slot * MONTHS.length} y1={y(BUDGET)} y2={y(BUDGET)} className="stroke-primary" strokeWidth={1.5} strokeDasharray="5 5" />
+        <line x1={30} x2={950} y1={y(AVERAGE)} y2={y(AVERAGE)} className="stroke-muted-foreground" strokeWidth={1.2} strokeDasharray="5 5" />
+        <text x={950} y={y(AVERAGE) - 6} textAnchor="end" className="fill-muted-foreground text-[12px]">average 3 500</text>
+        <polyline
+          points={EATING_OUT.map((value, i) => `${x(i)},${y(value)}`).join(' ')}
+          fill="none"
+          className="stroke-primary"
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+        />
+        {EATING_OUT.map((value, i) => (
+          <circle key={MONTHS[i]} cx={x(i)} cy={y(value)} r={4} className="fill-primary" />
+        ))}
+        <text x={x(last)} y={y(EATING_OUT[last]) - 12} textAnchor="middle" className="fill-foreground text-[12px]">4 100</text>
+        {MONTHS.map((month, i) => (
+          <text key={month} x={x(i)} y={height + 20} textAnchor="middle" className="fill-muted-foreground text-[12px]">
+            {month}
+          </text>
+        ))}
       </svg>
     </figure>
   );
@@ -100,9 +111,9 @@ export default function AiAssistantPage() {
             Through November you earned 572 000 Kč, spent 334 000 Kč (about 30 400 a month, under your 32 000 budget on average) and
             put 198 000 Kč into savings and investments. That leaves about 3 600 Kč of free cash flow a month.
           </Answer>
-          <Question>Show me my spending by month.</Question>
-          <SpendingChart />
-          <Answer>February (car insurance), August (holiday) and November (Vienna) went over budget. December is still running.</Answer>
+          <Question>Show me how my eating out changed this year.</Question>
+          <EatingOutChart />
+          <Answer>It crept up: about 3 000 Kč a month in spring, over 4 000 since September. The average is 3 500 Kč.</Answer>
           <Question>I want to go to Japan in May, about 1 500 €. What should I cut to afford it?</Question>
           <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             <p>
