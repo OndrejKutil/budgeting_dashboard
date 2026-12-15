@@ -3,7 +3,11 @@ Bank statement import (CSV / XLSX) -- endpoints only; the rules live in helper/s
 
 Preview parses a file into draft rows and writes nothing; the frontend keeps the drafts while the
 user reviews them and sends the reviewed rows to commit. Every import is one fct_import_batches
-row, which is what undo deletes. See docs/specs/statement-import.md.
+row, which is what undo deletes (listing and undo live in routers/imports.py, for every kind of
+import). See docs/specs/statement-import.md.
+
+Open to every user. The `statement_import` feature flag only gates the AI category suggestions:
+without it, suggestions come from the user's own history and nothing is sent to a model.
 """
 
 import datetime
@@ -11,7 +15,6 @@ import logging
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
-from typing import Any
 
 import fastapi
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
@@ -23,23 +26,27 @@ from ..helper.columns import (
     ACCOUNTS_COLUMNS,
     CATEGORIES_COLUMNS,
     IMPORT_BATCHES_COLUMNS,
-    SAVINGS_FUNDS_COLUMNS,
     TRANSACTIONS_COLUMNS,
 )
 from ..helper.environment import REASONING_MODEL
 from ..helper.features import is_feature_enabled
+from ..helper.imports import (
+    BATCHES_TABLE,
+    create_batch,
+    delete_batch_quietly,
+    fetch_active_fund_ids,
+    starting_balance_category,
+    sum_amounts,
+)
 from ..helper.llm_client import get_llm_client
 from ..helper.merchant_history import MerchantHistory, fetch_history
 from ..helper.rate_limiter import RATE_LIMITS, limiter
 from ..helper.statement_import import StatementFileError
 from ..helper.statement_import.balance import (
-    EXCLUDE_TYPE,
-    STARTING_BALANCE_NAME,
     STARTING_BALANCE_NOTE,
     adjustment_date,
     balance_adjustment,
     fund_opening,
-    pick_starting_balance_category,
 )
 from ..helper.statement_import.duplicates import fetch_existing, mark_duplicates
 from ..helper.statement_import.mapping import (
@@ -67,9 +74,6 @@ from ..schemas.base import (
 )
 from ..schemas.requests import StatementCommitRequest
 from ..schemas.responses import (
-    ImportBatchDeleteData,
-    ImportBatchDeleteResponse,
-    ImportBatchesResponse,
     StatementCommitResponse,
     StatementPreviewResponse,
 )
@@ -84,10 +88,6 @@ FEATURE_KEY = "statement_import"
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 SAMPLE_ROWS = 10
-MAX_BATCHES_LISTED = 100
-_FETCH_PAGE_SIZE = 1000
-
-BATCHES_TABLE = "fct_import_batches"
 
 _ALLOWED_EXTENSIONS = (".csv", ".xlsx")
 # Browsers and OSes disagree on what a .csv is (text/csv, application/vnd.ms-excel,
@@ -106,14 +106,6 @@ def _is_uuid(value: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def _require_feature(access_token: str) -> None:
-    if not is_feature_enabled(access_token, FEATURE_KEY):
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Statement import is not enabled for this account.",
-        )
 
 
 def _fetch_account(client, account_id: str) -> dict:
@@ -259,69 +251,8 @@ def _draft(row: NormalizedRow, duplicate: bool, suggestion: Suggestion | None) -
     )
 
 
-def _sum_amounts(client, column: str, value: str, as_of: datetime.date) -> Decimal:
-    """
-    Sum of the transactions with `column` = `value` dated on or before `as_of`, all pages. Stated
-    balances are the ones after the file's last row, so later transactions already in the ledger
-    must not count -- otherwise importing an older file would be off by everything since.
-    """
-    query = (
-        client.table("fct_transactions")
-        .select(f"{TRANSACTIONS_COLUMNS.ID.value},{TRANSACTIONS_COLUMNS.AMOUNT.value}")
-        .eq(column, value)
-        .lte(TRANSACTIONS_COLUMNS.DATE.value, as_of.isoformat())
-        .order(TRANSACTIONS_COLUMNS.ID.value)
-    )
-    total = Decimal(0)
-    offset = 0
-    while True:
-        batch = query.range(offset, offset + _FETCH_PAGE_SIZE - 1).execute().data or []
-        total += sum((Decimal(str(r[TRANSACTIONS_COLUMNS.AMOUNT.value])) for r in batch), Decimal(0))
-        if len(batch) < _FETCH_PAGE_SIZE:
-            break
-        offset += _FETCH_PAGE_SIZE
-    return total
-
-
-def _fetch_active_fund_ids(client) -> set[str]:
-    response = (
-        client.table("dim_savings_funds")
-        .select(SAVINGS_FUNDS_COLUMNS.ID.value)
-        .eq(SAVINGS_FUNDS_COLUMNS.IS_ACTIVE.value, True)
-        .execute()
-    )
-    return {str(r[SAVINGS_FUNDS_COLUMNS.ID.value]) for r in response.data or []}
-
-
-def _starting_balance_category(client, categories: list[dict], user_id: str) -> int:
-    """The user's Starting Balance category, created from the template if they have no exclude one."""
-    existing = pick_starting_balance_category(categories)
-    if existing is not None:
-        return int(existing)
-    row: dict[str, Any] = {
-        CATEGORIES_COLUMNS.NAME.value: STARTING_BALANCE_NAME,
-        CATEGORIES_COLUMNS.TYPE.value: EXCLUDE_TYPE,
-        CATEGORIES_COLUMNS.IS_ACTIVE.value: True,
-        CATEGORIES_COLUMNS.USER_ID.value: user_id,
-    }
-    try:
-        template = (
-            client.table("dim_categories")
-            .select(CATEGORIES_COLUMNS.SPENDING_TYPE.value)
-            .eq(CATEGORIES_COLUMNS.NAME.value, STARTING_BALANCE_NAME)
-            .limit(1)
-            .execute()
-        )
-        if template.data and template.data[0].get(CATEGORIES_COLUMNS.SPENDING_TYPE.value):
-            row[CATEGORIES_COLUMNS.SPENDING_TYPE.value] = template.data[0][CATEGORIES_COLUMNS.SPENDING_TYPE.value]
-    except Exception as e:  # noqa: BLE001 -- the column default is fine too
-        logger.info(f"Reading the Starting Balance template failed: {str(e)}")
-    created = client.table("dim_categories_users").insert(row).execute()
-    return int(created.data[0][CATEGORIES_COLUMNS.ID.value])
-
-
 def _batch_data(row: dict) -> ImportBatchData:
-    return ImportBatchData(**{k: row.get(k) for k in ImportBatchData.model_fields})
+    return ImportBatchData(**{k: row.get(k) for k in ImportBatchData.model_fields if k in row})
 
 
 # ================================================================================================
@@ -347,8 +278,6 @@ async def preview_statement(
     the frontend previews again once the account exists.
     """
     try:
-        _require_feature(user["access_token"])
-
         file_name = file.filename or ""
         if not file_name.lower().endswith(_ALLOWED_EXTENSIONS) or (
             (file.content_type or "").lower().startswith(_REJECTED_CONTENT_TYPE_PREFIXES)
@@ -422,6 +351,8 @@ async def preview_statement(
             duplicates = mark_duplicates(rows, fetch_existing(client, account_id, date_from, date_to))
 
         categories = _fetch_categories(client)
+        # The AI suggestions are the flagged part: without the flag, history only.
+        use_ai = use_ai and is_feature_enabled(user["access_token"], FEATURE_KEY)
         suggestions, available = suggest_categories(
             rows, categories, _load_history(user["access_token"]), use_ai=use_ai
         )
@@ -470,7 +401,6 @@ async def commit_statement(
     the batch row is deleted again.
     """
     try:
-        _require_feature(user["access_token"])
         client = get_db_client(user["access_token"])
 
         _fetch_account(client, payload.account_id)
@@ -488,7 +418,7 @@ async def commit_statement(
             raise fastapi.HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="A savings fund balance is given twice."
             )
-        if stated_funds and set(stated_funds) - _fetch_active_fund_ids(client):
+        if stated_funds and set(stated_funds) - fetch_active_fund_ids(client):
             raise fastapi.HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A savings fund doesn't exist. Reload the page and try again.",
@@ -506,7 +436,7 @@ async def commit_statement(
             fund_id = stated.savings_fund_id_fk
             opening = fund_opening(
                 stated.balance,
-                -_sum_amounts(client, TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value, fund_id, as_of),
+                -sum_amounts(client, TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value, fund_id, as_of),
             )
             if opening != 0:
                 fund_openings[fund_id] = opening
@@ -517,7 +447,7 @@ async def commit_statement(
         if payload.closing_balance is not None:
             account_correction = balance_adjustment(
                 payload.closing_balance,
-                _sum_amounts(client, TRANSACTIONS_COLUMNS.ACCOUNT_ID.value, payload.account_id, as_of),
+                sum_amounts(client, TRANSACTIONS_COLUMNS.ACCOUNT_ID.value, payload.account_id, as_of),
                 imported_sum,
             )
         adjustment: Decimal | None = account_correction + sum(fund_openings.values(), Decimal(0))
@@ -526,19 +456,22 @@ async def commit_statement(
 
         adjustment_category: int | None = None
         if adjustment is not None or fund_openings:
-            adjustment_category = _starting_balance_category(client, categories, user["user_id"])
+            adjustment_category = starting_balance_category(client, categories, user["user_id"])
 
-        batch_row = {
-            IMPORT_BATCHES_COLUMNS.USER_ID.value: user["user_id"],
-            IMPORT_BATCHES_COLUMNS.ACCOUNT_ID.value: payload.account_id,
-            IMPORT_BATCHES_COLUMNS.FILE_NAME.value: payload.file_name,
-            IMPORT_BATCHES_COLUMNS.PRESET.value: payload.preset,
-            IMPORT_BATCHES_COLUMNS.MAPPING_JSON.value: payload.mapping.model_dump() if payload.mapping else None,
-            IMPORT_BATCHES_COLUMNS.ROW_COUNT.value: len(payload.rows),
-            IMPORT_BATCHES_COLUMNS.DATE_FROM.value: min(dates).isoformat(),
-            IMPORT_BATCHES_COLUMNS.DATE_TO.value: max(dates).isoformat(),
-        }
-        batch = client.table(BATCHES_TABLE).insert(batch_row).execute().data[0]
+        batch = create_batch(
+            client,
+            user["user_id"],
+            source="file",
+            account_id=payload.account_id,
+            row_count=len(payload.rows),
+            date_from=min(dates),
+            date_to=max(dates),
+            extra={
+                IMPORT_BATCHES_COLUMNS.FILE_NAME.value: payload.file_name,
+                IMPORT_BATCHES_COLUMNS.PRESET.value: payload.preset,
+                IMPORT_BATCHES_COLUMNS.MAPPING_JSON.value: payload.mapping.model_dump() if payload.mapping else None,
+            },
+        )
         batch_id = batch[IMPORT_BATCHES_COLUMNS.ID.value]
 
         def transaction(
@@ -572,10 +505,7 @@ async def commit_statement(
         try:
             client.table("fct_transactions").insert(transactions).execute()
         except Exception:
-            try:
-                client.table(BATCHES_TABLE).delete().eq(IMPORT_BATCHES_COLUMNS.ID.value, batch_id).execute()
-            except Exception as cleanup_error:  # noqa: BLE001
-                logger.error(f"Removing the empty import batch {batch_id} failed: {str(cleanup_error)}")
+            delete_batch_quietly(client, batch_id)
             raise
 
         logger.info(
@@ -600,84 +530,4 @@ async def commit_statement(
         logger.info(f"Statement commit failed with error: {str(e)}")
         raise fastapi.HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to save the import. Nothing was saved."
-        )
-
-
-@router.get("/batches", response_model=ImportBatchesResponse)
-@limiter.limit(RATE_LIMITS["read_only"])
-async def list_batches(
-    request: Request,
-    api_key: str = Depends(api_key_auth),
-    user: dict[str, str] = Depends(get_current_user),
-) -> ImportBatchesResponse:
-    """The user's past imports, newest first."""
-    try:
-        _require_feature(user["access_token"])
-        client = get_db_client(user["access_token"])
-        response = (
-            client.table(BATCHES_TABLE)
-            .select("*")
-            .order(IMPORT_BATCHES_COLUMNS.CREATED_AT.value, desc=True)
-            .limit(MAX_BATCHES_LISTED)
-            .execute()
-        )
-        batches = [_batch_data(row) for row in response.data or []]
-        return ImportBatchesResponse(success=True, message=f"{len(batches)} import(s)", data=batches)
-    except fastapi.HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Listing import batches failed: {str(e)}")
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to load past imports"
-        )
-
-
-@router.delete("/batches/{batch_id}", response_model=ImportBatchDeleteResponse)
-@limiter.limit(RATE_LIMITS["write"])
-async def undo_batch(
-    request: Request,
-    batch_id: str,
-    api_key: str = Depends(api_key_auth),
-    user: dict[str, str] = Depends(get_current_user),
-) -> ImportBatchDeleteResponse:
-    """
-    Undo one import: delete its transactions (including ones edited since), then the batch.
-    """
-    try:
-        _require_feature(user["access_token"])
-        if not _is_uuid(batch_id):
-            raise fastapi.HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import not found.")
-        client = get_db_client(user["access_token"])
-
-        found = (
-            client.table(BATCHES_TABLE)
-            .select(IMPORT_BATCHES_COLUMNS.ID.value)
-            .eq(IMPORT_BATCHES_COLUMNS.ID.value, batch_id)
-            .limit(1)
-            .execute()
-        )
-        if not found.data:
-            raise fastapi.HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import not found.")
-
-        deleted = (
-            client.table("fct_transactions")
-            .delete()
-            .eq(TRANSACTIONS_COLUMNS.IMPORT_BATCH_ID.value, batch_id)
-            .execute()
-        )
-        client.table(BATCHES_TABLE).delete().eq(IMPORT_BATCHES_COLUMNS.ID.value, batch_id).execute()
-
-        count = len(deleted.data or [])
-        logger.info(f"Statement import undone - user_id: {user['user_id']}, batch: {batch_id}, deleted: {count}")
-        return ImportBatchDeleteResponse(
-            success=True,
-            message=f"Removed {count} transaction(s)",
-            data=ImportBatchDeleteData(transactions_deleted=count),
-        )
-    except fastapi.HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Undoing import batch failed: {str(e)}")
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to undo the import"
         )

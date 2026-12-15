@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTheme } from 'next-themes';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, Download, Loader2, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -26,6 +26,7 @@ import { authApi, exportApi, profileApi } from '@/lib/api/endpoints';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { LOCALE_LABELS, LOCALES, type AppLocale } from '@/lib/i18n';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
+import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
 import { isNativeApp } from '@/lib/native/budgetNative';
@@ -578,8 +579,10 @@ export default function ProfilePage() {
             {isExporting ? t('profile.exporting') : t('profile.exportCsv')}
           </Button>
         </Row>
-        <Row label={t('profile.importTransactions')} hint={t('profile.importDescription')} muted>
-          <span className="text-[0.8125rem] text-muted-foreground">{t('common.comingSoon')}</span>
+        <Row label={t('profile.importTransactions')} hint={t('profile.importDescription')}>
+          <Button asChild variant="outline" className="h-10 px-4">
+            <Link to={IMPORT_PATH}>{t('profile.importOpen')}</Link>
+          </Button>
         </Row>
       </Section>
 

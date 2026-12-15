@@ -1,7 +1,5 @@
 import { apiClient } from '../client';
 import type {
-    ImportBatchDeleteResponse,
-    ImportBatchesResponse,
     StatementCommitResponse,
     StatementPreviewResponse,
 } from '../types/responses';
@@ -28,18 +26,6 @@ export const statementImportApi = {
     /** Save the reviewed rows as transactions in one batch. */
     commit: async (request: StatementCommitRequest) => {
         const response = await apiClient.post<StatementCommitResponse>('/statement-import/commit', request);
-        return response.data;
-    },
-
-    /** Past imports, newest first. */
-    batches: async () => {
-        const response = await apiClient.get<ImportBatchesResponse>('/statement-import/batches');
-        return response.data;
-    },
-
-    /** Undo one import: deletes its transactions (edited ones too) and the batch. */
-    undo: async (batchId: string) => {
-        const response = await apiClient.delete<ImportBatchDeleteResponse>(`/statement-import/batches/${batchId}`);
         return response.data;
     },
 };

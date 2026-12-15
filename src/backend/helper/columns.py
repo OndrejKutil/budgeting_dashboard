@@ -254,6 +254,25 @@ class IMPORT_BATCHES_COLUMNS(Enum):
     DATE_FROM = "date_from"
     DATE_TO = "date_to"
     CREATED_AT = "created_at"
+    SOURCE = "source"
+    SOURCE_NAME = "source_name"
+    STATUS = "status"
+
+    def __str__(self):
+        return self.value
+
+
+class IMPORT_STAGED_ROWS_COLUMNS(Enum):
+    ID = "staged_row_id_pk"
+    BATCH_ID = "import_batch_id_fk"
+    USER_ID = "user_id_fk"
+    ACCOUNT_ID = "account_id_fk"
+    CATEGORY_ID = "category_id_fk"
+    SAVINGS_FUND_ID = "savings_fund_id_fk"
+    DATE = "date"
+    AMOUNT = "amount"
+    NOTES = "notes"
+    TAG_IDS = "tag_ids"
 
     def __str__(self):
         return self.value

@@ -166,7 +166,6 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
       }),
     onSuccess: (body) => {
       invalidateTransactionData(queryClient);
-      queryClient.invalidateQueries({ queryKey: ['statement-import', 'batches'] });
       // The starting-balance adjustment may have created a "Starting Balance" category.
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       // Fund opening balances change fund balances.

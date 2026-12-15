@@ -37,6 +37,13 @@ const READABLE_DATA: ReadonlyArray<readonly [string, string]> = [
   ['Net worth', 'history over time, including investments'],
 ];
 
+/** What the import and setup tools (backend `mcp_server/tools/imports.py`, `setup.py`) can write. */
+const WRITABLE_DATA: ReadonlyArray<readonly [string, string]> = [
+  ['Import transactions', 'after showing you what it will add, as one import you can undo'],
+  ['Create accounts and categories', 'the ones you agree to'],
+  ['Undo its imports', 'when you ask it to'],
+];
+
 /**
  * /oauth/consent: an app (e.g. Claude, connecting to the MCP server) asks for access to the
  * user's data. Supabase Auth sends the user here with `?authorization_id=…`; RequireAuth has
@@ -136,7 +143,17 @@ export default function OAuthConsentPage() {
               </li>
             ))}
           </ul>
-          <p className="text-muted-foreground">It can't add, change or delete anything.</p>
+          <p className="pt-2 font-medium">And it can:</p>
+          <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+            {WRITABLE_DATA.map(([name, detail]) => (
+              <li key={name}>
+                <span className="font-medium text-foreground">{name}</span>: {detail}
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground">
+            It can't edit or delete anything else. Your imports are listed under Profile → Import → Your imports.
+          </p>
         </div>
 
         <dl className="space-y-1 border-t pt-4 text-sm text-muted-foreground">

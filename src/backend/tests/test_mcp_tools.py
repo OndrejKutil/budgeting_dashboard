@@ -87,6 +87,12 @@ def call(name: str, args: dict[str, Any] | None = None):
     return asyncio.run(server.call_tool(name, args or {}))
 
 
+def call_text(name: str, args: dict[str, Any] | None = None) -> str:
+    result = call(name, args)
+    assert not result.is_error, result.content
+    return str(result.content[0].text)
+
+
 def structured(result) -> Any:
     assert not result.is_error, result.content
     return result.structured_content
@@ -278,9 +284,33 @@ def test_net_worth_rejects_reversed_window(fake):
 #                                           Registration
 # ================================================================================================
 
-def test_every_data_tool_is_marked_read_only():
-    tools = asyncio.run(server.list_tools())
-    data_tools = [t for t in tools if t.name not in ("ping", "whoami")]
-    assert len(data_tools) == 11
-    for tool in data_tools:
-        assert tool.annotations is not None and tool.annotations.read_only_hint, tool.name
+WRITE_TOOLS = {"create_account", "create_category", "start_import", "add_import_rows", "finish_import"}
+DESTRUCTIVE_TOOLS = {"undo_import"}
+
+
+def test_tools_say_whether_they_write():
+    """Clients ask the user before running a tool that isn't read-only, so the hints must be right."""
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    assert WRITE_TOOLS | DESTRUCTIVE_TOOLS <= set(tools)
+    for name, tool in tools.items():
+        hints = tool.annotations
+        if name in ("ping", "whoami"):
+            continue
+        assert hints is not None, name
+        if name in WRITE_TOOLS:
+            assert hints.read_only_hint is False and hints.destructive_hint is False, name
+        elif name in DESTRUCTIVE_TOOLS:
+            assert hints.read_only_hint is False and hints.destructive_hint is True, name
+        else:
+            assert hints.read_only_hint, name
+
+
+def test_prompts_are_offered():
+    names = {p.name for p in asyncio.run(server.list_prompts())}
+    assert {"import_statement", "review_month", "plan_budget", "tidy_categories"} <= names
+
+
+def test_guide_covers_every_topic():
+    for topic in ("overview", "categories", "funds", "transfers", "balances", "budgets", "import"):
+        text = call_text("get_guide", {"topic": topic})
+        assert len(text) > 100, topic

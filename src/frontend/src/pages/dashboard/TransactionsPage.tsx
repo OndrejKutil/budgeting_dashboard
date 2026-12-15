@@ -40,7 +40,6 @@ export default function TransactionsPage() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { enabled: screenshotImportEnabled } = useFeatureFlag('screenshot_import');
-  const { enabled: statementImportEnabled } = useFeatureFlag('statement_import');
   // "View them" after a statement import. Read straight from the URL (not useUrlState) so it is
   // never restored from session storage later, when the import may no longer exist.
   const importBatchId = searchParams.get('import') ?? '';
@@ -659,7 +658,7 @@ export default function TransactionsPage() {
         rangeEnd={rangeEnd}
         hasNextPage={hasNextPage}
         onAdd={() => setIsCreateModalOpen(true)}
-        showImportLink={statementImportEnabled && !anyFilterActive}
+        showImportLink={!anyFilterActive}
         onEdit={openEditModal}
         onCopy={openCopyModal}
         onDelete={handleDelete}

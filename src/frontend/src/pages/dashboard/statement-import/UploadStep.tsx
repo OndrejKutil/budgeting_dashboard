@@ -16,7 +16,8 @@ interface UploadStepProps {
   file: File | null;
   onFileChange: (file: File | null) => void;
   useAi: boolean;
-  onUseAiChange: (value: boolean) => void;
+  /** Absent when AI suggestions aren't available to this user: the switch is hidden. */
+  onUseAiChange?: (value: boolean) => void;
   onContinue: () => void;
   isReading: boolean;
   /** Why the last attempt failed (the backend's `detail`). */
@@ -157,6 +158,7 @@ export function UploadStep({
         ) : (
           <p className="text-[0.8125rem] text-muted-foreground">{t('pages.statementImport.noAccountsHint')}</p>
         )}
+        {onUseAiChange && (
         <div className="mt-6 flex items-start gap-3">
           <Switch id="statement-use-ai" checked={useAi} onCheckedChange={onUseAiChange} aria-describedby="statement-use-ai-hint" />
           <div className="min-w-0">
@@ -168,6 +170,7 @@ export function UploadStep({
             </p>
           </div>
         </div>
+        )}
         <div className="mt-6">
           <Button type="button" className="h-11 px-5" disabled={!canContinue} onClick={onContinue}>
             {t('pages.statementImport.continue')}

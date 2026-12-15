@@ -141,6 +141,7 @@ from .routers import (  # noqa: E402
     dividends,
     export,
     features,
+    imports,
     login,
     monthly_analytics,
     net_worth,
@@ -178,6 +179,7 @@ app.include_router(net_worth.router, prefix="/net-worth", tags=["Net Worth"])
 app.include_router(features.router, prefix="/features", tags=["Features"])
 app.include_router(screenshot_import.router, prefix="/screenshot-import", tags=["Screenshot Import"])
 app.include_router(statement_import.router, prefix="/statement-import", tags=["Statement Import"])
+app.include_router(imports.router, prefix="/imports", tags=["Imports"])
 app.include_router(trading212.router, prefix="/trading212", tags=["Trading212"])
 app.include_router(client_errors.router, prefix="/client-errors", tags=["Client Errors"])
 app.include_router(oauth_consent.router, prefix="/oauth", tags=["OAuth Consent"])

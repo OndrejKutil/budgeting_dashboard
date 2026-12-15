@@ -23,12 +23,14 @@ from ..helper.category_guidance import CATEGORY_MATCHING_GUIDANCE
 from ..helper.columns import (
     ACCOUNTS_COLUMNS,
     CATEGORIES_COLUMNS,
+    IMPORT_BATCHES_COLUMNS,
     SAVINGS_FUNDS_COLUMNS,
     TAGS_COLUMNS,
     TRANSACTION_TAGS_COLUMNS,
     TRANSACTIONS_COLUMNS,
 )
 from ..helper.features import is_feature_enabled
+from ..helper.imports import create_batch, delete_batch_quietly
 from ..helper.llm_client import LLMProviderError, get_llm_client, is_model_unavailable
 from ..helper.merchant_history import HistoryMatch, MerchantHistory, fetch_history, normalize_merchant
 
@@ -1019,7 +1021,27 @@ async def import_transactions(
                 row[TRANSACTIONS_COLUMNS.CREATED_AT.value] = row[TRANSACTIONS_COLUMNS.CREATED_AT.value].isoformat()
             rows.append(row)
 
-        response = user_supabase_client.table("fct_transactions").insert(rows).execute()
+        # One batch per import, so it shows under "Your imports" and can be undone as a whole.
+        account_ids = {row[TRANSACTIONS_COLUMNS.ACCOUNT_ID.value] for row in rows}
+        dates = [transaction.date for transaction in payload.transactions]
+        batch = create_batch(
+            user_supabase_client,
+            user["user_id"],
+            source="screenshot",
+            account_id=next(iter(account_ids)) if len(account_ids) == 1 else None,
+            row_count=len(rows),
+            date_from=min(dates) if dates else None,
+            date_to=max(dates) if dates else None,
+        )
+        batch_id = batch[IMPORT_BATCHES_COLUMNS.ID.value]
+        for row in rows:
+            row[TRANSACTIONS_COLUMNS.IMPORT_BATCH_ID.value] = batch_id
+
+        try:
+            response = user_supabase_client.table("fct_transactions").insert(rows).execute()
+        except Exception:
+            delete_batch_quietly(user_supabase_client, batch_id)
+            raise
         inserted = response.data or []
 
         tag_rows = _tag_link_rows(inserted, requested_tags, user["user_id"])
