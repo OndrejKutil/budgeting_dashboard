@@ -154,8 +154,14 @@ export default function Trading212Page() {
     isFetching: metricsFetching,
   } = useQuery({
     queryKey: ['trading212', 'metrics', span, viewCurrency, benchmark, riskFree],
-    queryFn: async () =>
-      (await trading212Api.getMetrics({ span, baseCurrency: viewCurrency, benchmark, riskFreeRate: riskFree })).data,
+    queryFn: async () => {
+      const data = (await trading212Api.getMetrics({ span, baseCurrency: viewCurrency, benchmark, riskFreeRate: riskFree })).data;
+      // Anything without the lists the page maps over is shown as a load error, never rendered.
+      if (!data || !Array.isArray(data.series) || !Array.isArray(data.benchmarks) || !Array.isArray(data.income)) {
+        throw new Error('Unexpected response from the server.');
+      }
+      return data;
+    },
     enabled: enabled && isConnected,
     placeholderData: keepPreviousData,
     // A failure here is shown with its own retry button; three silent retries only kept the
@@ -949,7 +955,7 @@ export default function Trading212Page() {
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{priceCell(position.current_price, position.instrument_currency)}</TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">
-                  {position.cost_basis === null ? '—' : <SensitiveValue>{formatCurrency(position.cost_basis)}</SensitiveValue>}
+                  {position.cost_basis == null ? '—' : <SensitiveValue>{formatCurrency(position.cost_basis)}</SensitiveValue>}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   <SensitiveValue>{formatCurrency(position.market_value)}</SensitiveValue>
@@ -969,14 +975,14 @@ export default function Trading212Page() {
                       <SensitiveValue>{signedPercent(position.unrealised_pnl_pct)}</SensitiveValue>
                     </div>
                   )}
-                  {position.fx_impact !== null && Math.abs(position.fx_impact) >= 0.5 && (
+                  {position.fx_impact != null && Math.abs(position.fx_impact) >= 0.5 && (
                     <div className="text-[0.75rem] text-muted-foreground" title={t('pages.trading212.fxImpactHint')}>
                       <SensitiveValue>{t('pages.trading212.fxImpactShort', { amount: signedCurrency(position.fx_impact) })}</SensitiveValue>
                     </div>
                   )}
                 </TableCell>
-                <TableCell className={cn('text-right tabular-nums', position.contribution_pct === null ? 'text-muted-foreground' : toneOf(position.contribution_pct))}>
-                  {position.contribution_pct === null ? '—' : <SensitiveValue>{signedPercent(position.contribution_pct)}</SensitiveValue>}
+                <TableCell className={cn('text-right tabular-nums', position.contribution_pct == null ? 'text-muted-foreground' : toneOf(position.contribution_pct))}>
+                  {position.contribution_pct == null ? '—' : <SensitiveValue>{signedPercent(position.contribution_pct)}</SensitiveValue>}
                 </TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">
                   <SensitiveValue>
