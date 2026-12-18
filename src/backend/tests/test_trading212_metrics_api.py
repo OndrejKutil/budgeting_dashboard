@@ -142,3 +142,17 @@ def test_market_data_refresh_needs_the_job_secret(client, monkeypatch):
     response = client.post("/market-data/refresh", headers={"X-API-KEY": API_KEY, "X-Job-Secret": "s3cret"})
     assert response.status_code == 200
     assert response.json()["fx_history"]["rows"] == 3
+
+
+def test_profile_request_validates_the_trading212_settings():
+    from backend.schemas.requests import UpdateProfileRequest
+    from pydantic import ValidationError
+
+    assert UpdateProfileRequest(t212_benchmark="europe").t212_benchmark == "europe"
+    with pytest.raises(ValidationError):
+        UpdateProfileRequest(t212_benchmark="nasdaq")
+    with pytest.raises(ValidationError):
+        UpdateProfileRequest(t212_risk_free_rate=0.9)
+    cleared = UpdateProfileRequest(t212_risk_free_rate=None)
+    assert cleared.t212_risk_free_rate is None and "t212_risk_free_rate" in cleared.model_fields_set
+    assert "t212_risk_free_rate" not in UpdateProfileRequest(currency="EUR").model_fields_set

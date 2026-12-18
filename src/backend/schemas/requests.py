@@ -151,6 +151,24 @@ class UpdateProfileRequest(BaseModel):
     full_name: str | None = Field(None, min_length=1, max_length=80, description="User full name, 1-80 characters after trimming")
     currency: str | None = Field(None, description="User preferred currency (e.g., USD, CZK)")
     locale: str | None = Field(None, description="User preferred locale (e.g., en-US, cs-CZ)")
+    t212_benchmark: str | None = Field(None, description="Benchmark key for the Trading 212 Performance view")
+    t212_risk_free_rate: float | None = Field(
+        None,
+        ge=-0.05,
+        le=0.5,
+        description="Yearly risk-free rate for the Sharpe ratio, as a fraction. Sending null explicitly "
+                    "clears it, so the default for the display currency applies again.",
+    )
+
+    @field_validator("t212_benchmark")
+    @classmethod
+    def _known_benchmark(cls, value):
+        # Imported here: schemas import nothing from helper at module load.
+        from ..helper.market_data import get_benchmark
+
+        if value is not None and get_benchmark(value) is None:
+            raise ValueError("Unknown benchmark")
+        return value
 
     @field_validator("full_name", mode="before")
     @classmethod

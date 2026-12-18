@@ -145,6 +145,11 @@ async def update_profile(
             metadata_update["currency"] = profile_update.currency
         if profile_update.locale is not None:
             metadata_update["locale"] = profile_update.locale
+        if profile_update.t212_benchmark is not None:
+            metadata_update["t212_benchmark"] = profile_update.t212_benchmark
+        # An explicit null clears the override (back to the currency's default rate).
+        if "t212_risk_free_rate" in profile_update.model_fields_set:
+            metadata_update["t212_risk_free_rate"] = profile_update.t212_risk_free_rate
             
         if not metadata_update:
              # Nothing to update, fetch current profile and return
