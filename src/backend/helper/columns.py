@@ -208,6 +208,10 @@ class T212_POSITIONS_COLUMNS(Enum):
     INSTRUMENT_CURRENCY = "instrument_currency"
     INSTRUMENT_NAME = "instrument_name"
     INSTRUMENT_SHORT_NAME = "instrument_short_name"
+    TOTAL_COST = "total_cost"
+    FX_IMPACT = "fx_impact"
+    ISIN = "isin"
+    OPENED_AT = "opened_at"
     SYNCED_AT = "synced_at"
 
     def __str__(self):

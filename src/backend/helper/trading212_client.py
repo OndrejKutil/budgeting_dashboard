@@ -2,7 +2,7 @@
 Thin client for the Trading212 public API (live environment only -- see QUESTIONS.md §7).
 
 Only read endpoints are wired up: account summary (for currency + total value), open
-positions, the instrument catalogue and the transaction list (deposits/withdrawals). No order-placement endpoint is called anywhere in
+positions (/equity/positions, with the legacy /equity/portfolio as a fallback), the instrument catalogue and the transaction list (deposits/withdrawals). No order-placement endpoint is called anywhere in
 this module -- deliberately, since a granted key's write scope can't be checked in code (T212
 exposes no scope-introspection endpoint; see QUESTIONS.md §2), so the only enforceable
 guarantee is that this client never calls one.
@@ -83,17 +83,84 @@ def get_account_summary(api_key: str, api_secret: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _text(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def normalise_position(item: object) -> dict | None:
+    """
+    One GET /equity/positions item in the legacy /equity/portfolio shape the sync reads
+    (`ticker`, `quantity`, `averagePrice`, `currentPrice`, `ppl`), plus what only the new
+    endpoint has: `totalCost` and `fxImpact` (account currency, from walletImpact), `walletCurrency`,
+    `isin`, `openedAt`, and the instrument's `currency` and `name`.
+
+    None when a field the sync cannot do without is missing or not a number -- the caller then
+    treats the whole payload as unusable and falls back to the legacy endpoint, rather than
+    writing half a portfolio.
+    """
+    if not isinstance(item, dict):
+        return None
+    raw_instrument = item.get("instrument")
+    raw_wallet = item.get("walletImpact")
+    instrument: dict = raw_instrument if isinstance(raw_instrument, dict) else {}
+    wallet: dict = raw_wallet if isinstance(raw_wallet, dict) else {}
+
+    ticker = _text(instrument.get("ticker")) or _text(item.get("ticker"))
+    quantity = _number(item.get("quantity"))
+    current_price = _number(item.get("currentPrice"))
+    average_price = _number(item.get("averagePricePaid"))
+    if average_price is None:
+        average_price = _number(item.get("averagePrice"))
+    pnl = _number(wallet.get("unrealizedProfitLoss"))
+    if ticker is None or quantity is None or current_price is None or average_price is None or pnl is None:
+        return None
+
+    return {
+        "ticker": ticker,
+        "quantity": quantity,
+        "averagePrice": average_price,
+        "currentPrice": current_price,
+        "ppl": pnl,
+        "totalCost": _number(wallet.get("totalCost")),
+        "fxImpact": _number(wallet.get("fxImpact")),
+        "walletCurrency": _text(wallet.get("currency")),
+        "isin": _text(instrument.get("isin")),
+        "openedAt": _text(item.get("createdAt")),
+        "currency": _text(instrument.get("currency")),
+        "name": _text(instrument.get("name")),
+    }
+
+
 def get_positions(api_key: str, api_secret: str) -> list[dict]:
     """
-    GET /equity/portfolio -- every open position.
+    Every open position, from GET /equity/positions, falling back to the legacy
+    GET /equity/portfolio when the new endpoint is missing (404) or answers in a shape the
+    sync can't use. Rate limit and auth errors are not "a different shape": they propagate, so
+    the sync records them exactly as before.
 
-    Mind the currencies: `averagePrice` and `currentPrice` are quoted in the *instrument's* own
-    currency (a Xetra-listed ETF comes back in EUR no matter what the account is denominated
-    in), while `ppl` is in the *account* currency. The payload itself says which is which
-    nowhere -- the quote currency has to come from get_instrument_catalogue() below.
+    Each item has at least the legacy fields: `averagePrice` and `currentPrice` in the
+    *instrument's* currency, `ppl` in the *account* currency. Items from the new endpoint also
+    carry the fields listed in normalise_position(); legacy items don't, and the sync stores
+    null for them.
     """
-    data = _get("/equity/portfolio", api_key, api_secret)
-    return data if isinstance(data, list) else []
+    try:
+        data = _get("/equity/positions", api_key, api_secret)
+        if isinstance(data, list):
+            positions = [normalise_position(item) for item in data]
+            if all(p is not None for p in positions):
+                return positions  # type: ignore[return-value]
+        logger.warning("Trading212 /equity/positions answered in an unexpected shape; using /equity/portfolio")
+    except T212NotFoundError:
+        logger.warning("Trading212 /equity/positions not found; using /equity/portfolio")
+
+    legacy = _get("/equity/portfolio", api_key, api_secret)
+    return legacy if isinstance(legacy, list) else []
 
 
 def get_instrument_catalogue(api_key: str, api_secret: str) -> dict[str, dict[str, str | None]]:
