@@ -206,11 +206,29 @@ def weekday_returns(
     days: Sequence[datetime.date], returns: Sequence[float | None]
 ) -> list[float]:
     """
-    The returns that end on a weekday. returns[i] is the period ending on days[i + 1]. Weekend
-    snapshots barely move (markets are shut), and their near-zero returns would make the
-    portfolio look calmer than it is; Monday's return still covers the whole weekend.
+    One return per trading day. returns[i] is the period ending on days[i + 1].
+
+    A return ending on a Saturday or Sunday is folded into the trading day before it rather than
+    dropped: the last snapshot of a Prague Friday is taken while US markets are still open, so
+    Saturday's snapshot carries the rest of Friday's session. Dropping it lost real moves (it
+    averaged −0.2 % on the real account) and overstated the mean, and with it the Sharpe ratio.
+    Keeping weekend days as days of their own would add near-zero returns instead and make the
+    portfolio look calmer than it is.
     """
-    return [r for day, r in zip(days[1:], returns, strict=False) if r is not None and day.weekday() < 5]
+    out: list[float] = []
+    carry = 1.0  # weekend returns before the first trading day
+    for day, r in zip(days[1:], returns, strict=False):
+        if r is None:
+            continue
+        if day.weekday() >= 5:
+            if out:
+                out[-1] = (1 + out[-1]) * (1 + r) - 1
+            else:
+                carry *= 1 + r
+            continue
+        out.append(carry * (1 + r) - 1)
+        carry = 1.0
+    return out
 
 
 def rebase(series: Sequence[float | None], start: float = 100.0) -> list[float | None]:

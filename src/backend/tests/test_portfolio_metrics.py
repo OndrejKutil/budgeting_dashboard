@@ -170,10 +170,13 @@ def test_bucket_flows_empty():
     assert pm.bucket_flows([], [(_t(1), 5.0)]) == []
 
 
-def test_weekday_returns_drops_weekend_days():
-    days = [D(2026, 12, 11), D(2026, 12, 12), D(2026, 12, 13), D(2026, 12, 14)]  # Fri, Sat, Sun, Mon
-    assert pm.weekday_returns(days, [0.001, 0.0, 0.02]) == [0.02]
-    assert pm.weekday_returns(days, [None, None, None]) == []
+def test_weekday_returns_folds_weekend_days_into_the_trading_day_before():
+    days = [D(2026, 12, 10), D(2026, 12, 11), D(2026, 12, 12), D(2026, 12, 13), D(2026, 12, 14)]  # Thu..Mon
+    # Fri +1 %, Sat −0.5 % (the rest of Friday's US session), Sun 0, Mon +2 %.
+    assert pm.weekday_returns(days, [0.01, -0.005, 0.0, 0.02]) == pytest.approx([1.01 * 0.995 - 1, 0.02])
+    # A weekend before the first trading day goes into that day.
+    assert pm.weekday_returns(days[1:], [-0.005, 0.0, 0.02]) == pytest.approx([0.995 * 1.02 - 1])
+    assert pm.weekday_returns(days, [None, None, None, None]) == []
 
 
 def test_rebase():
