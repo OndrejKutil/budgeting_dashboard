@@ -31,7 +31,7 @@ from ..helper.trading212_cash_flows import (
     net_deposits_by_time,
 )
 from ..helper.trading212_crypto import encrypt_credentials
-from ..helper.trading212_metrics import compute_metrics, span_start
+from ..helper.trading212_metrics import compute_metrics, is_valid_span, span_start, span_year
 from ..helper.trading212_positions import convert_positions
 from ..helper.trading212_sync import sync_all_connections, sync_one_connection
 from ..helper.transaction_filters import fetch_all_pages
@@ -367,7 +367,7 @@ def last_snapshot_per_day(rows: list[dict], zone: datetime.tzinfo) -> list[dict]
 @limiter.limit(RATE_LIMITS["read_only"])
 async def get_history(
     request: Request,
-    span: str = Query("3m", description="7d | 1m | 3m | ytd | 1y | all"),
+    span: str = Query("3m", description="7d | 1m | 3m | ytd | 1y | all | a year (2025)"),
     base_currency: str = Query("CZK", description="Currency to convert value-history figures into"),
     tz: str = Query("UTC", description="IANA timezone whose calendar days the series is collapsed to"),
     api_key: str = Depends(api_key_auth),
@@ -380,10 +380,10 @@ async def get_history(
     """
     try:
         _require_feature(user["access_token"])
-        if span not in SPAN_DAYS and span != "ytd":
+        if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
             raise fastapi.HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all.",
+                detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
             )
         try:
             zone = ZoneInfo(tz)
@@ -406,7 +406,13 @@ async def get_history(
             .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user["user_id"])
         )
 
-        if span == "ytd":
+        if (year := span_year(span)) is not None:
+            # A day of slack on both sides: the series is cut to local days below, in `tz`.
+            start = datetime.datetime(year, 1, 1, tzinfo=datetime.UTC) - datetime.timedelta(days=1)
+            end = datetime.datetime(year + 1, 1, 1, tzinfo=datetime.UTC) + datetime.timedelta(days=1)
+            query = query.gte(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, start.isoformat())
+            query = query.lt(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, end.isoformat())
+        elif span == "ytd":
             start = datetime.datetime(datetime.date.today().year, 1, 1, tzinfo=datetime.UTC)
             query = query.gte(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, start.isoformat())
         else:
@@ -423,6 +429,13 @@ async def get_history(
 
         # Syncs run several times a day (cron plus manual runs): one point per local day.
         daily_rows = last_snapshot_per_day(history_rows, zone)
+        if (year := span_year(span)) is not None:
+            daily_rows = [
+                row for row in daily_rows
+                if datetime.datetime.fromisoformat(
+                    str(row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
+                ).astimezone(zone).year == year
+            ]
 
         # Deposits only once the whole list has been read: a half-read history would put the
         # line too low and the gain too high, which is worse than not showing it yet.
@@ -499,10 +512,10 @@ async def get_metrics(
     """
     try:
         _require_feature(user["access_token"])
-        if span not in SPAN_DAYS and span != "ytd":
+        if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
             raise fastapi.HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all.",
+                detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
             )
         try:
             zone = ZoneInfo(tz)

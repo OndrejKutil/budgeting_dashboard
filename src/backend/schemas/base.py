@@ -1117,6 +1117,7 @@ class T212MetricsData(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     tracking_since: str | None = Field(None, description="First day with a value snapshot")
+    years: list[int] = Field(default_factory=list, description="Past calendar years with value history, newest first")
     value: float | None = None
     net_deposits: float | None = Field(None, description="Null until the deposit history is fully read")
     total_gain: float | None = None

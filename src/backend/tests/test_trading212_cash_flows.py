@@ -275,3 +275,33 @@ def test_net_deposits_series_and_lookup():
     assert cash_flows.net_deposits_at(series, "2026-01-01T10:00:00Z") == 25000.0  # inclusive
     assert cash_flows.net_deposits_at(series, "2026-01-15T00:00:00+00:00") == 25000.0
     assert cash_flows.net_deposits_at(series, "2026-06-01T00:00:00Z") == 20000.0
+
+
+def test_to_row_keeps_the_items_own_currency():
+    item = {"type": "DEPOSIT", "amount": 74.0, "currency": "EUR", "dateTime": "2026-07-07T12:59:20Z", "reference": "r1"}
+    assert cash_flows.to_row(item, USER, "CZK")["currency"] == "EUR"
+    no_currency = {k: v for k, v in item.items() if k != "currency"}
+    assert cash_flows.to_row(no_currency, USER, "CZK")["currency"] == "CZK"
+
+
+def test_currency_conversion_pair_is_not_a_deposit():
+    at = "2025-10-08T17:56:02Z"
+    rows = [
+        cash_flows.to_row({"type": "DEPOSIT", "amount": 1534.02, "currency": "CZK", "dateTime": at, "reference": "a"}, USER, "CZK"),
+        cash_flows.to_row({"type": "WITHDRAW", "amount": -73.06, "currency": "USD", "dateTime": at, "reference": "b"}, USER, "CZK"),
+        cash_flows.to_row({"type": "FEE", "amount": -2.3, "currency": "CZK", "dateTime": at, "reference": "c"}, USER, "CZK"),
+        cash_flows.to_row({"type": "DEPOSIT", "amount": 500.0, "currency": "CZK", "dateTime": "2025-10-09T08:00:00Z", "reference": "d"}, USER, "CZK"),
+    ]
+    cash_flows.mark_conversions(rows)
+    assert [r["type"] for r in rows] == ["CONVERSION", "CONVERSION", "FEE", "DEPOSIT"]
+    assert cash_flows.net_amount("CONVERSION", 1534.02) == 0.0
+
+
+def test_same_currency_deposit_and_withdrawal_at_one_moment_stay_as_they_are():
+    at = "2025-10-08T17:56:02Z"
+    rows = [
+        cash_flows.to_row({"type": "DEPOSIT", "amount": 100.0, "currency": "CZK", "dateTime": at, "reference": "a"}, USER, "CZK"),
+        cash_flows.to_row({"type": "WITHDRAW", "amount": -100.0, "currency": "CZK", "dateTime": at, "reference": "b"}, USER, "CZK"),
+    ]
+    cash_flows.mark_conversions(rows)
+    assert [r["type"] for r in rows] == ["DEPOSIT", "WITHDRAW"]

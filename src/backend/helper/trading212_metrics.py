@@ -37,12 +37,33 @@ def _parse_ts(value: str) -> datetime.datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=datetime.UTC)
 
 
+def span_year(span: str) -> int | None:
+    """The calendar year a span like "2025" names, or None for the rolling spans."""
+    return int(span) if len(span) == 4 and span.isdigit() else None
+
+
+def is_valid_span(span: str, today: datetime.date, span_days: dict[str, int | None]) -> bool:
+    year = span_year(span)
+    if year is not None:
+        return 2000 <= year <= today.year
+    return span == "ytd" or span in span_days
+
+
 def span_start(span: str, today: datetime.date, span_days: dict[str, int | None]) -> datetime.date | None:
     """First local day of the span, or None for all time."""
+    year = span_year(span)
+    if year is not None:
+        return datetime.date(year, 1, 1)
     if span == "ytd":
         return datetime.date(today.year, 1, 1)
     days = span_days.get(span)
     return today - datetime.timedelta(days=days) if days is not None else None
+
+
+def span_end(span: str) -> datetime.date | None:
+    """Last local day of the span, or None when it runs up to today."""
+    year = span_year(span)
+    return datetime.date(year, 12, 31) if year is not None else None
 
 
 def last_snapshot_per_day(rows: list[dict], zone: datetime.tzinfo) -> list[tuple[datetime.date, datetime.datetime, dict]]:
@@ -125,7 +146,8 @@ def compute_metrics(
 
     # --- Span: TWR, drawdown, risk ---------------------------------------------------------------
     start = span_start(span, today, span_days)
-    in_span = [item for item in daily if start is None or item[0] >= start]
+    end = span_end(span)
+    in_span = [item for item in daily if (start is None or item[0] >= start) and (end is None or item[0] <= end)]
     days = [day for day, _, _ in in_span]
     times = [at for _, at, _ in in_span]
     values = [value_of(day, row) for day, _, row in in_span]
@@ -211,6 +233,8 @@ def compute_metrics(
         "start_date": days[0].isoformat() if days else None,
         "end_date": days[-1].isoformat() if days else None,
         "tracking_since": daily[0][0].isoformat() if daily else None,
+        # Past calendar years with any value history, newest first: the year picks the UI offers.
+        "years": sorted({day.year for day, _, _ in daily if day.year < today.year}, reverse=True),
         "value": latest_value,
         "net_deposits": net_deposits,
         "total_gain": total_gain,

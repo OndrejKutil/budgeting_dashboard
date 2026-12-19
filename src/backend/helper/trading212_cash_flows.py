@@ -41,6 +41,11 @@ _INFLOW_TYPES = {"DEPOSIT"}
 _OUTFLOW_TYPES = {"WITHDRAW", "WITHDRAWAL"}
 _SIGNED_TYPES = {"TRANSFER"}  # between your own T212 accounts; T212's sign gives the direction
 
+# Not a T212 type: what this module stores instead of the DEPOSIT + WITHDRAW pair T212 lists for
+# a currency conversion inside the account (e.g. USD left over from a sale changed into CZK).
+# No money enters or leaves, so it must not count as a deposit.
+CONVERSION_TYPE = "CONVERSION"
+
 
 def net_amount(type_: str | None, amount: float) -> float:
     """
@@ -61,7 +66,12 @@ def net_amount(type_: str | None, amount: float) -> float:
 
 
 def to_row(item: dict, user_id: str, currency: str) -> dict | None:
-    """A T212 transaction item as a fct_t212_cash_flows row, or None if it's unusable."""
+    """
+    A T212 transaction item as a fct_t212_cash_flows row, or None if it's unusable.
+
+    `currency` (the account's) is only the fallback: an item carries its own, and a deposit in
+    another currency (say 74 EUR into a CZK account) must not be stored as 74 CZK.
+    """
     type_ = item.get("type")
     occurred_at = item.get("dateTime") or item.get("date")
     try:
@@ -82,9 +92,33 @@ def to_row(item: dict, user_id: str, currency: str) -> dict | None:
         T212_CASH_FLOWS_COLUMNS.T212_REFERENCE.value: reference,
         T212_CASH_FLOWS_COLUMNS.TYPE.value: type_.upper(),
         T212_CASH_FLOWS_COLUMNS.AMOUNT.value: amount,
-        T212_CASH_FLOWS_COLUMNS.CURRENCY.value: currency,
+        T212_CASH_FLOWS_COLUMNS.CURRENCY.value: _item_currency(item) or currency,
         T212_CASH_FLOWS_COLUMNS.OCCURRED_AT.value: occurred_at,
     }
+
+
+def _item_currency(item: dict) -> str | None:
+    value = item.get("currency")
+    return value.upper() if isinstance(value, str) and len(value) == 3 else None
+
+
+def mark_conversions(rows: list[dict]) -> None:
+    """
+    Retype, in place, each DEPOSIT + WITHDRAW pair that T212 lists at the same moment in two
+    different currencies: that is a currency conversion inside the account, not money in and out.
+    """
+    by_time: dict[str, list[dict]] = {}
+    for row in rows:
+        if row[T212_CASH_FLOWS_COLUMNS.TYPE.value] in ("DEPOSIT", "WITHDRAW", "WITHDRAWAL"):
+            by_time.setdefault(row[T212_CASH_FLOWS_COLUMNS.OCCURRED_AT.value], []).append(row)
+    for group in by_time.values():
+        deposits = [r for r in group if r[T212_CASH_FLOWS_COLUMNS.TYPE.value] == "DEPOSIT"]
+        withdrawals = [r for r in group if r[T212_CASH_FLOWS_COLUMNS.TYPE.value] != "DEPOSIT"]
+        if len(deposits) == 1 and len(withdrawals) == 1:
+            pair = deposits + withdrawals
+            if pair[0][T212_CASH_FLOWS_COLUMNS.CURRENCY.value] != pair[1][T212_CASH_FLOWS_COLUMNS.CURRENCY.value]:
+                for r in pair:
+                    r[T212_CASH_FLOWS_COLUMNS.TYPE.value] = CONVERSION_TYPE
 
 
 def _known_references(db_client, user_id: str) -> set[str]:
@@ -180,6 +214,7 @@ def sync_cash_flows(
     # pages again instead of skipping them.
     try:
         if rows:
+            mark_conversions(list(rows.values()))
             db_client.table(CASH_FLOWS_TABLE).upsert(
                 list(rows.values()),
                 on_conflict=f"{T212_CASH_FLOWS_COLUMNS.USER_ID_FK.value},{T212_CASH_FLOWS_COLUMNS.T212_REFERENCE.value}",

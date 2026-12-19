@@ -606,7 +606,7 @@ export function respond(method, path, params) {
       });
       return ok({
         data: {
-          currency: 'CZK', span: '3m', start_date: series[0].date, end_date: series[89].date, tracking_since: iso(TY - 1, TM, 1),
+          currency: 'CZK', span: '3m', start_date: series[0].date, end_date: series[89].date, tracking_since: iso(TY - 1, TM, 1), years: [TY - 1],
           value: 312040, net_deposits: 310000, total_gain: 2040, xirr_all_time: 0.0864, twr: 0.0912, twr_annualized: null,
           span_days: 89, period_gain: 16040, max_drawdown: -0.0418, volatility: 0.1325, sharpe: 1.42, risk_free_rate: 0.04,
           risk_samples: 64, risk_reliable: false, benchmark_key: 'all_world', benchmark_return: 0.0603,

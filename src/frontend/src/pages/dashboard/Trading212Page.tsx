@@ -78,7 +78,10 @@ const BENCHMARK_LABEL_KEYS: Record<string, string> = {
 const RISK_FREE_MIN = -0.05;
 const RISK_FREE_MAX = 0.5;
 
-const isSpan = (value: string): value is T212HistorySpan => (SPANS as string[]).includes(value);
+// A calendar year ("2025") is a span too; the backend checks it has data.
+const isSpan = (value: string): value is T212HistorySpan => (SPANS as string[]).includes(value) || /^\d{4}$/.test(value);
+// Tabs whose numbers depend on the period; Holdings is always now and Income always all time.
+const PERIOD_TABS: readonly string[] = ['overview', 'performance'];
 const isTab = (value: string): value is Tab => (TABS as readonly string[]).includes(value);
 
 export default function Trading212Page() {
@@ -371,7 +374,9 @@ export default function Trading212Page() {
     ? (totalGain / netDepositsTotal) * 100
     : null;
   const spanLabel = (value: T212HistorySpan) =>
-    t(`pages.trading212.span${value.charAt(0).toUpperCase() + value.slice(1)}` as 'pages.trading212.span7d');
+    /^\d{4}$/.test(value)
+      ? value
+      : t(`pages.trading212.span${value.charAt(0).toUpperCase() + value.slice(1)}` as 'pages.trading212.span7d');
 
   // "+5.6 %" / "−2.1 %"; a rounded zero gets no sign.
   const signedPercent = (pct: number) => {
@@ -589,24 +594,13 @@ export default function Trading212Page() {
     ? t('pages.trading212.chartAria', { span: spanLabel(span) })
     : t('pages.trading212.chartAriaDetail', { span: spanLabel(span), amount: formatCurrency(historyValues[historyValues.length - 1]) });
 
-  const spanPicker = (
-    <div role="group" aria-label={t('pages.trading212.spanLabel')} className="flex gap-3.5 text-[0.8125rem]">
-      {SPANS.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={span === value}
-          onClick={() => setSpan(value)}
-          className={cn(
-            'border-b-2 pb-px transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            span === value ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {spanLabel(value)}
-        </button>
-      ))}
-    </div>
-  );
+  // Past calendar years with data, newest first; the chosen one stays listed while metrics load.
+  const spanOptions: T212HistorySpan[] = [
+    ...SPANS,
+    ...[...new Set([...(metrics?.years ?? []).map(String), ...(/^\d{4}$/.test(span) ? [span] : [])])]
+      .sort((a, b) => b.localeCompare(a))
+      .map((year) => year as T212HistorySpan),
+  ];
 
   const metricsErrorBlock = metricsError && !metrics && (
     <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-[0.875rem]">
@@ -656,7 +650,6 @@ export default function Trading212Page() {
 
         <div className="mt-8 flex flex-wrap items-baseline justify-between gap-4">
           <h2 className="text-[0.8125rem] font-normal text-muted-foreground">{t('pages.trading212.valueOverTime')}</h2>
-          {spanPicker}
         </div>
         {/* Fixed height in every state, so switching span or loading never moves the page. */}
         <div className="mt-2 h-[13.125rem]">
@@ -823,7 +816,6 @@ export default function Trading212Page() {
             )}
           </div>
           </div>
-          {spanPicker}
         </div>
         <div className="mt-2 h-[16rem]">
           {series.length > 0 ? (
@@ -1152,7 +1144,25 @@ export default function Trading212Page() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 pb-2" title={t('pages.trading212.viewCurrencyHint')}>
+        <div className="flex items-center gap-4 pb-2">
+        {PERIOD_TABS.includes(tab) && (
+          <div className="flex items-center gap-2">
+            <Label htmlFor="t212-period" className="text-[0.8125rem] font-normal text-muted-foreground">
+              {t('pages.trading212.period')}
+            </Label>
+            <Select value={span} onValueChange={setSpan}>
+              <SelectTrigger id="t212-period" className="h-8 w-[5.5rem]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {spanOptions.map((value) => (
+                  <SelectItem key={value} value={value}>{spanLabel(value)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        <div className="flex items-center gap-2" title={t('pages.trading212.viewCurrencyHint')}>
           <Label htmlFor="t212-view-currency" className="text-[0.8125rem] font-normal text-muted-foreground">
             {t('pages.trading212.viewCurrency')}
           </Label>
@@ -1166,6 +1176,7 @@ export default function Trading212Page() {
               ))}
             </SelectContent>
           </Select>
+        </div>
         </div>
       </div>
 
