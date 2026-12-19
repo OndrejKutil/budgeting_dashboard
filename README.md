@@ -90,6 +90,7 @@ budgeting_dashboard/
 - **[docs/database](./docs/database/README.md)** — data model + the Supabase migration workflow.
 - **[docs/scripts](./docs/scripts/README.md)** — scheduled jobs on the Raspberry Pi and the `bd` CLI.
 - Live API reference: Swagger at `/docs`, ReDoc at `/redoc` on the running backend.
+- **Changelog** — [`src/frontend/src/content/changelog.ts`](./src/frontend/src/content/changelog.ts), shown in the app at `/changelog` (What's new). A PR that changes what users see adds its bullets there. `node src/frontend/scripts/release-notes.mjs <version>` prints a release as Markdown for the GitHub Release.
 
 ### **Real-World Application**
 

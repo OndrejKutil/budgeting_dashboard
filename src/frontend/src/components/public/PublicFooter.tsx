@@ -67,6 +67,7 @@ export function PublicFooter({ showCta = true }: { showCta?: boolean }) {
           </Column>
           <Column title="Project">
             <li><Link to="/about" className={linkClass}>About</Link></li>
+            <li><Link to="/changelog" className={linkClass}>What's new</Link></li>
             <li><a href={GITHUB_REPO} {...external} className={linkClass}>Source on GitHub</a></li>
             <li><a href={`${GITHUB_REPO}/blob/main/LICENSE.md`} {...external} className={linkClass}>MIT licence</a></li>
           </Column>

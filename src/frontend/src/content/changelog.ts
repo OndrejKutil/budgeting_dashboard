@@ -1,0 +1,146 @@
+/**
+ * The app's update log, newest first. Shown on /changelog ("What's new") and used as the
+ * GitHub Release notes when a version is tagged.
+ *
+ * How to add to it:
+ * - A PR that changes something a user can see or do adds its bullets here, in the same PR.
+ *   Internal work (CI, tests, refactors, migrations with no visible effect) stays out.
+ * - Add to the top release while it isn't tagged yet; start a new release once it is.
+ * - Write for someone using the app, not for a developer: what they can now do, in plain words.
+ * - `date` is the day the release went live (YYYY-MM-DD). Bump it when you add to an untagged release.
+ */
+
+export type ChangeKind = 'new' | 'improved' | 'fixed';
+
+export interface Change {
+  kind: ChangeKind;
+  text: string;
+}
+
+export interface Release {
+  version: string;
+  date: string;
+  /** A few words that sum the release up. */
+  title: string;
+  changes: Change[];
+}
+
+export const CHANGELOG: Release[] = [
+  {
+    version: '3.7.0',
+    date: '2026-12-19',
+    title: 'Claude can use your data, and a real look at your portfolio',
+    changes: [
+      { kind: 'new', text: 'Connect Claude to your account. It can read your months, budgets and accounts, and add or edit transactions, categories, funds, recurring payments and budgets. It asks before every change.' },
+      { kind: 'new', text: 'Import a bank statement by handing it to Claude. The whole import can be undone in one step from Your imports.' },
+      { kind: 'new', text: 'One Import page for everyone: with your AI assistant, or a statement file you map yourself, no AI needed.' },
+      { kind: 'new', text: 'Trading 212 page in tabs: annual return, time-weighted return, where the gain came from, return against a benchmark ETF, drawdown and volatility, and interest and fees by month.' },
+      { kind: 'improved', text: 'Trading 212 values can be shown in any currency, with each day converted at its own rate.' },
+    ],
+  },
+  {
+    version: '3.6.0',
+    date: '2026-12-14',
+    title: 'Budget meets Recurring, and a polish pass',
+    changes: [
+      { kind: 'new', text: 'Recurring payments with an approximate amount or a date window, like salary or utility bills. Matching transactions are linked to them on their own.' },
+      { kind: 'new', text: 'The budget shows spending in categories it doesn\'t cover, with a + to add a row, and the month\'s real totals next to the plan.' },
+      { kind: 'new', text: 'Saving rows in the budget can be linked to a savings fund.' },
+      { kind: 'new', text: 'Undo after deleting a transaction, instead of a confirmation dialog.' },
+      { kind: 'improved', text: 'Transactions are grouped by day with a total for each day, and a click on a category, account or fund filters by it.' },
+      { kind: 'improved', text: 'Category icons, and a suggested category when you type a transaction.' },
+      { kind: 'improved', text: 'Trading 212 shows instrument names instead of tickers, your deposits on the chart, and syncs every hour.' },
+      { kind: 'improved', text: 'New icons, favicon and app splash in the current look.' },
+      { kind: 'improved', text: 'Messages and errors show as small notes in the corner that don\'t block the page.' },
+      { kind: 'fixed', text: 'Screenshot import no longer puts January transactions into the previous year.' },
+      { kind: 'fixed', text: 'The Transactions header total counted only the first 1,000 transactions.' },
+    ],
+  },
+  {
+    version: '3.5.0',
+    date: '2026-11-24',
+    title: 'The iPhone app',
+    changes: [
+      { kind: 'new', text: 'An iPhone app, installed through SideStore, with sign-in inside the app and updates from GitHub.' },
+      { kind: 'new', text: 'Face ID lock, page zoom, a daily reminder at 20:00 and a reminder on the day a recurring payment is due.' },
+      { kind: 'new', text: 'Home and Lock Screen widgets: this month, pace, upcoming payments, where the money went, month-end forecast, balances and savings rate.' },
+      { kind: 'improved', text: 'The landing page is built around the real cash flow chart.' },
+      { kind: 'improved', text: 'Screenshot import uses the account\'s own currency and the bank shown on the screenshot.' },
+      { kind: 'improved', text: 'The tag picker is easier to use on a phone.' },
+      { kind: 'fixed', text: 'Some Google and GitHub sign-ins failed on the way back to the app.' },
+    ],
+  },
+  {
+    version: '3.4.0',
+    date: '2026-11-13',
+    title: 'The redesign',
+    changes: [
+      { kind: 'new', text: 'A new look for the whole app: a glass top bar instead of the sidebar, a dock on phones, and every page redrawn to be quieter and easier to read.' },
+      { kind: 'new', text: 'The Overview now shows what\'s left this month, how income was split, and spending through the month against a usual month.' },
+      { kind: 'new', text: 'Copy a transaction, and date transactions in the future.' },
+      { kind: 'improved', text: 'Monthly analytics compares each figure with your six-month average.' },
+      { kind: 'improved', text: 'Screenshot import remembers how you categorised a merchant before, takes your own instructions and supports tags.' },
+      { kind: 'improved', text: 'Form mistakes are shown next to the field instead of in a pop-up.' },
+      { kind: 'fixed', text: 'Trading 212 values in the wrong currency, and budgets in other currencies not being converted.' },
+    ],
+  },
+  {
+    version: '3.2.0',
+    date: '2026-09-22',
+    title: 'Recurring, screenshot import and Trading 212',
+    changes: [
+      { kind: 'new', text: 'Recurring payments page, with payments posted for you when they\'re due.' },
+      { kind: 'new', text: 'Import transactions from a screenshot of your bank app.' },
+      { kind: 'new', text: 'Trading 212: connect your account to see your portfolio value and its history next to your net worth.' },
+      { kind: 'new', text: 'Group accounts, with a total for each group.' },
+      { kind: 'new', text: 'Keyboard shortcuts to move around the app.' },
+      { kind: 'improved', text: 'Monthly and yearly analytics updated.' },
+    ],
+  },
+  {
+    version: '3.1.0',
+    date: '2026-07-28',
+    title: 'Tags, cash flow chart and faster saving',
+    changes: [
+      { kind: 'new', text: 'Tags on transactions, and budget rows that cover several categories or tags.' },
+      { kind: 'new', text: 'Cash flow page with a chart of where the money flows, and comparisons with the same month last year.' },
+      { kind: 'improved', text: 'Changes show straight away instead of waiting for the server.' },
+      { kind: 'improved', text: 'Clearer error messages, and sorting for categories and funds.' },
+      { kind: 'fixed', text: 'Navigation stopped working after some confirmation dialogs.' },
+    ],
+  },
+  {
+    version: '3.0.0',
+    date: '2026-06-25',
+    title: 'Budgets, more currencies and a new palette',
+    changes: [
+      { kind: 'new', text: 'Budget Maker: plan a month\'s income, spending and saving and compare it with what happened.' },
+      { kind: 'new', text: 'Accounts in more than one currency, converted with daily rates.' },
+      { kind: 'new', text: 'Your own categories, data export, and a net worth chart.' },
+      { kind: 'new', text: 'Sign in with Google or GitHub, and reset a forgotten password.' },
+      { kind: 'new', text: 'Install the site on your phone\'s home screen.' },
+      { kind: 'new', text: 'Light theme, Czech language, and a privacy mode that blurs amounts.' },
+      { kind: 'new', text: 'Dividend calculator.' },
+      { kind: 'improved', text: 'New orange palette, a new landing page and faster loading.' },
+      { kind: 'improved', text: 'Accounts, funds and categories can be archived instead of deleted.' },
+    ],
+  },
+  {
+    version: '2.1.0',
+    date: '2026-01-14',
+    title: 'Profile pictures',
+    changes: [{ kind: 'new', text: 'Your profile picture from Google or GitHub shows in the app.' }],
+  },
+  {
+    version: '2.0.0',
+    date: '2026-01-10',
+    title: 'Rebuilt in React',
+    changes: [
+      { kind: 'new', text: 'The whole app rebuilt as a React site in place of the Python one: faster, with a dark design and a sidebar.' },
+      { kind: 'new', text: 'Emergency fund analysis and the investing calculator carried over from the first version.' },
+    ],
+  },
+];
+
+/** Version of the newest entry. Used to tell whether someone has seen it yet. */
+export const LATEST_VERSION = CHANGELOG[0]?.version ?? '';
