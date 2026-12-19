@@ -10,11 +10,10 @@ import { cn } from '@/lib/utils';
 /** Releases shown open; older ones are folded under one toggle. */
 const OPEN_COUNT = 3;
 
-const KIND_LABEL: Record<ChangeKind, string> = { new: 'New', improved: 'Improved', fixed: 'Fixed' };
+const KIND_LABEL: Record<ChangeKind, string> = { new: 'New', improved: 'Improved' };
 const KIND_CLASS: Record<ChangeKind, string> = {
   new: 'text-primary',
   improved: 'text-foreground/70',
-  fixed: 'text-muted-foreground',
 };
 
 const inlineLink =
@@ -69,7 +68,7 @@ export default function ChangelogPage() {
         title="What's new"
         lead={
           <>
-            Every update that changed what you can see or do in the app, newest first. For how it looked before, see{' '}
+            New features and bigger improvements, newest first. For how it looked before, see{' '}
             <Link to="/about#journey" className={inlineLink}>
               the journey
             </Link>{' '}

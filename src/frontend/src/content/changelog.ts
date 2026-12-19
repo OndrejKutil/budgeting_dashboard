@@ -2,15 +2,17 @@
  * The app's update log, newest first. Shown on /changelog ("What's new") and used as the
  * GitHub Release notes when a version is tagged.
  *
+ * What goes in: new features and improvements someone using the app would notice.
+ * What stays out: bug fixes, small tweaks and internal work (CI, tests, refactors, migrations).
+ *
  * How to add to it:
- * - A PR that changes something a user can see or do adds its bullets here, in the same PR.
- *   Internal work (CI, tests, refactors, migrations with no visible effect) stays out.
+ * - A PR with a feature or a noticeable improvement adds its bullets here, in the same PR.
  * - Add to the top release while it isn't tagged yet; start a new release once it is.
  * - Write for someone using the app, not for a developer: what they can now do, in plain words.
  * - `date` is the day the release went live (YYYY-MM-DD). Bump it when you add to an untagged release.
  */
 
-export type ChangeKind = 'new' | 'improved' | 'fixed';
+export type ChangeKind = 'new' | 'improved';
 
 export interface Change {
   kind: ChangeKind;
@@ -36,7 +38,6 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'One Import page for everyone: with your AI assistant, or a statement file you map yourself, no AI needed.' },
       { kind: 'new', text: 'Trading 212 page in tabs: annual return, time-weighted return, where the gain came from, return against a benchmark ETF, drawdown and volatility, and interest and fees by month.' },
       { kind: 'improved', text: 'Trading 212 values can be shown in any currency, with each day converted at its own rate.' },
-      { kind: 'fixed', text: 'Trading 212 volatility and Sharpe ratio left out weekend moves, which made the Sharpe ratio look better than it was.' },
     ],
   },
   {
@@ -52,9 +53,6 @@ export const CHANGELOG: Release[] = [
       { kind: 'improved', text: 'Category icons, and a suggested category when you type a transaction.' },
       { kind: 'improved', text: 'Trading 212 shows instrument names instead of tickers, your deposits on the chart, and syncs every hour.' },
       { kind: 'improved', text: 'New icons, favicon and app splash in the current look.' },
-      { kind: 'improved', text: 'Messages and errors show as small notes in the corner that don\'t block the page.' },
-      { kind: 'fixed', text: 'Screenshot import no longer puts January transactions into the previous year.' },
-      { kind: 'fixed', text: 'The Transactions header total counted only the first 1,000 transactions.' },
     ],
   },
   {
@@ -67,8 +65,6 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'Home and Lock Screen widgets: this month, pace, upcoming payments, where the money went, month-end forecast, balances and savings rate.' },
       { kind: 'improved', text: 'The landing page is built around the real cash flow chart.' },
       { kind: 'improved', text: 'Screenshot import uses the account\'s own currency and the bank shown on the screenshot.' },
-      { kind: 'improved', text: 'The tag picker is easier to use on a phone.' },
-      { kind: 'fixed', text: 'Some Google and GitHub sign-ins failed on the way back to the app.' },
     ],
   },
   {
@@ -81,8 +77,6 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'Copy a transaction, and date transactions in the future.' },
       { kind: 'improved', text: 'Monthly analytics compares each figure with your six-month average.' },
       { kind: 'improved', text: 'Screenshot import remembers how you categorised a merchant before, takes your own instructions and supports tags.' },
-      { kind: 'improved', text: 'Form mistakes are shown next to the field instead of in a pop-up.' },
-      { kind: 'fixed', text: 'Trading 212 values in the wrong currency, and budgets in other currencies not being converted.' },
     ],
   },
   {
@@ -106,8 +100,6 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'Tags on transactions, and budget rows that cover several categories or tags.' },
       { kind: 'new', text: 'Cash flow page with a chart of where the money flows, and comparisons with the same month last year.' },
       { kind: 'improved', text: 'Changes show straight away instead of waiting for the server.' },
-      { kind: 'improved', text: 'Clearer error messages, and sorting for categories and funds.' },
-      { kind: 'fixed', text: 'Navigation stopped working after some confirmation dialogs.' },
     ],
   },
   {

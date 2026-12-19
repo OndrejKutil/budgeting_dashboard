@@ -11,9 +11,9 @@ if (!release) {
   process.exit(1);
 }
 
-const LABEL = { new: 'New', improved: 'Improved', fixed: 'Fixed' };
+const LABEL = { new: 'New', improved: 'Improved' };
 const lines = [`## ${release.title}`, ''];
-for (const kind of ['new', 'improved', 'fixed']) {
+for (const kind of ['new', 'improved']) {
   const items = release.changes.filter((c) => c.kind === kind);
   if (!items.length) continue;
   lines.push(`### ${LABEL[kind]}`, ...items.map((c) => `- ${c.text}`), '');
