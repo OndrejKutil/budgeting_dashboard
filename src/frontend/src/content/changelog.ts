@@ -36,6 +36,7 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'One Import page for everyone: with your AI assistant, or a statement file you map yourself, no AI needed.' },
       { kind: 'new', text: 'Trading 212 page in tabs: annual return, time-weighted return, where the gain came from, return against a benchmark ETF, drawdown and volatility, and interest and fees by month.' },
       { kind: 'improved', text: 'Trading 212 values can be shown in any currency, with each day converted at its own rate.' },
+      { kind: 'fixed', text: 'Trading 212 volatility and Sharpe ratio left out weekend moves, which made the Sharpe ratio look better than it was.' },
     ],
   },
   {
