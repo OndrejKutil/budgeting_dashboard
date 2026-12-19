@@ -38,7 +38,7 @@ FX_HISTORY_TABLE = "dim_exchange_rates_history"
 BENCHMARK_PRICES_TABLE = "dim_benchmark_prices"
 
 # Same list as supabase/functions/refresh-exchange-rates. EUR is the base and has no rows.
-FX_CURRENCIES = ["AUD", "CAD", "CZK", "GBP", "PLN", "USD"]
+FX_CURRENCIES = ["AUD", "CAD", "CHF", "CZK", "GBP", "PLN", "USD"]
 HISTORY_START = datetime.date(2015, 1, 1)
 
 FRANKFURTER_URL = "https://api.frankfurter.dev/v1"

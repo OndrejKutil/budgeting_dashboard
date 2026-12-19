@@ -77,7 +77,7 @@ MAX_TAG_NAME_CHARS = 100
 # CURRENCIES in AccountsPage.tsx / SUPPORTED_CURRENCIES in lib/currency.ts on the frontend).
 # Kept in sync by hand since there's no shared schema across the two languages; a currency
 # stage two reports outside this set is treated as unresolved rather than passed through.
-SUPPORTED_CURRENCIES = frozenset({"AUD", "CAD", "CZK", "EUR", "GBP", "PLN", "USD"})
+SUPPORTED_CURRENCIES = frozenset({"AUD", "CAD", "CHF", "CZK", "EUR", "GBP", "PLN", "USD"})
 
 # Completion ceilings for the two inference calls, set explicitly because the provider default
 # (1024) is small enough to truncate a busy screenshot mid-JSON -- and a truncated completion
@@ -251,9 +251,9 @@ user instructions say to skip some entries, you may drop those.
 For each transaction, produce (in this order):
 - amount: the numeric magnitude, unchanged from stage one (do not add or remove a sign —
   that is handled elsewhere).
-- currency: normalized to a 3-letter code from this exact set: AUD, CAD, CZK, EUR, GBP, PLN,
+- currency: normalized to a 3-letter code from this exact set: AUD, CAD, CHF, CZK, EUR, GBP, PLN,
   USD (map symbols/words yourself: "Kč"/"Czech crowns" -> "CZK", "€" -> "EUR", "£" -> "GBP",
-  "zł" -> "PLN", "$" -> whichever of USD/AUD/CAD the context (bank name, other currencies
+  "zł" -> "PLN", "Fr."/"CHF" -> "CHF", "$" -> whichever of USD/AUD/CAD the context (bank name, other currencies
   already seen) makes most likely). If you cannot confidently map it to one of these codes,
   output null — the app cannot log a transaction in an unsupported currency.
 - date: the best-effort actual calendar date in ISO format (YYYY-MM-DD), using stage one's

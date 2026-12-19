@@ -97,7 +97,7 @@ Account cards with balance, 30-day trend and month flow, multi-currency groups, 
 | Ungrouped accounts | Mock calls them "Other accounts" with own total; today no per-section total | changed | restyle | |
 | Inactive Accounts | Collapsed accordion "Inactive Accounts (n)"; cards dimmed with "Inactive" pill, menu offers "Activate" | no (listed as undecided) | keep | |
 | Account menu | Edit, Activate (inactive only), Delete; disabled while an optimistic row is pending | n/a | keep | |
-| Add / Edit dialog | Account Name, Account Type (Cash, Checking, Credit, Investment, Savings), Currency (AUD, CAD, CZK, EUR, GBP, PLN, USD), Group select ("No group", existing groups, "+ New group..." with name input, help tooltip) | n/a | keep | |
+| Add / Edit dialog | Account Name, Account Type (Cash, Checking, Credit, Investment, Savings), Currency (AUD, CAD, CHF, CZK, EUR, GBP, PLN, USD), Group select ("No group", existing groups, "+ New group..." with name input, help tooltip) | n/a | keep | |
 | Delete account dialog | "Delete Account"; text says accounts with transactions are deactivated instead of deleted | n/a | keep | |
 | Group management | Group menu: "Rename group" dialog, "Delete group" confirm (accounts become ungrouped) | n/a | keep | |
 | Net Worth card | Area chart of net worth, big current figure, range buttons 30d / 90d / 1y / All (default 1y), tooltip, empty text "No transaction data to show net worth." | changed - small figure and trace in the page header | restyle | |
@@ -397,7 +397,7 @@ Identity, preferences, connected logins, data export and account deletion (`page
 | Header | "Profile & Settings", "Manage your identity and preferences" | n/a | restyle | |
 | Identity block | Avatar (provider image or initials), display name, "Member since {year}", "Sign Out" button | n/a | keep | |
 | Account Details | Full Name, Email Address, System ID | n/a | keep | |
-| Default Currency | Select (AUD, CAD, CZK, EUR, GBP, PLN, USD); drives all totals | n/a | keep | |
+| Default Currency | Select (AUD, CAD, CHF, CZK, EUR, GBP, PLN, USD); drives all totals | n/a | keep | |
 | Language | Select English / Cestina (cs-CZ), saved to the account | n/a | keep | |
 | Theme | Two buttons "Use dark theme" / "Use light theme", per device | n/a | keep | |
 | Connected Accounts | GitHub and Google rows: status text, "Connect" button or "Connected" label, spinner | n/a | keep | |

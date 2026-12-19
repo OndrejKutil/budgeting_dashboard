@@ -48,7 +48,7 @@ import {
 } from './accounts/helpers';
 
 const ACCOUNT_TYPES = ['cash', 'checking', 'credit', 'investment', 'savings'];
-const CURRENCIES = ['AUD', 'CAD', 'CZK', 'EUR', 'GBP', 'PLN', 'USD'];
+const CURRENCIES = ['AUD', 'CAD', 'CHF', 'CZK', 'EUR', 'GBP', 'PLN', 'USD'];
 
 export default function AccountsPage() {
   const queryClient = useQueryClient();

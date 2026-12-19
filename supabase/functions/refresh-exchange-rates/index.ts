@@ -11,7 +11,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const CURRENCIES = ['AUD', 'CAD', 'CZK', 'EUR', 'GBP', 'PLN', 'USD'];
+const CURRENCIES = ['AUD', 'CAD', 'CHF', 'CZK', 'EUR', 'GBP', 'PLN', 'USD'];
 
 Deno.serve(async (_req) => {
   const supabase = createClient(

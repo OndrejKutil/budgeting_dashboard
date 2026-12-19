@@ -143,7 +143,7 @@ struct WidgetFormat {
     /// Same as CURRENCY_LOCALE in src/frontend/src/lib/currency.ts: amounts look the way the app
     /// shows them ("18 852 Kč"), whatever the app language.
     static let currencyLocales = [
-        "AUD": "en_AU", "CAD": "en_CA", "CZK": "cs_CZ", "EUR": "de_DE",
+        "AUD": "en_AU", "CAD": "en_CA", "CHF": "de_CH", "CZK": "cs_CZ", "EUR": "de_DE",
         "GBP": "en_GB", "PLN": "pl_PL", "USD": "en_US",
     ]
 
