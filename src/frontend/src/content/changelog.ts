@@ -38,6 +38,7 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'One Import page for everyone: with your AI assistant, or a statement file you map yourself, no AI needed.' },
       { kind: 'new', text: 'Trading 212 page in tabs: annual return, time-weighted return, where the gain came from, return against a benchmark ETF, drawdown and volatility, and interest and fees by month.' },
       { kind: 'improved', text: 'Trading 212 values can be shown in any currency, with each day converted at its own rate.' },
+      { kind: 'improved', text: 'Trading 212 has one period picker for the whole page, next to the currency, and you can pick a past calendar year such as 2025.' },
       { kind: 'new', text: 'Swiss franc (CHF) is now a supported currency for accounts, totals and Trading 212 values.' },
     ],
   },

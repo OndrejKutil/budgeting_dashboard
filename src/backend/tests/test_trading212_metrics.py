@@ -178,3 +178,23 @@ def test_withdrawal_and_transfer_types_count_as_flows():
     m = _run(history_rows=history, cash_flow_rows=flows)
     assert m["twr"] == pytest.approx(0.0)
     assert m["net_deposits"] == 15_000
+
+
+def test_year_span_covers_only_that_calendar_year():
+    history = [_snap(D(2025, 12, 30), 1_000), _snap(D(2025, 12, 31), 1_100), _snap(D(2026, 1, 2), 1_200)] + HISTORY
+    m = _run(history_rows=history, cash_flow_rows=[], span="2025")
+    assert (m["start_date"], m["end_date"]) == ("2025-12-30", "2025-12-31")
+    assert m["twr"] == pytest.approx(0.10)
+    assert m["value"] == 15_600  # the current value, whatever the span
+    assert m["years"] == [2025]  # only past years; the current one is YTD
+
+
+def test_span_validation_accepts_past_and_current_years_only():
+    from backend.helper.trading212_metrics import is_valid_span
+
+    assert is_valid_span("2025", TODAY, SPAN_DAYS)
+    assert is_valid_span("2026", TODAY, SPAN_DAYS)
+    assert is_valid_span("ytd", TODAY, SPAN_DAYS)
+    assert not is_valid_span("2027", TODAY, SPAN_DAYS)
+    assert not is_valid_span("25", TODAY, SPAN_DAYS)
+    assert not is_valid_span("2y", TODAY, SPAN_DAYS)

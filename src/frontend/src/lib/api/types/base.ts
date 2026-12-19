@@ -791,7 +791,8 @@ export interface T212History {
 }
 
 /** Query span for GET /trading212/history. */
-export type T212HistorySpan = '7d' | '1m' | '3m' | 'ytd' | '1y' | 'all';
+/** A fixed range, or a past calendar year such as '2025'. */
+export type T212HistorySpan = '7d' | '1m' | '3m' | 'ytd' | '1y' | 'all' | `${number}`;
 
 /** One day of the Performance chart. Matches backend T212MetricsPoint. */
 export interface T212MetricsPoint {
@@ -837,6 +838,8 @@ export interface T212Metrics {
     end_date: string | null;
     /** First day with a value snapshot. */
     tracking_since: string | null;
+    /** Past calendar years with value history, newest first. */
+    years: number[];
     value: number | null;
     net_deposits: number | null;
     total_gain: number | null;
