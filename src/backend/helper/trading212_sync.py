@@ -8,7 +8,7 @@ every connected user in one run.
 Per-run sequence, calls sequenced never parallel:
   1. decrypt stored credentials
   2. fetch account/cash summary
-  3. fetch positions
+  3. fetch positions (GET /equity/positions, legacy /equity/portfolio as fallback)
   4. resolve each held ticker's quote currency (cached; catalogue fetched only on a miss)
   5. upsert fct_t212_positions, delete stale rows
   6. insert one fct_t212_value_history row
@@ -152,6 +152,67 @@ def _resolve_instrument_currencies(
     return {ticker: info["currency"] for ticker, info in resolved.items() if info["currency"]}
 
 
+# Columns only GET /equity/positions provides (migration 20261219092115).
+_METRICS_COLUMNS = (
+    T212_POSITIONS_COLUMNS.TOTAL_COST.value,
+    T212_POSITIONS_COLUMNS.FX_IMPACT.value,
+    T212_POSITIONS_COLUMNS.ISIN.value,
+    T212_POSITIONS_COLUMNS.OPENED_AT.value,
+)
+
+
+def _position_row(p: dict, user_id: str, currency: str | None, instruments: dict, synced_at: str) -> dict:
+    """
+    One fct_t212_positions row from a normalised position.
+
+    Prices -- and the market value derived from them -- are stored raw, in the instrument's
+    own quote currency, and converted at read time, for the same reason value history is
+    stored in the account currency: a stored figure then never has to be rewritten when FX
+    rates refresh. unrealised_pnl (T212's `ppl`), total_cost and fx_impact are already in the
+    account currency, which is what `currency` names. If T212 ever reports walletImpact in some
+    other currency, cost and FX impact are left null rather than stored under the wrong label.
+    """
+    ticker = p.get("ticker") or ""
+    info = instruments.get(ticker, {})
+    wallet_currency = p.get("walletCurrency")
+    wallet_matches = wallet_currency is None or wallet_currency == currency
+    return {
+        T212_POSITIONS_COLUMNS.USER_ID_FK.value: user_id,
+        T212_POSITIONS_COLUMNS.TICKER.value: p.get("ticker"),
+        T212_POSITIONS_COLUMNS.QUANTITY.value: p.get("quantity"),
+        T212_POSITIONS_COLUMNS.AVERAGE_PRICE.value: p.get("averagePrice"),
+        T212_POSITIONS_COLUMNS.CURRENT_PRICE.value: p.get("currentPrice"),
+        T212_POSITIONS_COLUMNS.MARKET_VALUE.value: (p.get("quantity") or 0) * (p.get("currentPrice") or 0),
+        T212_POSITIONS_COLUMNS.UNREALISED_PNL.value: p.get("ppl"),
+        T212_POSITIONS_COLUMNS.CURRENCY.value: currency,
+        T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value: p.get("currency") or info.get("currency"),
+        T212_POSITIONS_COLUMNS.INSTRUMENT_NAME.value: info.get("name") or p.get("name"),
+        T212_POSITIONS_COLUMNS.INSTRUMENT_SHORT_NAME.value: info.get("short_name"),
+        T212_POSITIONS_COLUMNS.TOTAL_COST.value: p.get("totalCost") if wallet_matches else None,
+        T212_POSITIONS_COLUMNS.FX_IMPACT.value: p.get("fxImpact") if wallet_matches else None,
+        T212_POSITIONS_COLUMNS.ISIN.value: p.get("isin"),
+        T212_POSITIONS_COLUMNS.OPENED_AT.value: p.get("openedAt"),
+        T212_POSITIONS_COLUMNS.SYNCED_AT.value: synced_at,
+    }
+
+
+def _upsert_positions(db_client, rows: list[dict]) -> None:
+    """
+    Upsert the snapshot. If the database doesn't have the metrics columns yet (the backend was
+    deployed before its migration was pushed), PostgREST rejects the whole write; retry once
+    without them so the sync keeps working exactly as it did before, and say so in the log.
+    """
+    on_conflict = f"{T212_POSITIONS_COLUMNS.USER_ID_FK.value},{T212_POSITIONS_COLUMNS.TICKER.value}"
+    try:
+        db_client.table(POSITIONS_TABLE).upsert(rows, on_conflict=on_conflict).execute()
+    except Exception as e:
+        if not any(column in str(e) for column in _METRICS_COLUMNS):
+            raise
+        logger.error("T212 sync: positions metrics columns missing -- push migration 20261219092115")
+        trimmed = [{k: v for k, v in row.items() if k not in _METRICS_COLUMNS} for row in rows]
+        db_client.table(POSITIONS_TABLE).upsert(trimmed, on_conflict=on_conflict).execute()
+
+
 def _classify(e: Exception) -> tuple[str, str]:
     """(status, short-classified-reason). Never the raw upstream response or the key."""
     if isinstance(e, t212.T212AuthError):
@@ -226,6 +287,13 @@ def sync_one_connection(db_client, connection: dict) -> str:
     )
     existing_rows = existing.data or []
 
+    # GET /equity/positions names each instrument's quote currency itself; only the legacy
+    # endpoint needed the catalogue for it. Names still come from the catalogue (shortName is
+    # only there), so a new ticker can still cost one throttled catalogue fetch.
+    for p in positions:
+        if p.get("ticker") and p.get("currency"):
+            _instrument_currency_cache[p["ticker"]] = p["currency"]
+
     instruments = _resolve_instruments(
         api_key, api_secret, {t for t in current_tickers if t}, existing_rows
     )
@@ -237,29 +305,10 @@ def sync_one_connection(db_client, connection: dict) -> str:
     # stored in the account currency: a stored figure then never has to be rewritten when FX
     # rates refresh. unrealised_pnl (T212's `ppl`) is the one field already denominated in the
     # account currency, so it is the one field `currency` applies to.
-    position_rows = [
-        {
-            T212_POSITIONS_COLUMNS.USER_ID_FK.value: user_id,
-            T212_POSITIONS_COLUMNS.TICKER.value: p.get("ticker"),
-            T212_POSITIONS_COLUMNS.QUANTITY.value: p.get("quantity"),
-            T212_POSITIONS_COLUMNS.AVERAGE_PRICE.value: p.get("averagePrice"),
-            T212_POSITIONS_COLUMNS.CURRENT_PRICE.value: p.get("currentPrice"),
-            T212_POSITIONS_COLUMNS.MARKET_VALUE.value: (p.get("quantity") or 0) * (p.get("currentPrice") or 0),
-            T212_POSITIONS_COLUMNS.UNREALISED_PNL.value: p.get("ppl"),
-            T212_POSITIONS_COLUMNS.CURRENCY.value: currency,
-            T212_POSITIONS_COLUMNS.INSTRUMENT_CURRENCY.value: instruments.get(p.get("ticker") or "", {}).get("currency"),
-            T212_POSITIONS_COLUMNS.INSTRUMENT_NAME.value: instruments.get(p.get("ticker") or "", {}).get("name"),
-            T212_POSITIONS_COLUMNS.INSTRUMENT_SHORT_NAME.value: instruments.get(p.get("ticker") or "", {}).get("short_name"),
-            T212_POSITIONS_COLUMNS.SYNCED_AT.value: synced_at,
-        }
-        for p in positions
-    ]
+    position_rows = [_position_row(p, user_id, currency, instruments, synced_at) for p in positions]
 
     if position_rows:
-        db_client.table(POSITIONS_TABLE).upsert(
-            position_rows,
-            on_conflict=f"{T212_POSITIONS_COLUMNS.USER_ID_FK.value},{T212_POSITIONS_COLUMNS.TICKER.value}",
-        ).execute()
+        _upsert_positions(db_client, position_rows)
 
     stale_ids = [
         row[T212_POSITIONS_COLUMNS.ID_PK.value]

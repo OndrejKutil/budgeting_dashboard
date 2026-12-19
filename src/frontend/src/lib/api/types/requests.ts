@@ -38,6 +38,10 @@ export interface UpdateProfileRequest {
     full_name?: string;
     currency?: string;
     locale?: string;
+    /** Benchmark key for the Trading 212 Performance tab. */
+    t212_benchmark?: string;
+    /** Yearly risk-free rate as a fraction; null clears it back to the currency's default. */
+    t212_risk_free_rate?: number | null;
 }
 
 /**

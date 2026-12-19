@@ -33,6 +33,7 @@ On the Pi:
 | `recurring` | `post_recurring.py` | daily 05:00 | `POST /recurring/post-due` (backend) |
 | `fx` | `refresh_exchange_rates.py` | daily 06:00 | `refresh-exchange-rates` Edge Function |
 | `trading` | `sync_trading212.py` | every hour | `POST /trading212/sync-all` (backend) |
+| `market` | `refresh_market_data.py` | daily 06:30 | `POST /market-data/refresh` (backend): daily FX history and benchmark ETF prices for the Trading212 returns |
 
 Times are Europe/Prague (the Pi's timezone).
 

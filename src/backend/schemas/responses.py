@@ -36,6 +36,7 @@ from .base import (
     SummaryData,
     T212ConnectionData,
     T212HistoryData,
+    T212MetricsData,
     T212PositionsData,
     TagData,
     TokenData,
@@ -737,6 +738,13 @@ class T212ConnectionSuccessResponse(BaseModel):
 class T212PositionsResponse(BaseModel):
     """Response schema for GET /trading212/positions"""
     data: T212PositionsData = Field(..., description="Latest synced positions snapshot")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class T212MetricsResponse(BaseModel):
+    """Response schema for GET /trading212/metrics"""
+    data: T212MetricsData = Field(..., description="Return and risk metrics for the span")
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
 

@@ -1041,6 +1041,15 @@ class T212PositionData(BaseModel):
                     "treat those prices as being of unknown currency.",
     )
     weight_pct: float = Field(..., description="This position's share of total portfolio market value, 0-100")
+    cost_basis: float | None = Field(
+        None, description="What the position cost (T212 walletImpact.totalCost), in the base currency; null before the first sync from /equity/positions"
+    )
+    fx_impact: float | None = Field(
+        None, description="Part of unrealised_pnl caused by the instrument currency moving against the account currency, in the base currency"
+    )
+    contribution_pct: float | None = Field(
+        None, description="unrealised_pnl as a percentage of the whole portfolio's cost basis, 0-100 scale; the positions add up to the total return"
+    )
 
 
 class T212PositionsData(BaseModel):
@@ -1068,6 +1077,68 @@ class T212HistoryData(BaseModel):
     net_deposits_total: float | None = Field(
         None, description="Deposits minus withdrawals to date; null until the deposit history is fully read"
     )
+
+
+class T212MetricsPoint(BaseModel):
+    """One day of the Performance chart."""
+    date: str = Field(..., description="Local calendar day (ISO)")
+    value: float = Field(..., description="Portfolio value that day, in the display currency at that day's rate")
+    twr_index: float = Field(..., description="Time-weighted growth of 100 invested on the span's first day")
+    benchmark_index: float | None = Field(None, description="The benchmark rebased to 100 on its first day in the span")
+
+
+class T212GainSplit(BaseModel):
+    """Where the all-time gain (value - net deposits) came from. `other` is what the parts don't explain."""
+    price: float
+    fx: float | None = Field(None, description="Null until positions are synced from /equity/positions")
+    realized: float | None = None
+    interest: float
+    fees: float
+    other: float
+    total: float
+
+
+class T212IncomeMonth(BaseModel):
+    month: str = Field(..., description="YYYY-MM")
+    interest: float
+    fees: float = Field(..., description="Negative: money paid")
+
+
+class T212BenchmarkOption(BaseModel):
+    key: str
+    name: str
+    symbol: str
+
+
+class T212MetricsData(BaseModel):
+    """GET /trading212/metrics. Fractions, not percentages (0.05 = 5 %)."""
+    currency: str
+    span: str
+    start_date: str | None = None
+    end_date: str | None = None
+    tracking_since: str | None = Field(None, description="First day with a value snapshot")
+    value: float | None = None
+    net_deposits: float | None = Field(None, description="Null until the deposit history is fully read")
+    total_gain: float | None = None
+    xirr_all_time: float | None = Field(None, description="Money-weighted annual return over all deposits")
+    twr: float | None = Field(None, description="Time-weighted return over the span")
+    twr_annualized: float | None = Field(None, description="Only for spans of a year or longer")
+    span_days: int = 0
+    period_gain: float | None = Field(None, description="Value change over the span minus deposits in it")
+    max_drawdown: float | None = None
+    volatility: float | None = None
+    sharpe: float | None = None
+    risk_free_rate: float
+    risk_samples: int = Field(0, description="Weekday returns behind volatility and Sharpe")
+    risk_reliable: bool = Field(False, description="Enough samples to take volatility and Sharpe at face value")
+    benchmark_key: str | None = None
+    benchmark_return: float | None = None
+    benchmarks: list[T212BenchmarkOption] = Field(default_factory=list)
+    gain_split: T212GainSplit | None = None
+    income: list[T212IncomeMonth] = Field(default_factory=list)
+    interest_total: float = 0.0
+    fees_total: float = 0.0
+    series: list[T212MetricsPoint] = Field(default_factory=list)
 
 
 # ================================================================================================

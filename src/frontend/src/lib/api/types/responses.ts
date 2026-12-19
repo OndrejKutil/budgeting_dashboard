@@ -28,6 +28,7 @@ import type {
     NetWorthTimeline,
     T212Connection,
     T212History,
+    T212Metrics,
     T212Positions,
     StatementPreviewData,
     StatementCommitData,
@@ -486,6 +487,12 @@ export interface T212PositionsResponse {
 
 export interface T212HistoryResponse {
     data: T212History;
+    success: boolean;
+    message: string;
+}
+
+export interface T212MetricsResponse {
+    data: T212Metrics;
     success: boolean;
     message: string;
 }

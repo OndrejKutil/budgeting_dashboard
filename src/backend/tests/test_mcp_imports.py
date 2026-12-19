@@ -4,6 +4,7 @@ called through the real MCPServer against an in-memory database that applies fil
 """
 
 import asyncio
+import datetime
 import itertools
 import os
 import sys
@@ -111,7 +112,8 @@ class Query:
             pk, kind = PRIMARY_KEYS.get(self.table, (None, None))
             data = []
             for row in self.payload:
-                new = {"created_at": "2026-12-15T10:00:00+00:00", **row}
+                # Stamped now, as Postgres does: start_import clears pending imports older than a day.
+                new = {"created_at": datetime.datetime.now(datetime.UTC).isoformat(), **row}
                 if pk and pk not in new:
                     new[pk] = str(uuid.uuid4()) if kind == "uuid" else next(_ids)
                 rows.append(new)

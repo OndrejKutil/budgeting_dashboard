@@ -567,10 +567,12 @@ export function respond(method, path, params) {
           ticker, display_ticker: short ?? ticker.split('_')[0].replace(/[a-z]+$/, ''), instrument_name: name, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
           market_value: marketValue, market_value_native: round(q * price, 2),
           unrealised_pnl: pnl, unrealised_pnl_pct: (pnl / (marketValue - pnl)) * 100,
+          cost_basis: round(marketValue - pnl, 2), fx_impact: ccy === 'CZK' ? null : round(-pnl * 0.08, 2),
         };
       });
       const total = sum(rows.map((r) => r.market_value));
-      return ok({ data: { positions: rows.map((r) => ({ ...r, weight_pct: round((r.market_value / total) * 100, 1) })), synced_at: `${TODAY_ISO}T07:30:00Z`, currency: 'CZK' } });
+      const totalCost = sum(rows.map((r) => r.cost_basis));
+      return ok({ data: { positions: rows.map((r) => ({ ...r, weight_pct: round((r.market_value / total) * 100, 1), contribution_pct: round((r.unrealised_pnl / totalCost) * 100, 2) })), synced_at: `${TODAY_ISO}T07:30:00Z`, currency: 'CZK' } });
     }
     case '/trading212/history': {
       const points = Array.from({ length: 90 }, (_, i) => {
@@ -586,6 +588,37 @@ export function respond(method, path, params) {
         };
       });
       return ok({ data: { points, currency: 'CZK', net_deposits_total: 310000 } });
+    }
+    case '/trading212/metrics': {
+      // Same 90 days as /trading212/history: a portfolio up ~9 % against a benchmark up ~6 %.
+      const series = Array.from({ length: 90 }, (_, i) => {
+        const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
+        return {
+          date: d.toISOString().slice(0, 10),
+          value: round(296000 + i * 180 + Math.sin(i / 6) * 4200, 2),
+          twr_index: round(100 + i * 0.1 + Math.sin(i / 6) * 1.4, 4),
+          benchmark_index: round(100 + i * 0.065 + Math.sin(i / 9) * 1.1, 4),
+        };
+      });
+      const income = Array.from({ length: 6 }, (_, i) => {
+        const d = new Date(Date.UTC(TY, TM - 6 + i, 1));
+        return { month: d.toISOString().slice(0, 7), interest: round(140 + i * 12, 2), fees: i === 2 ? -45 : 0 };
+      });
+      return ok({
+        data: {
+          currency: 'CZK', span: '3m', start_date: series[0].date, end_date: series[89].date, tracking_since: iso(TY - 1, TM, 1),
+          value: 312040, net_deposits: 310000, total_gain: 2040, xirr_all_time: 0.0864, twr: 0.0912, twr_annualized: null,
+          span_days: 89, period_gain: 16040, max_drawdown: -0.0418, volatility: 0.1325, sharpe: 1.42, risk_free_rate: 0.04,
+          risk_samples: 64, risk_reliable: false, benchmark_key: 'all_world', benchmark_return: 0.0603,
+          benchmarks: [
+            { key: 'all_world', name: 'All-world', symbol: 'VT' }, { key: 'world', name: 'Developed world', symbol: 'URTH' },
+            { key: 'sp500', name: 'S&P 500', symbol: 'SPY' }, { key: 'europe', name: 'Europe', symbol: 'VGK' },
+            { key: 'emerging', name: 'Emerging markets', symbol: 'VWO' }, { key: 'pacific', name: 'Asia-Pacific', symbol: 'VPL' },
+          ],
+          gain_split: { price: 2450, fx: -620, realized: null, interest: 945, fees: -45, other: -690, total: 2040 },
+          income, interest_total: 945, fees_total: -45, series,
+        },
+      });
     }
     case '/statement-import/batches': return ok({
       data: [{ import_batch_id_pk: 'b-1', account_id_fk: 'a-main', file_name: 'statement-september.csv', preset: 'Generic CSV', mapping_json: null, row_count: 64, date_from: iso(TY, TM - 1 || 1, 1), date_to: iso(TY, TM - 1 || 1, 28), created_at: `${iso(TY, TM, 2)}T18:00:00Z` }],

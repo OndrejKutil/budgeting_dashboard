@@ -24,6 +24,14 @@ interface ValueLineChartProps {
   formatGain?: (gain: number, base: number) => string;
   /** Extra tooltip rows per point, e.g. cash; a null value hides the row for that point. */
   extraRows?: { name: string; values: (number | null)[] }[];
+  /**
+   * A second series to compare against (e.g. a benchmark index), same length as `values`. Drawn
+   * as a dashed grey line with no shading; null where it has no data, which breaks the line.
+   */
+  comparison?: (number | null)[];
+  comparisonName?: string;
+  /** Never blur in privacy mode: for figures that aren't amounts, such as returns in %. */
+  ignorePrivacy?: boolean;
 }
 
 // Margins and height are in rem so the chart follows the fluid root font size.
@@ -62,13 +70,17 @@ export function ValueLineChart({
   gainName,
   formatGain,
   extraRows = [],
+  comparison,
+  comparisonName,
+  ignorePrivacy = false,
 }: ValueLineChartProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [rem, setRem] = useState(16);
   const { isPrivacyMode } = usePrivacyMode();
   const [hover, setHover] = useState<number | null>(null);
-  const blur = isPrivacyMode ? { filter: 'blur(5px)' } : undefined;
+  const blur = isPrivacyMode && !ignorePrivacy ? { filter: 'blur(5px)' } : undefined;
+  const amount = (text: string) => (ignorePrivacy ? text : <SensitiveValue>{text}</SensitiveValue>);
 
   useLayoutEffect(() => {
     const element = wrapperRef.current;
@@ -92,7 +104,11 @@ export function ValueLineChart({
   };
   const count = values.length;
   const hasBaseline = !!baseline && baseline.length === count;
-  const scaleValues = hasBaseline ? [...values, ...baseline] : values;
+  const hasComparison = !!comparison && comparison.length === count && comparison.some((value) => value !== null);
+  const comparisonValues = hasComparison
+    ? comparison.filter((value): value is number => value !== null && Number.isFinite(value))
+    : [];
+  const scaleValues = [...values, ...(hasBaseline ? baseline : []), ...comparisonValues];
   const min = Math.min(...scaleValues);
   const max = Math.max(...scaleValues);
   const step = niceStep((max - min || Math.abs(max) || 1) / 3);
@@ -120,6 +136,19 @@ export function ValueLineChart({
   const toPath = (vertices: [number, number][]) =>
     vertices.map(([px, py], index) => `${index ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`).join(' ');
   const baselinePath = toPath(baselineVertices);
+  // Gaps (no benchmark price yet) start a new segment instead of joining across them.
+  let comparisonPath = '';
+  if (hasComparison) {
+    let pen = false;
+    comparison.forEach((value, index) => {
+      if (value === null || !Number.isFinite(value)) {
+        pen = false;
+        return;
+      }
+      comparisonPath += `${pen ? 'L' : 'M'}${x(index).toFixed(1)} ${y(value).toFixed(1)} `;
+      pen = true;
+    });
+  }
   // The area between the two lines, then clipped to above / below the deposits line to colour it.
   const gapPath = hasBaseline
     ? `${path} ${toPath([...baselineVertices].reverse()).replace(/^M/, 'L')} Z`
@@ -207,6 +236,17 @@ export function ValueLineChart({
               />
             </g>
           )}
+          {hasComparison && (
+            <path
+              d={comparisonPath.trim()}
+              fill="none"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              strokeLinejoin="round"
+              pointerEvents="none"
+              className="stroke-muted-foreground/80"
+            />
+          )}
           <path d={path} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-primary" />
           <circle cx={x(endIndex)} cy={y(endValue)} r={0.28125 * rem} className="fill-primary" />
           <text
@@ -249,9 +289,17 @@ export function ValueLineChart({
           <div className="flex items-center justify-between gap-4">
             <span className="text-muted-foreground">{name}</span>
             <span className="tabular-nums text-foreground">
-              <SensitiveValue>{formatValue(values[hover])}</SensitiveValue>
+              {amount(formatValue(values[hover]))}
             </span>
           </div>
+          {hasComparison && comparison[hover] !== null && (
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-muted-foreground">{comparisonName}</span>
+              <span className="tabular-nums text-foreground">
+                {amount(formatValue(comparison[hover] as number))}
+              </span>
+            </div>
+          )}
           {extraRows.map((row) =>
             row.values[hover] === null || row.values[hover] === undefined ? null : (
               <div key={row.name} className="flex items-center justify-between gap-4">

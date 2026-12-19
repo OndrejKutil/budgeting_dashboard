@@ -4,6 +4,7 @@ import type {
     T212ConnectionResponse,
     T212ConnectionSuccessResponse,
     T212HistoryResponse,
+    T212MetricsResponse,
     T212PositionsResponse,
 } from '../types/responses';
 import type { T212HistorySpan } from '../types/base';
@@ -32,6 +33,21 @@ export const trading212Api = {
             span,
             base_currency: baseCurrency,
             // One point per local calendar day, not per UTC day.
+            tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        })).data,
+
+    getMetrics: async (params: {
+        span: T212HistorySpan;
+        baseCurrency: string;
+        benchmark?: string;
+        /** Fraction; omitted = the backend's default for the currency. */
+        riskFreeRate?: number | null;
+    }) =>
+        (await apiClient.get<T212MetricsResponse>('/trading212/metrics', {
+            span: params.span,
+            base_currency: params.baseCurrency,
+            benchmark: params.benchmark,
+            risk_free_rate: params.riskFreeRate ?? undefined,
             tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
         })).data,
 

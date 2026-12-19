@@ -599,3 +599,171 @@ def test_history_keeps_newest_snapshot_per_local_day():
 
     utc = [row["snapshot_at"] for row in last_snapshot_per_day(rows, datetime.UTC)]
     assert utc == ["2026-12-08T23:00:35+00:00", "2026-12-09T23:00:35+00:00", "2026-12-10T14:00:35+00:00"]
+
+
+# ================================================================================================
+#                                   /equity/positions (with the legacy fallback)
+# ================================================================================================
+
+_NEW_POSITION: dict = {
+    "averagePricePaid": 101.5,
+    "createdAt": "2025-02-03T10:00:00Z",
+    "currentPrice": 120.0,
+    "instrument": {"currency": "EUR", "isin": "IE00BK5BQT80", "name": "Vanguard FTSE All-World (Acc)", "ticker": "VWCEd_EQ"},
+    "quantity": 10.0,
+    "quantityAvailableForTrading": 10.0,
+    "quantityInPies": 0,
+    "walletImpact": {"currency": "CZK", "currentValue": 29400.0, "fxImpact": -310.5, "totalCost": 25000.0, "unrealizedProfitLoss": 4400.0},
+}
+
+
+def test_normalise_position_maps_new_fields():
+    p = trading212_client.normalise_position(_NEW_POSITION)
+    assert p == {
+        "ticker": "VWCEd_EQ",
+        "quantity": 10.0,
+        "averagePrice": 101.5,
+        "currentPrice": 120.0,
+        "ppl": 4400.0,
+        "totalCost": 25000.0,
+        "fxImpact": -310.5,
+        "walletCurrency": "CZK",
+        "isin": "IE00BK5BQT80",
+        "openedAt": "2025-02-03T10:00:00Z",
+        "currency": "EUR",
+        "name": "Vanguard FTSE All-World (Acc)",
+    }
+
+
+def test_normalise_position_null_fx_impact_is_fine():
+    item = {**_NEW_POSITION, "walletImpact": {**_NEW_POSITION["walletImpact"], "fxImpact": None}}
+    normalised = trading212_client.normalise_position(item)
+    assert normalised is not None and normalised["fxImpact"] is None
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {**_NEW_POSITION, "instrument": {}},  # no ticker
+        {**_NEW_POSITION, "quantity": "10"},  # not a number
+        {**_NEW_POSITION, "walletImpact": None},  # no P/L
+        {k: v for k, v in _NEW_POSITION.items() if k != "currentPrice"},
+        "not an object",
+    ],
+)
+def test_normalise_position_rejects_unusable_items(broken):
+    assert trading212_client.normalise_position(broken) is None
+
+
+def _fake_get(responses: dict):
+    calls: list[str] = []
+
+    def fake(path, api_key, api_secret):
+        calls.append(path)
+        result = responses[path]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    return fake, calls
+
+
+def test_get_positions_uses_new_endpoint(monkeypatch):
+    fake, calls = _fake_get({"/equity/positions": [_NEW_POSITION]})
+    monkeypatch.setattr(trading212_client, "_get", fake)
+    positions = trading212_client.get_positions("k", "s")
+    assert calls == ["/equity/positions"]
+    assert positions[0]["totalCost"] == 25000.0
+
+
+def test_get_positions_falls_back_on_404(monkeypatch):
+    legacy = [{"ticker": "VWCEd_EQ", "quantity": 1.0, "averagePrice": 100.0, "currentPrice": 110.0, "ppl": 240.0}]
+    fake, calls = _fake_get({
+        "/equity/positions": trading212_client.T212NotFoundError("gone"),
+        "/equity/portfolio": legacy,
+    })
+    monkeypatch.setattr(trading212_client, "_get", fake)
+    assert trading212_client.get_positions("k", "s") == legacy
+    assert calls == ["/equity/positions", "/equity/portfolio"]
+
+
+def test_get_positions_falls_back_on_unexpected_shape(monkeypatch):
+    fake, calls = _fake_get({
+        "/equity/positions": [_NEW_POSITION, {"something": "else"}],
+        "/equity/portfolio": [],
+    })
+    monkeypatch.setattr(trading212_client, "_get", fake)
+    assert trading212_client.get_positions("k", "s") == []
+    assert calls == ["/equity/positions", "/equity/portfolio"]
+
+
+def test_get_positions_does_not_mask_rate_limits(monkeypatch):
+    fake, calls = _fake_get({"/equity/positions": trading212_client.T212RateLimitError("429")})
+    monkeypatch.setattr(trading212_client, "_get", fake)
+    with pytest.raises(trading212_client.T212RateLimitError):
+        trading212_client.get_positions("k", "s")
+    assert calls == ["/equity/positions"]
+
+
+def test_get_positions_empty_account(monkeypatch):
+    fake, _ = _fake_get({"/equity/positions": []})
+    monkeypatch.setattr(trading212_client, "_get", fake)
+    assert trading212_client.get_positions("k", "s") == []
+
+
+def test_position_row_stores_cost_and_fx_in_account_currency():
+    p = trading212_client.normalise_position(_NEW_POSITION)
+    row = trading212_sync._position_row(p, "u1", "CZK", {"VWCEd_EQ": {"currency": "EUR", "name": None, "short_name": "VWCE"}}, "now")
+    assert row["total_cost"] == 25000.0
+    assert row["fx_impact"] == -310.5
+    assert row["instrument_currency"] == "EUR"
+    assert row["instrument_name"] == "Vanguard FTSE All-World (Acc)"
+    assert row["instrument_short_name"] == "VWCE"
+    assert row["market_value"] == pytest.approx(1200.0)
+    assert row["isin"] == "IE00BK5BQT80"
+
+
+def test_position_row_drops_cost_reported_in_another_currency():
+    p = trading212_client.normalise_position(_NEW_POSITION)
+    row = trading212_sync._position_row(p, "u1", "EUR", {}, "now")
+    assert row["total_cost"] is None and row["fx_impact"] is None
+
+
+def test_position_row_from_legacy_item_has_null_metrics():
+    legacy = {"ticker": "VWCEd_EQ", "quantity": 1.0, "averagePrice": 100.0, "currentPrice": 110.0, "ppl": 240.0}
+    row = trading212_sync._position_row(legacy, "u1", "CZK", {"VWCEd_EQ": {"currency": "EUR"}}, "now")
+    assert row["total_cost"] is None and row["isin"] is None
+    assert row["instrument_currency"] == "EUR"
+
+
+class _FakeTable:
+    def __init__(self, fail_first: bool):
+        self.fail_first = fail_first
+        self.writes: list[list[dict]] = []
+
+    def upsert(self, rows, on_conflict):
+        self._rows = rows
+        return self
+
+    def execute(self):
+        if self.fail_first:
+            self.fail_first = False
+            raise Exception("Could not find the 'total_cost' column of 'fct_t212_positions' in the schema cache")
+        self.writes.append(self._rows)
+
+
+class _FakeDb:
+    def __init__(self, table):
+        self._table = table
+
+    def table(self, name):
+        return self._table
+
+
+def test_upsert_positions_retries_without_metrics_columns_before_migration():
+    table = _FakeTable(fail_first=True)
+    row = trading212_sync._position_row(trading212_client.normalise_position(_NEW_POSITION), "u1", "CZK", {}, "now")
+    trading212_sync._upsert_positions(_FakeDb(table), [row])
+    assert len(table.writes) == 1
+    assert "total_cost" not in table.writes[0][0]
+    assert table.writes[0][0]["ticker"] == "VWCEd_EQ"

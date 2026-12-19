@@ -43,3 +43,8 @@ NTFY_TOKEN : str = str(os.getenv("NTFY_TOKEN")).strip() if os.getenv("NTFY_TOKEN
 # Where tapping a developer error push should lead (e.g. the Render logs URL). Optional; only
 # sets ntfy's Click header, so empty just means the notification isn't tappable.
 ERROR_ALERT_LINK : str = str(os.getenv("ERROR_ALERT_LINK")).strip() if os.getenv("ERROR_ALERT_LINK") else ""
+
+# Twelve Data API key for the benchmark ETF prices behind the Trading 212 metrics (free plan is
+# enough: six requests a day). Empty = the market-data job skips benchmark prices and the
+# benchmark line stays hidden.
+TWELVE_DATA_API_KEY : str = str(os.getenv("TWELVE_DATA_API_KEY")).strip() if os.getenv("TWELVE_DATA_API_KEY") else ""

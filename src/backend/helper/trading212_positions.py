@@ -39,24 +39,6 @@ def display_ticker(ticker: str, short_name: str | None = None) -> str:
     return stripped or base or ticker
 
 
-def pnl_pct(unrealised_pnl: float, market_value: float) -> float | None:
-    """
-    Unrealised P/L as a percentage of what the position cost, 0-100 scale.
-
-    Both figures are in the same (base) currency, so the cost basis is simply value minus P/L --
-    which makes this the *total* return in the caller's currency, FX move included, the same
-    figure T212 shows next to a position. A price-only return ((current - avg) / avg) would
-    disagree with the absolute P/L next to it whenever the instrument's currency moved.
-
-    None when there is no meaningful cost basis (zero or negative), rather than a division
-    by ~0 that renders as an absurd percentage.
-    """
-    cost_basis = market_value - unrealised_pnl
-    if cost_basis <= 0:
-        return None
-    return unrealised_pnl / cost_basis * 100
-
-
 def convert_positions(rows: list[dict], base_currency: str) -> list:
     """
     Stored position rows -> T212PositionData, newest snapshot as-is (no re-ordering).
@@ -91,6 +73,8 @@ def convert_positions(rows: list[dict], base_currency: str) -> list:
         market_value_native = raw_market_value / minor_unit_divisor
         market_value = raw_market_value * price_rate
         unrealised_pnl = float(row[T212_POSITIONS_COLUMNS.UNREALISED_PNL.value]) * pnl_rate
+        total_cost = row.get(T212_POSITIONS_COLUMNS.TOTAL_COST.value)
+        fx_impact = row.get(T212_POSITIONS_COLUMNS.FX_IMPACT.value)
 
         converted.append({
             "ticker": row[T212_POSITIONS_COLUMNS.TICKER.value],
@@ -104,19 +88,30 @@ def convert_positions(rows: list[dict], base_currency: str) -> list:
             "market_value": market_value,
             "market_value_native": market_value_native,
             "unrealised_pnl": unrealised_pnl,
-            "unrealised_pnl_pct": pnl_pct(unrealised_pnl, market_value),
             "instrument_currency": instrument_currency,
+            # T212's own cost basis (account currency) when the sync had /equity/positions;
+            # value minus P/L otherwise. Either way the return on it is the total return in the
+            # base currency, FX included -- the figure T212 shows next to a position.
+            "cost_basis": float(total_cost) * pnl_rate if total_cost is not None else market_value - unrealised_pnl,
+            "fx_impact": float(fx_impact) * pnl_rate if fx_impact is not None else None,
         })
 
     # Weights are computed on the *converted* market values. Summing raw ones across
     # instruments quoted in different currencies gives percentages that mean nothing -- it only
     # looked correct while every holding happened to share a single quote currency.
     total_market_value = sum(position["market_value"] for position in converted)
+    # Contribution: each position's P/L as a share of what the whole portfolio cost, so the
+    # positions add up to the portfolio's total return -- which holding actually moved it.
+    total_cost_basis = sum(position["cost_basis"] for position in converted if position["cost_basis"] > 0)
 
     return [
         T212PositionData(
             **position,
+            unrealised_pnl_pct=(
+                position["unrealised_pnl"] / position["cost_basis"] * 100 if position["cost_basis"] > 0 else None
+            ),
             weight_pct=(position["market_value"] / total_market_value * 100) if total_market_value else 0.0,
+            contribution_pct=(position["unrealised_pnl"] / total_cost_basis * 100) if total_cost_basis > 0 else None,
         )
         for position in converted
     ]

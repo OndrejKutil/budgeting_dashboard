@@ -755,6 +755,12 @@ export interface T212Position {
     /** Quote currency of the two price fields; null when it couldn't be resolved. */
     instrument_currency: string | null;
     weight_pct: number;
+    /** What the position cost, in the base currency (T212's own figure once synced from /equity/positions). */
+    cost_basis: number | null;
+    /** Part of unrealised_pnl caused by currency moves, in the base currency; null until known. */
+    fx_impact: number | null;
+    /** P/L as % of the whole portfolio's cost (0-100); the positions add up to the total return. */
+    contribution_pct: number | null;
 }
 
 /** Matches backend T212PositionsData schema. */
@@ -786,6 +792,75 @@ export interface T212History {
 
 /** Query span for GET /trading212/history. */
 export type T212HistorySpan = '7d' | '1m' | '3m' | 'ytd' | '1y' | 'all';
+
+/** One day of the Performance chart. Matches backend T212MetricsPoint. */
+export interface T212MetricsPoint {
+    date: string;
+    value: number;
+    /** Time-weighted growth of 100 invested on the span's first day. */
+    twr_index: number;
+    /** The benchmark rebased to 100; null where it has no price yet. */
+    benchmark_index: number | null;
+}
+
+/** Where the all-time gain came from. Matches backend T212GainSplit. */
+export interface T212GainSplit {
+    price: number;
+    /** Null until positions are synced from T212's newer positions endpoint. */
+    fx: number | null;
+    realized: number | null;
+    interest: number;
+    fees: number;
+    other: number;
+    total: number;
+}
+
+export interface T212IncomeMonth {
+    /** YYYY-MM */
+    month: string;
+    interest: number;
+    /** Negative: money paid. */
+    fees: number;
+}
+
+export interface T212BenchmarkOption {
+    key: string;
+    name: string;
+    symbol: string;
+}
+
+/** GET /trading212/metrics. Returns are fractions (0.05 = 5 %). Matches backend T212MetricsData. */
+export interface T212Metrics {
+    currency: string;
+    span: T212HistorySpan;
+    start_date: string | null;
+    end_date: string | null;
+    /** First day with a value snapshot. */
+    tracking_since: string | null;
+    value: number | null;
+    net_deposits: number | null;
+    total_gain: number | null;
+    xirr_all_time: number | null;
+    twr: number | null;
+    /** Only for spans of a year or longer. */
+    twr_annualized: number | null;
+    span_days: number;
+    period_gain: number | null;
+    max_drawdown: number | null;
+    volatility: number | null;
+    sharpe: number | null;
+    risk_free_rate: number;
+    risk_samples: number;
+    risk_reliable: boolean;
+    benchmark_key: string | null;
+    benchmark_return: number | null;
+    benchmarks: T212BenchmarkOption[];
+    gain_split: T212GainSplit | null;
+    income: T212IncomeMonth[];
+    interest_total: number;
+    fees_total: number;
+    series: T212MetricsPoint[];
+}
 
 // ================================================================================================
 //                                   Statement Import (CSV / XLSX)
