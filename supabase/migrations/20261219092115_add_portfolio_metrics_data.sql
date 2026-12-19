@@ -63,6 +63,8 @@ ALTER TABLE "public"."dim_exchange_rates_history" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "exchange_rates_history_read" ON "public"."dim_exchange_rates_history"
     FOR SELECT TO "authenticated" USING (true);
 
+-- Supabase grants anon and authenticated everything on new tables by default: read only.
+REVOKE ALL ON TABLE "public"."dim_exchange_rates_history" FROM "anon", "authenticated";
 GRANT SELECT ON TABLE "public"."dim_exchange_rates_history" TO "authenticated";
 GRANT ALL ON TABLE "public"."dim_exchange_rates_history" TO "service_role";
 
@@ -86,5 +88,7 @@ ALTER TABLE "public"."dim_benchmark_prices" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "benchmark_prices_read" ON "public"."dim_benchmark_prices"
     FOR SELECT TO "authenticated" USING (true);
 
+-- Supabase grants anon and authenticated everything on new tables by default: read only.
+REVOKE ALL ON TABLE "public"."dim_benchmark_prices" FROM "anon", "authenticated";
 GRANT SELECT ON TABLE "public"."dim_benchmark_prices" TO "authenticated";
 GRANT ALL ON TABLE "public"."dim_benchmark_prices" TO "service_role";
