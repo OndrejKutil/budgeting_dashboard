@@ -160,6 +160,7 @@ const dashboardTranslations = {
       recurringDue: '{count} due',
     },
     userMenu: {
+      whatsNew: "What's new",
       logOut: 'Log out',
     },
     profile: {
@@ -1470,6 +1471,7 @@ const dashboardTranslations = {
       recurringDue: '{count} k úhradě',
     },
     userMenu: {
+      whatsNew: 'Novinky',
       logOut: 'Odhlásit se',
     },
     profile: {

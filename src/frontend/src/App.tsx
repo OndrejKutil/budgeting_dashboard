@@ -31,6 +31,7 @@ const FaqPage = lazy(() => import("./pages/FaqPage"));
 const HowItWorksPage = lazy(() => import("./pages/HowItWorksPage"));
 const AiAssistantPage = lazy(() => import("./pages/AiAssistantPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
+const ChangelogPage = lazy(() => import("./pages/ChangelogPage"));
 
 // Dashboard
 const DashboardOverview = lazy(() => import("./pages/dashboard/DashboardOverview"));
@@ -123,6 +124,7 @@ const AppContent = () => {
               <Route path="/how-it-works" element={withSuspense(<HowItWorksPage />)} />
               <Route path="/ai" element={withSuspense(<AiAssistantPage />)} />
               <Route path="/about" element={withSuspense(<AboutPage />)} />
+              <Route path="/changelog" element={withSuspense(<ChangelogPage />)} />
 
               {/* Protected dashboard routes */}
               <Route

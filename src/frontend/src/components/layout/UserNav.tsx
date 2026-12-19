@@ -10,14 +10,16 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { LogOut, User, LayoutDashboard } from 'lucide-react';
+import { LogOut, User, LayoutDashboard, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
+import { useHasUnseenChangelog } from '@/lib/changelog-seen';
 
 export function UserNav() {
     const { logout, userId } = useAuth();
     const { profile, t } = useUser();
     const navigate = useNavigate();
+    const hasUnseen = useHasUnseenChangelog();
 
     const handleLogout = async () => {
         await logout();
@@ -60,6 +62,12 @@ export function UserNav() {
                             {getInitials()}
                         </AvatarFallback>
                     </Avatar>
+                    {hasUnseen && (
+                        <span
+                            className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary"
+                            aria-label={t('userMenu.whatsNew')}
+                        />
+                    )}
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={10} className="w-56">
@@ -81,6 +89,11 @@ export function UserNav() {
                 <DropdownMenuItem onClick={() => navigate('/dashboard/profile')}>
                     <User className="mr-2 h-4 w-4" />
                     {t('nav.profile')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate('/changelog')}>
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    {t('userMenu.whatsNew')}
+                    {hasUnseen && <span className="ml-auto h-2 w-2 rounded-full bg-primary" aria-hidden />}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">

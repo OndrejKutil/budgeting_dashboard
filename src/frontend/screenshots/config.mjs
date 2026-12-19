@@ -25,6 +25,7 @@ export const PAGES = [
   { name: 'AI assistant', path: '/ai' },
   { name: 'FAQ', path: '/faq' },
   { name: 'About', path: '/about' },
+  { name: "What's new", path: '/changelog' },
   { name: 'Overview', path: '/dashboard', auth: true },
   { name: 'Transactions', path: '/dashboard/transactions', auth: true },
   { name: 'Recurring', path: '/dashboard/recurring', auth: true },
