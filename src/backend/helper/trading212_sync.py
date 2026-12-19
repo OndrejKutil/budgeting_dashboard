@@ -152,7 +152,7 @@ def _resolve_instrument_currencies(
     return {ticker: info["currency"] for ticker, info in resolved.items() if info["currency"]}
 
 
-# Columns only GET /equity/positions provides (migration 20261218220000).
+# Columns only GET /equity/positions provides (migration 20261219092115).
 _METRICS_COLUMNS = (
     T212_POSITIONS_COLUMNS.TOTAL_COST.value,
     T212_POSITIONS_COLUMNS.FX_IMPACT.value,
@@ -208,7 +208,7 @@ def _upsert_positions(db_client, rows: list[dict]) -> None:
     except Exception as e:
         if not any(column in str(e) for column in _METRICS_COLUMNS):
             raise
-        logger.error("T212 sync: positions metrics columns missing -- push migration 20261218220000")
+        logger.error("T212 sync: positions metrics columns missing -- push migration 20261219092115")
         trimmed = [{k: v for k, v in row.items() if k not in _METRICS_COLUMNS} for row in rows]
         db_client.table(POSITIONS_TABLE).upsert(trimmed, on_conflict=on_conflict).execute()
 
