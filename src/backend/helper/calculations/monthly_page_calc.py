@@ -5,7 +5,6 @@ import logging
 from datetime import date
 from typing import cast
 
-# from data.database import get_db_client # Moved inside function
 import polars as pl
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field

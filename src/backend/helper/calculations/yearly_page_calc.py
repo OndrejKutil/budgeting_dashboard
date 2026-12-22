@@ -3,7 +3,7 @@
 import calendar
 import logging
 from datetime import date
-from typing import Any, cast
+from typing import cast
 
 import polars as pl
 from pydantic import BaseModel, Field
@@ -21,6 +21,7 @@ from ...schemas.base import (
     YearlySpendingBalance,
 )
 from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
+from ..transaction_filters import fetch_all_pages
 from .summary_calc import _fetch_summary_transactions
 
 # Create logger for this module
@@ -579,9 +580,8 @@ def _fetch_emergency_fund_transactions(access_token: str, start_date: date, end_
         )
         query = query.gte(TRANSACTIONS_COLUMNS.DATE.value, start_date.isoformat())
         query = query.lte(TRANSACTIONS_COLUMNS.DATE.value, end_date.isoformat())
-        query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False)
-        response = query.execute()
-        return cast(list[dict[Any, Any]], response.data)
+        query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False).order(TRANSACTIONS_COLUMNS.ID.value)
+        return fetch_all_pages(query)
     except Exception as e:
         logger.error(f'Database query failed for emergency fund analysis: {str(e)}')
         logger.info(f'Query parameters - start_date: {start_date}, end_date: {end_date}')

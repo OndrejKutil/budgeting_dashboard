@@ -5,7 +5,6 @@ import logging
 from datetime import date, timedelta
 from typing import Any, cast
 
-# from data.database import get_db_client # Moved inside function
 import polars as pl
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field
@@ -13,6 +12,7 @@ from pydantic import BaseModel, Field
 # schemas
 from ...schemas.base import CategoryInsight, PeriodComparison, SixMonthAverage, SummaryData
 from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
+from ..transaction_filters import fetch_all_pages
 
 # Create logger for this module
 logger = logging.getLogger(__name__)
@@ -86,7 +86,6 @@ def _get_previous_period_dates(start_date: date | None, end_date: date | None) -
         return prev_start, prev_end
 
 
-_FETCH_PAGE_SIZE = 1000
 _AVERAGE_WINDOW_MONTHS = 6
 
 
@@ -146,19 +145,8 @@ def _fetch_summary_transactions(
         # Stable order (date, then id) so pages never overlap or skip rows
         query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False).order(TRANSACTIONS_COLUMNS.ID.value, desc=False)
 
-        # The summary now reads up to seven months at once; PostgREST caps one response at
-        # 1000 rows, so page through the result. postgrest-py 2.x's range() end is inclusive,
-        # so a page is range(offset, offset + size - 1).
-        rows: list[dict[Any, Any]] = []
-        offset = 0
-        while True:
-            response = query.range(offset, offset + _FETCH_PAGE_SIZE - 1).execute()
-            batch = cast(list[dict[Any, Any]], response.data or [])
-            rows.extend(batch)
-            if len(batch) < _FETCH_PAGE_SIZE:
-                break
-            offset += _FETCH_PAGE_SIZE
-        return rows
+        # Up to seven months at once, past PostgREST's 1000 rows per response.
+        return fetch_all_pages(query)
 
     except Exception as e:
         logger.error(f'Database query failed for summary transactions: {str(e)}')

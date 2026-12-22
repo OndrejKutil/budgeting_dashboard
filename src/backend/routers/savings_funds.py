@@ -22,6 +22,7 @@ from ..helper.columns import SAVINGS_FUNDS_COLUMNS, TRANSACTIONS_COLUMNS
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.transaction_filters import fetch_all_pages
 from ..schemas.base import SavingsFundsData
 from ..schemas.requests import SavingsFundsRequest
 from ..schemas.responses import SavingsFundsResponse, SavingsFundSuccessResponse
@@ -80,12 +81,16 @@ async def get_savings_funds(
 
         # Fetch transactions for metrics
         # Filter for transactions that have a savings_fund_id_fk
-        transactions_query = user_supabase_client.table("fct_transactions").select(f"{TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value},{TRANSACTIONS_COLUMNS.AMOUNT.value},{TRANSACTIONS_COLUMNS.DATE.value}").not_.is_(TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value, "null")
-        transactions_response = transactions_query.execute()
-        
+        transactions = fetch_all_pages(
+            user_supabase_client.table("fct_transactions")
+            .select(f"{TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value},{TRANSACTIONS_COLUMNS.AMOUNT.value},{TRANSACTIONS_COLUMNS.DATE.value}")
+            .not_.is_(TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value, "null")
+            .order(TRANSACTIONS_COLUMNS.ID.value)
+        )
+
         metrics = {}
-        if transactions_response.data:
-            funds_df = pl.from_dicts(transactions_response.data)
+        if transactions:
+            funds_df = pl.from_dicts(transactions, infer_schema_length=None)
             metrics = savings_funds_calc.calculate_fund_metrics(funds_df)
 
         # Merge metrics
