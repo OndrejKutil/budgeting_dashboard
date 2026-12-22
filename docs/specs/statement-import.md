@@ -368,7 +368,7 @@ Enabling the flag for the two first users is a data edit in the SQL editor, per 
 - The transactions page reads an `import` URL param and passes it as the new filter.
 - Shared pieces move out of `ScreenshotImportPage.tsx` into a shared module instead of being
   copied: `CategorySelectItems` and the suggestion marker.
-- Strings in `lib/i18n.ts` for `en-US` and `cs-CZ`. Visual rules per
+- Strings in `lib/i18n/` for `en-US` and `cs-CZ`. Visual rules per
   `docs/frontend/redesign-spec.md`.
 - The privacy page gets one sentence: statement import sends merchant names and payment messages,
   without amounts or account numbers, to the model provider to suggest categories.

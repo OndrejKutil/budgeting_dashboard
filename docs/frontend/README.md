@@ -31,7 +31,7 @@ frontend/src/
 ├── contexts/            # React contexts (Auth, User, Privacy)
 ├── hooks/               # Custom hooks
 └── lib/
-    ├── i18n.ts          # en-US and cs-CZ strings for the dashboard (public pages are English only)
+    ├── i18n/            # en-US and cs-CZ strings for the dashboard, one file per page (public pages are English only)
     ├── query-invalidation.ts  # invalidateTransactionData(): refresh everything derived from transactions
     └── api/             # API client and endpoints
         ├── client.ts    # HTTP client, token management
