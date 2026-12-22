@@ -81,7 +81,7 @@ CREATE TABLE "public"."fct_t212_orders" (
     "isin"            "text" NOT NULL,
     "ticker"          "text" NOT NULL,
     "instrument_name" "text",
-    "side"            "text" NOT NULL CHECK ("side" IN ('buy', 'sell')),
+    "side"            "text" NOT NULL CHECK ("side" IN ('buy', 'sell', 'split_out', 'split_in')),
     "quantity"        numeric NOT NULL CHECK ("quantity" > 0),
     "price"           numeric NOT NULL,
     "price_currency"  "text" NOT NULL,
@@ -96,6 +96,8 @@ CREATE TABLE "public"."fct_t212_orders" (
 
 COMMENT ON TABLE "public"."fct_t212_orders" IS
     'Filled Trading 212 orders, one row per fill. The API and the CSV export number orders differently, so a fill is recognised by what it was: filled_at is stored to the second and quantity is positive for both sides. Kept on disconnect unless the history is deleted too.';
+COMMENT ON COLUMN "public"."fct_t212_orders"."side" IS
+    'A share split is stored as split_out (the old pieces) and split_in (the new ones), so that it counts neither as a sale nor as a purchase.';
 COMMENT ON COLUMN "public"."fct_t212_orders"."total" IS
     'Money paid or received in the account currency ("currency"), fees included, always positive.';
 
