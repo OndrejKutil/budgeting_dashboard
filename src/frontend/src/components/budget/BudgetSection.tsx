@@ -35,6 +35,7 @@ import {
     type LocalBudgetRow,
     type UnplannedRow,
 } from './budget-rows';
+import { pluralKey } from '@/lib/i18n/plural';
 
 export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags' | 'fund_ids'>>;
 
@@ -466,13 +467,7 @@ function UnplannedList({ items, onAdd }: { items: UnplannedRow[]; onAdd: (item: 
     const { currency, locale, t } = useUser();
     const isDesktop = useIsDesktop();
 
-    const countText = (n: number) => {
-        const category = new Intl.PluralRules(locale).select(n);
-        const key = category === 'one' ? 'pages.budgetMaker.txCountOne'
-            : category === 'few' ? 'pages.budgetMaker.txCountFew'
-            : 'pages.budgetMaker.txCountMany';
-        return t(key, { count: n });
-    };
+    const countText = (n: number) => t(pluralKey(locale, n, 'pages.budgetMaker.txCount'), { count: n });
 
     return (
         <div className="mt-3">

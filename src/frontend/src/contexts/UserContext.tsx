@@ -9,12 +9,10 @@ import type { AppLocale, DashboardTranslationKey } from '@/lib/i18n';
 import { notify } from '@/lib/notify';
 import { formatMoney, formatMoneyCompact } from '@/lib/currency';
 
-// UserContext imported from ./user-context
-
 const DEFAULT_CURRENCY = 'CZK'; // Setting default to CZK
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
-    const { userId, isAuthenticated } = useAuth();
+    const { isAuthenticated } = useAuth();
     const [profile, setProfile] = useState<ProfileData | null>(null);
     const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
     const [locale, setLocale] = useState<AppLocale>(DEFAULT_LOCALE);
@@ -122,5 +120,3 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         </UserContext.Provider>
     );
 }
-
-import { useUser } from './user-context';

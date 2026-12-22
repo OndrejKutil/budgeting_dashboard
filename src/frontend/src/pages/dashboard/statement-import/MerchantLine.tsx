@@ -5,8 +5,9 @@ import { useUser } from '@/contexts/user-context';
 import type { Category, StatementDraftRow } from '@/lib/api/types';
 import { formatMoney } from '@/lib/currency';
 import { cn } from '@/lib/utils';
-import { includedTotal, pluralKey, signedMoney, type RowState } from './helpers';
+import { includedTotal, signedMoney, type RowState } from './helpers';
 import { RowTable } from './RowTable';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface MerchantLineProps {
   title: string;

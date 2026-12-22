@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from './auth-context';
-import { ensureFreshAccessToken, tokenManager, getErrorMessage, SESSION_EXPIRED_EVENT } from '@/lib/api/client';
+import { ensureFreshAccessToken, tokenManager, SESSION_EXPIRED_EVENT } from '@/lib/api/client';
 import { authApi } from '@/lib/api/endpoints';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { notify } from '@/lib/notify';

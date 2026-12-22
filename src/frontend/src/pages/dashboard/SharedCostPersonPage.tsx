@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronLeft, Link2, Loader2, MoreHorizontal, Pencil, QrCode, Trash2, Undo2 } from 'lucide-react';
 import { CategoryIcon } from '@/components/CategoryIcon';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { SHARED_COSTS_PATH } from '@/components/layout/nav-config';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import {

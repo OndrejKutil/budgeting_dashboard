@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ForecastChart } from '@/components/analytics/ForecastChart';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -9,6 +9,7 @@ import { useUser } from '@/contexts/user-context';
 import type { ForecastCategory, SpendingForecast, SpendingForecastData } from '@/lib/api/types/base';
 import { CATEGORY_CHART_COLORS } from '@/lib/chart-colors';
 import { formatMoneyBare, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
+import { pluralKey } from '@/lib/i18n/plural';
 
 /** The longest range ends here (in %), so its edge doesn't touch the end of the track. */
 const BAR_END = 98;
@@ -143,8 +144,6 @@ export function SpendingForecastSection({ data, forecast, ranking }: SpendingFor
   };
 
   const middle = data.backtest.days.find((d) => d.day === MIDDLE_OF_MONTH);
-  const plural = new Intl.PluralRules(locale).select(data.backtest.months);
-  const checkedKey = plural === 'one' ? 'checkedOne' : plural === 'few' ? 'checkedFew' : 'checkedMany';
 
   const sample = (className: string) => <span className={`inline-block ${className}`} aria-hidden="true" />;
   const legend: [string, ReactNode][] = [
@@ -276,7 +275,7 @@ export function SpendingForecastSection({ data, forecast, ranking }: SpendingFor
         <p className="max-w-[47.5rem] text-[0.8125rem] leading-[1.55] text-muted-foreground">
           <b className="font-medium text-foreground">{t('pages.monthlyAnalytics.forecast.howGood')}</b>{' '}
           <SensitiveValue className="inline">
-            {t(`pages.monthlyAnalytics.forecast.${checkedKey}`, { count: data.backtest.months, miss: money(estimate.round(middle.miss)) })}{' '}
+            {t(pluralKey(locale, data.backtest.months, 'pages.monthlyAnalytics.forecast.checked'), { count: data.backtest.months, miss: money(estimate.round(middle.miss)) })}{' '}
             {t('pages.monthlyAnalytics.forecast.averageMissed', { miss: money(estimate.round(middle.average_miss)) })}
           </SensitiveValue>{' '}
           {t('pages.monthlyAnalytics.forecast.littleHistory')}

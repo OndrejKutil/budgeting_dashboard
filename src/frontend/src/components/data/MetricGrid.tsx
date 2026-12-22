@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { useUser } from '@/contexts/user-context';
 import { cn } from '@/lib/utils';
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Share } from 'lucide-react';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';

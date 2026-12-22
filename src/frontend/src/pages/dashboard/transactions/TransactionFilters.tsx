@@ -75,7 +75,7 @@ export function TransactionFilters(props: TransactionFiltersProps) {
     minAmount, setMinAmount,
     maxAmount, setMaxAmount,
     yearFilter, setYearFilter,
-    monthFilter, setMonthFilter,
+    setMonthFilter,
     selectedMonths, anyFilterActive, onReset,
   } = props;
   const { t, formatMonth } = useUser();

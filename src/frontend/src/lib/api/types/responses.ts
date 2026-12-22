@@ -28,7 +28,6 @@ import type {
     RecurringSummary,
     NetWorthTimeline,
     T212Connection,
-    T212Metrics,
     StatementPreviewData,
     StatementCommitData,
     ImportBatchData,

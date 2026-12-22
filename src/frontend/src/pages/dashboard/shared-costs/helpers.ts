@@ -1,4 +1,3 @@
-import type { DashboardTranslationKey } from '@/lib/i18n';
 import type { SharedPerson } from '@/lib/api/types';
 import { formatMoneyParts } from '@/lib/currency';
 
@@ -20,11 +19,6 @@ export function debtParts(amount: number, currency: string): Intl.NumberFormatPa
 /** First letters of the first two words of a name. */
 export function initialsOf(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => [...word][0]).join('').toUpperCase();
-}
-
-export function countKey(locale: string, count: number, base: 'people' | 'expenses'): DashboardTranslationKey {
-  const category = new Intl.PluralRules(locale).select(count);
-  return `pages.sharedCosts.${base}${category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many'}`;
 }
 
 /** Noon, so a plain date stays the same day in every time zone. */

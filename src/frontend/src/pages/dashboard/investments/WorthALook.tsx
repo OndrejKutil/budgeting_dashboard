@@ -11,6 +11,7 @@ import { useForecastSettings } from './use-forecast-settings';
 import type { InvestmentView } from './use-investment-view';
 import { useScenarioFormat } from './use-scenario-format';
 import { SOON_DAYS, daysUntil, localDay, useTaxOverview } from './use-tax-overview';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface Note {
   key: string;
@@ -104,7 +105,6 @@ function useTaxFreeSoon(view: InvestmentView): Note | null {
   if (!next) return null;
   const days = daysUntil(next.date);
   if (days > SOON_DAYS) return null;
-  const form = ({ one: 'One', few: 'Few' } as const)[new Intl.PluralRules(locale).select(days) as 'one' | 'few'] ?? 'Many';
 
   return {
     key: 'tax',
@@ -118,7 +118,7 @@ function useTaxFreeSoon(view: InvestmentView): Note | null {
         })}
       </SensitiveValue>
     ),
-    figure: t(`pages.investments.days${form}`, { count: days }),
+    figure: t(pluralKey(locale, days, 'pages.investments.days'), { count: days }),
     to: view.linkTo('tax'),
   };
 }

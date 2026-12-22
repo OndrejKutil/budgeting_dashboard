@@ -8,9 +8,9 @@ import { Input } from '@/components/ui/input';
 import { useUser } from '@/contexts/user-context';
 import { getErrorMessage } from '@/lib/api/client';
 import { investmentTaxApi } from '@/lib/api/endpoints';
-import type { DashboardTranslationKey } from '@/lib/i18n';
 import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface SourcesProps {
   /** A key is stored already, so this replaces it. */
@@ -50,11 +50,9 @@ export function PurchaseSources({ connected, onDone, className }: SourcesProps) 
   const upload = useMutation({
     mutationFn: (files: File[]) => investmentTaxApi.uploadOrders(files),
     onSuccess: ({ added }) => {
-      const category = new Intl.PluralRules(locale).select(added);
-      const suffix = category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
       notify.success(added === 0
         ? t('pages.investmentTax.uploadedNothing')
-        : t(`pages.investmentTax.uploaded${suffix}` as DashboardTranslationKey, { count: added }));
+        : t(pluralKey(locale, added, 'pages.investmentTax.uploaded'), { count: added }));
       queryClient.invalidateQueries({ queryKey: ['investments'] });
       onDone?.();
     },

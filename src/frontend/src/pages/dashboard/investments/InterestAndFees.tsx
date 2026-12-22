@@ -4,8 +4,9 @@ import { useUser } from '@/contexts/user-context';
 import type { T212IncomeMonth } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
 import { SectionHeading } from './SectionHeading';
-import { pluralKey, toneOf } from './helpers';
+import { toneOf } from './helpers';
 import { useInvestmentFormat } from './use-investment-format';
+import { pluralKey } from '@/lib/i18n/plural';
 
 const MONTHS_SHOWN = 4;
 
@@ -20,7 +21,7 @@ export function InterestAndFees({ months, currency }: { months: T212IncomeMonth[
         id="invest-income"
         note={
           recent.length > 0
-            ? t(pluralKey(locale, recent.length, 'lastMonths'), { count: formatNumber(recent.length) })
+            ? t(pluralKey(locale, recent.length, 'pages.investments.lastMonths'), { count: formatNumber(recent.length) })
             : undefined
         }
       >

@@ -4,15 +4,15 @@ import { useQuery } from '@tanstack/react-query';
 import { History, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Skeleton } from '@/components/ui/skeleton';
+import { QueryErrorState } from '@/components/ui/query-error-state';
+import { ListSkeleton } from '@/components/skeletons';
 import { ImportsBackLink } from '@/components/import/ImportNav';
 import { IMPORT_PATH } from '@/components/layout/nav-config';
 import { useUser } from '@/contexts/user-context';
-import { getErrorMessage } from '@/lib/api/client';
 import { accountsApi, importsApi } from '@/lib/api/endpoints';
 import type { ImportBatchData } from '@/lib/api/types';
-import { pluralKey } from './statement-import/helpers';
 import { UndoImportDialog } from './statement-import/UndoImportDialog';
+import { pluralKey } from '@/lib/i18n/plural';
 
 /**
  * /dashboard/import/history: every finished import (bank file, screenshot, AI app), newest
@@ -22,7 +22,7 @@ export default function ImportsHistoryPage() {
   const { t, locale, formatDate, formatNumber } = useUser();
   const [undoing, setUndoing] = useState<ImportBatchData | null>(null);
 
-  const { data: imports = [], isLoading, error } = useQuery({
+  const { data: imports = [], isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['imports'],
     queryFn: async () => (await importsApi.list()).data ?? [],
   });
@@ -57,9 +57,9 @@ export default function ImportsHistoryPage() {
       </header>
 
       {isLoading ? (
-        <Skeleton className="mt-8 h-48 w-full" />
+        <ListSkeleton />
       ) : error ? (
-        <p role="alert" className="mt-8 text-sm text-destructive">{getErrorMessage(error, t('pages.imports.loadFailed'))}</p>
+        <QueryErrorState title={t('pages.imports.loadFailed')} error={error} fallback={t('common.unknownError')} onRetry={() => refetch()} retrying={isFetching} />
       ) : imports.length === 0 ? (
         <EmptyState
           icon={<History className="h-8 w-8 text-muted-foreground" />}

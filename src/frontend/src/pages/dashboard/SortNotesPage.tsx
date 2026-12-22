@@ -18,7 +18,7 @@ import { notify } from '@/lib/notify';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { postponeSortingNotes } from '@/lib/sort-notes-later';
 import { OLD_NOTES_KEY, toNoteRow, withMerchant, type NoteRow } from './merchants/helpers';
-import { pluralKey } from './statement-import/helpers';
+import { pluralKey } from '@/lib/i18n/plural';
 
 const COLUMNS = 'md:grid md:grid-cols-[minmax(0,36fr)_minmax(0,26fr)_minmax(0,26fr)_minmax(0,12fr)] md:items-center md:gap-x-6';
 

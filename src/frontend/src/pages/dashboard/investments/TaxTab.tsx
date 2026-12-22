@@ -21,6 +21,7 @@ import { estimateSale, sliderStep } from '@/lib/investments/tax';
 import { cn } from '@/lib/utils';
 import { GetPurchasesDialog, PurchaseSources } from './GetPurchases';
 import { SOON_DAYS, daysUntil, localDay, useTaxOverview } from './use-tax-overview';
+import { pluralForm } from '@/lib/i18n/plural';
 
 const CURRENCY = 'CZK';
 
@@ -166,9 +167,8 @@ function NextTaxFree({ tax }: { tax: TaxOverview }) {
     return months < 24 ? relative.format(months, 'month') : relative.format(Math.round(months / 12), 'year');
   };
   const piecesWorth = (quantity: number, ticker: string, value: number) => {
-    const category = new Intl.PluralRules(locale).select(quantity);
     // Czech has a form of its own for fractions ("1,5 kusu").
-    const suffix = !Number.isInteger(quantity) ? 'Part' : category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
+    const suffix = !Number.isInteger(quantity) ? 'Part' : pluralForm(locale, quantity);
     return t(`pages.investmentTax.piecesWorth${suffix}` as DashboardTranslationKey, {
       count: formatNumber(quantity, { maximumFractionDigits: 4 }),
       ticker,

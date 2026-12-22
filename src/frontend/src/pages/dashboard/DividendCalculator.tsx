@@ -11,6 +11,7 @@ import { getErrorMessage } from "@/lib/api/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field } from "@/components/ui/field"
+import { QueryErrorState } from "@/components/ui/query-error-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { MetricGrid, type Metric } from "@/components/data/MetricGrid"
 import { SensitiveValue } from "@/components/privacy/SensitiveValue"
@@ -95,6 +96,8 @@ export default function DividendCalculator() {
         data: serverData,
         isLoading,
         error: fetchError,
+        refetch,
+        isFetching,
     } = useQuery({
         queryKey: ["dividend-portfolio"],
         queryFn: async () => {
@@ -254,13 +257,7 @@ export default function DividendCalculator() {
         return (
             <div>
                 {title}
-                <div role="alert" className="flex min-h-[20rem] flex-col items-center justify-center gap-4 text-center">
-                    <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-                    <p className="font-medium">{t('pages.dividendCalculator.loadFailed')}</p>
-                    <Button variant="outline" onClick={() => queryClient.invalidateQueries({ queryKey: ["dividend-portfolio"] })}>
-                        {t('common.retry')}
-                    </Button>
-                </div>
+                <QueryErrorState title={t('pages.dividendCalculator.loadFailed')} error={fetchError} fallback={t('common.unknownError')} onRetry={() => refetch()} retrying={isFetching} />
             </div>
         )
     }

@@ -1,5 +1,4 @@
 import type { Account } from '@/lib/api/types';
-import type { DashboardTranslationKey } from '@/lib/i18n';
 
 export type NetWorthRange = '30d' | '90d' | '1y' | 'all';
 export const NET_WORTH_RANGES: NetWorthRange[] = ['30d', '90d', '1y', 'all'];
@@ -56,15 +55,3 @@ export function sortAccounts(accounts: Account[], baseCurrency: string): Account
     );
 }
 
-type PluralPrefix =
-  | 'pages.accounts.active'
-  | 'pages.accounts.across'
-  | 'pages.accounts.groupCaption'
-  | 'pages.accounts.excluded';
-
-/** Which "...One / ...Few / ...Many" string fits this count in this locale. */
-export function pluralKey(locale: string, count: number, prefix: PluralPrefix): DashboardTranslationKey {
-  const category = new Intl.PluralRules(locale).select(count);
-  const suffix = category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
-  return `${prefix}${suffix}` as DashboardTranslationKey;
-}

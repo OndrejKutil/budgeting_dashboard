@@ -40,13 +40,6 @@ export const INDEX_LABEL_KEY: Record<IndexKey, DashboardTranslationKey> = {
 export const INDEX_KEYS = Object.keys(INDEX_LABEL_KEY) as IndexKey[];
 export const isIndexKey = (value: unknown): value is IndexKey => INDEX_KEYS.includes(value as IndexKey);
 
-/** Which "...One / ...Few / ...Many" text fits this count in this language. */
-export function pluralKey(locale: string, count: number, prefix: string): DashboardTranslationKey {
-  const category = new Intl.PluralRules(locale).select(count);
-  const suffix = category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
-  return `pages.investments.${prefix}${suffix}` as DashboardTranslationKey;
-}
-
 /** Share of a holding in the portfolio, 0-100. */
 export const shareOf = (holding: InvestmentHolding, total: number) => (total > 0 ? (holding.value / total) * 100 : 0);
 

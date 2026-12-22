@@ -109,7 +109,7 @@ export function MonthlyBreakdownTable({
         </thead>
 
         <tbody>
-          {rows.map((row, index) => (
+          {rows.map((row) => (
             <tr
               key={row.month}
               // The row stays clickable as a wide mouse target, but the real control is the

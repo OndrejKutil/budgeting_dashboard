@@ -9,9 +9,10 @@ import { cn } from '@/lib/utils';
 import { HoldingName } from './HoldingName';
 import { HoldingRows } from './HoldingRows';
 import { SectionHeading } from './SectionHeading';
-import { pluralKey, shareOf, toneOf } from './helpers';
+import { shareOf, toneOf } from './helpers';
 import { useInvestmentFormat } from './use-investment-format';
 import type { InvestmentView } from './use-investment-view';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface HoldingsTabProps {
   data: InvestmentsData;
@@ -24,21 +25,20 @@ export function HoldingsTab({ data, view, onEdit }: HoldingsTabProps) {
   const format = useInvestmentFormat(data.currency);
   const { holdings } = data;
   const typedIn = holdings.filter((holding) => holding.source === 'manual').length;
-  const plural = new Intl.PluralRules(locale).select(typedIn) === 'few' ? 'Few' : 'Many';
 
   return (
     <section aria-labelledby="invest-holdings">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <div>
           <SectionHeading id="invest-holdings" line={false}>
-            {t(pluralKey(locale, holdings.length, 'holdings'), { count: formatNumber(holdings.length) })}
+            {t(pluralKey(locale, holdings.length, 'pages.investments.holdings'), { count: formatNumber(holdings.length) })}
           </SectionHeading>
           {/* When everything is typed in, the line beside the title already says so. */}
           {typedIn > 0 && typedIn < holdings.length && (
             <p className="mt-1 text-[0.875rem] text-muted-foreground">
               {typedIn === 1
                 ? t('pages.investments.oneTypedIn')
-                : t(`pages.investments.someTypedIn${plural}`, { count: formatNumber(typedIn) })}
+                : t(pluralKey(locale, typedIn, 'pages.investments.someTypedIn'), { count: formatNumber(typedIn) })}
             </p>
           )}
         </div>

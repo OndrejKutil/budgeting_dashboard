@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ChartLegend } from '@/components/data/ChartLegend';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { ValueLineChart } from '@/components/data/ValueLineChart';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
@@ -12,11 +12,12 @@ import { HoldingRows } from './HoldingRows';
 import { HoldingShares } from './HoldingShares';
 import { SectionHeading } from './SectionHeading';
 import { WorthALook } from './WorthALook';
-import { pluralKey, spanLabel, toneOf } from './helpers';
+import { spanLabel, toneOf } from './helpers';
 import { useChartHeight } from './use-chart-height';
 import { useInvestmentFormat } from './use-investment-format';
 import type { InvestmentView } from './use-investment-view';
 import type { PerformanceQuery } from './use-investments';
+import { pluralKey } from '@/lib/i18n/plural';
 
 const PHONE_ROWS = 4;
 
@@ -33,7 +34,7 @@ export function OverviewTab({ data, performance, view }: OverviewTabProps) {
   const loading = !history && !performance.error;
 
   const count = data.holdings.length;
-  const holdings = t(pluralKey(locale, count, 'holdings'), { count: formatNumber(count) });
+  const holdings = t(pluralKey(locale, count, 'pages.investments.holdings'), { count: formatNumber(count) });
   const hasCash = Math.abs(data.cash) >= 0.5;
   const { gain, note: gainNote } = useGain(data, history);
   const perYear = history?.xirr_all_time ?? null;

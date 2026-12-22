@@ -1,9 +1,10 @@
 import { Fragment, type ReactNode } from 'react';
-import { AlertCircle, ChevronLeft, ChevronRight, Copy, Link2, MoreHorizontal, Pencil, PiggyBank, Receipt, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Link2, MoreHorizontal, Pencil, PiggyBank, Receipt, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   DropdownMenu,
@@ -24,7 +25,7 @@ import { groupByDay, localDateKey, merchantUrl, transactionTitle, typeColor } fr
 interface TransactionListProps {
   transactions: Transaction[];
   isLoading: boolean;
-  error: string | null;
+  error: unknown;
   onRetry: () => void;
   categoryMap: Record<number, Category>;
   accountMap: Record<string, Account>;
@@ -394,14 +395,13 @@ export function TransactionList({
 
   if (error && !isLoading && transactions.length === 0) {
     return (
-      <div role="alert" className="flex flex-col items-center justify-center px-6 py-16 text-center">
-        <AlertCircle className="mb-4 h-8 w-8 text-destructive" aria-hidden="true" />
-        <h3 className="text-lg font-medium">{t('pages.transactions.failedToLoad')}</h3>
-        <p className="mt-2 max-w-md text-sm text-muted-foreground">{error}</p>
-        <Button variant="outline" className="mt-6" onClick={onRetry}>
-          {t('common.retry')}
-        </Button>
-      </div>
+      <QueryErrorState
+        variant="page"
+        title={t('pages.transactions.failedToLoad')}
+        error={error}
+        fallback={t('common.unknownError')}
+        onRetry={onRetry}
+      />
     );
   }
 

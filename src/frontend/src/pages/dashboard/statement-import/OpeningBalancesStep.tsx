@@ -11,7 +11,7 @@ import type { SavingsFund } from '@/lib/api/types';
 import { DECIMAL_INPUT_PATTERN, parseDecimalInput } from '../transactions/helpers';
 import { BalanceField } from './BalanceField';
 import { FundBalancesField } from './FundBalancesField';
-import { pluralKey } from './helpers';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface OpeningBalancesStepProps {
   dateTo: string | null;

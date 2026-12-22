@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Plus, QrCode, Users } from 'lucide-react';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { SHARED_COSTS_PATH } from '@/components/layout/nav-config';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
@@ -14,12 +14,13 @@ import { sharedCostsApi } from '@/lib/api/endpoints';
 import type { SharedBalance, SharedCurrencyTotal, SharedOverview, SharedPerson } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
 import { AddOwedDialog } from './shared-costs/AddOwedDialog';
-import { SHARED_OVERVIEW_KEY, countKey, debtParts, debtText, plainDate, shortDateOptions } from './shared-costs/helpers';
+import { SHARED_OVERVIEW_KEY, debtParts, debtText, plainDate, shortDateOptions } from './shared-costs/helpers';
 import { PersonAvatar } from './shared-costs/PersonAvatar';
 import { RecordPaymentDialog } from './shared-costs/RecordPaymentDialog';
 import { RequestPaymentDialog } from './shared-costs/RequestPaymentDialog';
 import { SectionHeading } from './shared-costs/SectionHeading';
 import { SharedCostsSkeleton } from './shared-costs/SharedCostsSkeleton';
+import { pluralKey } from '@/lib/i18n/plural';
 
 export default function SharedCostsPage() {
   const { t } = useUser();
@@ -93,7 +94,7 @@ function Overview({ data, onRequest, onPay }: OverviewProps) {
     ? data.totals
     : [{ currency, owed_to_me: 0, people_owing: 0, i_owe: 0, people_owed: 0, paid_back_recently: 0 }];
   const people = (count: number) => (
-    <span className="hidden sm:inline">{t(countKey(locale, count, 'people'), { count: formatNumber(count) })}</span>
+    <span className="hidden sm:inline">{t(pluralKey(locale, count, 'pages.sharedCosts.people'), { count: formatNumber(count) })}</span>
   );
 
   const metrics = (total: SharedCurrencyTotal): Metric[] => [
@@ -202,7 +203,7 @@ function BalanceRow({ balance, action }: { balance: SharedBalance; action: React
   const date = formatDate(plainDate(oldest), shortDateOptions(oldest));
   const what = direction === 'i_owe' && balance.label
     ? balance.label
-    : t(countKey(locale, count, 'expenses'), { count: formatNumber(count) });
+    : t(pluralKey(locale, count, 'pages.sharedCosts.expenses'), { count: formatNumber(count) });
 
   return (
     <li className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-b border-border py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-4 sm:py-[1.125rem]">

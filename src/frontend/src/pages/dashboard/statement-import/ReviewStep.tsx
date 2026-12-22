@@ -20,13 +20,13 @@ import {
   findCategoryId,
   firstExcludeCategory,
   initialRowStates,
-  pluralKey,
   sharedCategory,
   type Direction,
   type MerchantGroup,
   type RowState,
 } from './helpers';
 import { MerchantLine } from './MerchantLine';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface ReviewStepProps {
   preview: StatementPreviewData;

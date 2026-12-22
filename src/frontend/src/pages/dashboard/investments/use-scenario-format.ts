@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useUser } from '@/contexts/user-context';
 import { formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
+import { pluralForm } from '@/lib/i18n/plural';
 
 const minus = (text: string) => text.replace('-', '−');
 
@@ -10,8 +11,7 @@ export function useScenarioFormat(currency: string) {
 
   return useMemo(() => {
     const plural = (base: 'yearCount' | 'aboutMonths' | 'aboutYears' | 'compareIntro', count: number, params?: Record<string, string>) => {
-      const form = { one: 'One', few: 'Few' }[new Intl.PluralRules(locale).select(count) as string] ?? 'Many';
-      return t(`pages.investmentScenarios.${base}${form as 'One'}`, { count, ...params });
+      return t(`pages.investmentScenarios.${base}${pluralForm(locale, count)}`, { count, ...params });
     };
     const signed = (value: number, text: string) => (value > 0 ? `+${text}` : minus(text));
 

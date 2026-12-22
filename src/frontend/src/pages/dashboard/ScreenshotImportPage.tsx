@@ -103,10 +103,6 @@ const REVIEW_FIELDS = ['amount', 'date', 'merchant', 'account_id_fk', 'category_
 // "Keep as is" in the apply-to-all selects.
 const KEEP = '';
 
-// What actually has to be filled in to save a draft as a real transaction. Narrower than
-// REVIEW_FIELDS -- the merchant is optional.
-const REQUIRED_FOR_IMPORT = ['amount', 'date', 'account_id_fk', 'category_id_fk'] as const;
-
 /**
  * A draft transaction, flattened into editable strings for form inputs. Seeded from the
  * extraction response; edits here are local until the user imports (or cancels) them.

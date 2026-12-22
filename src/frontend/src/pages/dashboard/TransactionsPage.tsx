@@ -9,6 +9,7 @@ import { useAvailableYears } from '@/hooks/use-available-years';
 import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { Button } from '@/components/ui/button';
 import { useFormErrors } from '@/hooks/use-form-errors';
+import { FUND_WITHDRAWAL_CATEGORY } from '@/lib/system-categories';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurringApi, merchantsApi, sharedCostsApi } from '@/lib/api/endpoints';
 import { Transaction, Category, Account, SavingsFund, DescriptionIndexEntry, CreateTransactionRequest, PaybackSuggestion, UpdateTransactionRequest } from '@/lib/api/types';
@@ -36,13 +37,13 @@ import {
   isNegativeAmountInput,
   parseDecimalInput,
   parseMonths,
-  transactionCountKey,
   withdrawalAmount,
   type FundPayment,
   type TransactionField,
   type TransactionFormData,
   type TransactionMode,
 } from './transactions/helpers';
+import { pluralKey } from '@/lib/i18n/plural';
 
 export default function TransactionsPage() {
   const { formatCurrency, formatNumber, t, locale, currency: userCurrency } = useUser();
@@ -168,8 +169,8 @@ export default function TransactionsPage() {
 
   const {
     data: transactionsData,
-    isLoading: isTransactionsLoading,
-    error: transactionsError,
+    isLoading,
+    error,
     refetch: refetchTransactions,
   } = useQuery({
     queryKey: ['transactions', {
@@ -202,8 +203,6 @@ export default function TransactionsPage() {
   const rangeStart = transactions.length === 0 ? 0 : offset + 1;
   const rangeEnd = transactions.length === 0 ? 0 : offset + transactions.length;
   const hasNextPage = transactions.length === ITEMS_PER_PAGE;
-  const isLoading = isTransactionsLoading;
-  const error = transactionsError ? (transactionsError as Error).message : null;
 
   // Day totals for the dates on this page, over ALL matching transactions on those dates -- a day
   // split across two pages still shows its whole total. The page's own filters already hold, so
@@ -540,7 +539,7 @@ export default function TransactionsPage() {
   const handleLinkPayback = (suggestion: PaybackSuggestion) => {
     const amount = parseDecimalInput(formData.amount);
     // Linked money counts nowhere, so the category only files the row: the first income one will do.
-    const active = categories.filter(c => c.is_active !== false && c.category_name !== 'Savings Funds Withdrawal');
+    const active = categories.filter(c => c.is_active !== false && c.category_name !== FUND_WITHDRAWAL_CATEGORY);
     const fallback = active.find(c => c.type === 'income') ?? active[0];
     const categoryId = formData.category_id_fk ? parseInt(formData.category_id_fk) : fallback?.categories_id_pk;
     if (amount === null || categoryId === undefined) return;
@@ -567,7 +566,7 @@ export default function TransactionsPage() {
 
     // Check if this is a withdrawal transaction
     const category = categoryMap[transaction.category_id_fk];
-    const isWithdrawalTx = category?.category_name === 'Savings Funds Withdrawal';
+    const isWithdrawalTx = category?.category_name === FUND_WITHDRAWAL_CATEGORY;
     setIsWithdrawal(isWithdrawalTx);
     setIsTransfer(false); // Edit mode doesn't support converting to transfer easily yet
     setTransferToAccountId('');
@@ -610,7 +609,7 @@ export default function TransactionsPage() {
     setIsCopy(true);
 
     const category = categoryMap[transaction.category_id_fk];
-    setIsWithdrawal(category?.category_name === 'Savings Funds Withdrawal');
+    setIsWithdrawal(category?.category_name === FUND_WITHDRAWAL_CATEGORY);
     setIsTransfer(false);
     setTransferToAccountId('');
     setTransferDestAmount('');
@@ -663,7 +662,7 @@ export default function TransactionsPage() {
     // Withdrawals always post to their dedicated category; the other modes start with none
     // (a transfer sets its own on save).
     const withdrawalCat = next === 'withdrawal'
-      ? categories.find(c => c.category_name === 'Savings Funds Withdrawal')
+      ? categories.find(c => c.category_name === FUND_WITHDRAWAL_CATEGORY)
       : undefined;
     setFormData(prev => ({ ...prev, category_id_fk: withdrawalCat ? withdrawalCat.categories_id_pk.toString() : '' }));
   };
@@ -686,7 +685,7 @@ export default function TransactionsPage() {
               updates the numbers in place instead of adding or removing a line. */}
           {summaryData && (
             <span className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
-              {t(transactionCountKey(locale, summaryData.count), { count: formatNumber(summaryData.count) })}
+              {t(pluralKey(locale, summaryData.count, 'pages.transactions.count'), { count: formatNumber(summaryData.count) })}
               <span aria-hidden="true"> · </span>
               {t('pages.transactions.summaryTotal')}{' '}
               <span className="text-foreground">

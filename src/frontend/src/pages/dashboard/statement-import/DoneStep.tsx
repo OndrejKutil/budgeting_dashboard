@@ -4,8 +4,8 @@ import { CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useUser } from '@/contexts/user-context';
 import type { StatementCommitData } from '@/lib/api/types';
-import { pluralKey } from './helpers';
 import { UndoImportDialog } from './UndoImportDialog';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface DoneStepProps {
   result: StatementCommitData;

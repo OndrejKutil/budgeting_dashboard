@@ -16,7 +16,7 @@ import { getErrorMessage } from '@/lib/api/client';
 import { importsApi } from '@/lib/api/endpoints';
 import type { ImportBatchData } from '@/lib/api/types';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
-import { pluralKey } from './helpers';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface UndoImportDialogProps {
   /** The import to undo; null keeps the dialog closed. */

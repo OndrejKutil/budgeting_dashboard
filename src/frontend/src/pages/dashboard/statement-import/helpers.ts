@@ -1,5 +1,4 @@
 import type { Category, FieldSource, StatementDraftRow } from '@/lib/api/types';
-import type { DashboardTranslationKey } from '@/lib/i18n';
 
 /** Mirrors MAX_UPLOAD_BYTES in the backend router. */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -176,13 +175,6 @@ export function includedTotal(indexes: number[], rows: StatementDraftRow[], stat
     sum += rows[index].amount ?? 0;
   }
   return { count, sum };
-}
-
-/** Which "...One / ...Few / ...Many" string fits this count in this locale. */
-export function pluralKey(locale: string, count: number, prefix: string): DashboardTranslationKey {
-  const category = new Intl.PluralRules(locale).select(count);
-  const suffix = category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
-  return `${prefix}${suffix}` as DashboardTranslationKey;
 }
 
 /** "+1 200,00 Kč" / "-640,00 Kč": the sign is always explicit on a statement line. */

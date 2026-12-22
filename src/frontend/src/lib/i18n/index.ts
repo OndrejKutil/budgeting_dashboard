@@ -93,8 +93,6 @@ const dashboardTranslations = {
   },
 } as const;
 
-export type TranslationKey = keyof typeof dashboardTranslations['en-US'];
-
 type DotPrefix<TPrefix extends string, TKey extends string> = `${TPrefix}.${TKey}`;
 
 type DotNestedKeys<T> = {
