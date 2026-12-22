@@ -12,5 +12,8 @@ export * from './responses';
 // Investments page
 export * from './investments';
 
+// Shared costs
+export * from './sharedCosts';
+
 // Request types
 export * from './requests';

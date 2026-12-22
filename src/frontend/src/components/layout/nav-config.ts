@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Tags,
   TrendingUp,
+  Users,
   Wallet,
 } from 'lucide-react';
 import type { DashboardTranslationKey } from '@/lib/i18n';
@@ -34,6 +35,7 @@ export interface NavGroup {
 
 export const TRANSACTIONS_PATH = '/dashboard/transactions';
 export const RECURRING_PATH = '/dashboard/recurring';
+export const SHARED_COSTS_PATH = '/dashboard/shared-costs';
 export const PROFILE_PATH = '/dashboard/profile';
 // Import: one entry point (reached from Profile and the empty Accounts / Transactions pages, not
 // the menu), the AI and do-it-yourself paths, and the list of past imports.
@@ -73,6 +75,7 @@ export const navGroups: readonly NavGroup[] = [
     items: [
       { labelKey: 'nav.budgetMaker', href: '/dashboard/budget-maker', icon: ListChecks },
       { labelKey: 'nav.recurring', href: RECURRING_PATH, icon: Repeat },
+      { labelKey: 'nav.sharedCosts', href: SHARED_COSTS_PATH, icon: Users },
       { labelKey: 'nav.categories', href: '/dashboard/categories', icon: Tags },
     ],
   },

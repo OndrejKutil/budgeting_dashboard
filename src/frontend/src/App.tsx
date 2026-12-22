@@ -52,6 +52,8 @@ const StatementImportPage = lazy(() => import("./pages/dashboard/StatementImport
 const ImportPage = lazy(() => import("./pages/dashboard/ImportPage"));
 const AiImportPage = lazy(() => import("./pages/dashboard/AiImportPage"));
 const ImportsHistoryPage = lazy(() => import("./pages/dashboard/ImportsHistoryPage"));
+const SharedCostsPage = lazy(() => import("./pages/dashboard/SharedCostsPage"));
+const SharedCostPersonPage = lazy(() => import("./pages/dashboard/SharedCostPersonPage"));
 const Trading212Page = lazy(() => import("./pages/dashboard/Trading212Page"));
 const CashFlowPage = lazy(() => import("./pages/dashboard/analytics/CashFlowPage"));
 
@@ -139,6 +141,8 @@ const AppContent = () => {
                 <Route index element={withSuspense(<DashboardOverview />, <OverviewSkeleton />)} />
                 <Route path="transactions" element={withSuspense(<TransactionsPage />, <DashboardSkeleton />)} />
                 <Route path="recurring" element={withSuspense(<RecurringPage />, <DashboardSkeleton />)} />
+                <Route path="shared-costs" element={withSuspense(<SharedCostsPage />, <DashboardSkeleton />)} />
+                <Route path="shared-costs/:personId" element={withSuspense(<SharedCostPersonPage />, <DashboardSkeleton />)} />
                 <Route path="accounts" element={withSuspense(<AccountsPage />, <DashboardSkeleton />)} />
                 <Route path="categories" element={withSuspense(<CategoriesPage />, <DashboardSkeleton />)} />
                 <Route path="funds" element={withSuspense(<FundsPage />, <DashboardSkeleton />)} />

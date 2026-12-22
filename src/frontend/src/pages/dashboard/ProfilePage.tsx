@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTheme } from 'next-themes';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Check, Download, Loader2, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -22,7 +23,8 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { useUser } from '@/contexts/user-context';
 import { getErrorMessage, tokenManager } from '@/lib/api/client';
-import { authApi, exportApi, profileApi } from '@/lib/api/endpoints';
+import { authApi, exportApi, profileApi, sharedCostsApi } from '@/lib/api/endpoints';
+import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { LOCALE_LABELS, LOCALES, type AppLocale } from '@/lib/i18n';
 import { getProfileAvatarUrl } from '@/lib/user-avatar';
@@ -34,6 +36,8 @@ import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
 import { isNativeApp } from '@/lib/native/budgetNative';
 import { Switch } from '@/components/ui/switch';
+import { PAYMENT_DETAILS_KEY, formatIban } from './shared-costs/helpers';
+import { PaymentDetailsForm } from './shared-costs/PaymentDetailsForm';
 import { LOCK_TIMEOUT_OPTIONS, PAGE_ZOOM_OPTIONS, useNativeAppSettings } from '@/components/native/useNativeAppSettings';
 
 const GitHubIcon = ({ className }: { className?: string }) => (
@@ -578,6 +582,8 @@ export default function ProfilePage() {
         </Row>
       </Section>
 
+      <PaymentDetailsSection />
+
       <AiAssistantSection />
 
       <Section title={t('profile.dataManagement')} description={t('profile.dataManagementDescription')}>
@@ -665,6 +671,40 @@ export default function ProfilePage() {
         </Row>
       </Section>
     </div>
+  );
+}
+
+/** The account in the payment codes the user sends to people who owe them. */
+function PaymentDetailsSection() {
+  const { t } = useUser();
+  const [open, setOpen] = useState(false);
+  const { data: details, isPending, isError } = useQuery({
+    queryKey: PAYMENT_DETAILS_KEY,
+    queryFn: sharedCostsApi.getPaymentDetails,
+  });
+  if (isPending || isError) return null;
+
+  return (
+    <Section title={t('pages.sharedCosts.profileTitle')} description={t('pages.sharedCosts.profileDescription')}>
+      <Row label={t('pages.sharedCosts.profileAccount')} hint={t('pages.sharedCosts.profileAccountHint')}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:justify-end">
+          <span className={cn('text-[0.9375rem] tabular-nums', !details && 'text-muted-foreground')}>
+            {details ? <SensitiveValue>{formatIban(details.iban)}</SensitiveValue> : t('pages.sharedCosts.profileNotSet')}
+          </span>
+          <Button variant="outline" className="h-10 px-4" onClick={() => setOpen(true)}>{t('common.edit')}</Button>
+        </div>
+      </Row>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-[28.75rem]">
+          <PaymentDetailsForm
+            details={details}
+            submitLabel={t('common.save')}
+            onCancel={() => setOpen(false)}
+            onSaved={() => { setOpen(false); notify.success(t('pages.sharedCosts.profileSaved')); }}
+          />
+        </DialogContent>
+      </Dialog>
+    </Section>
   );
 }
 
