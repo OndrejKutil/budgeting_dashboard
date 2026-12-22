@@ -22,7 +22,7 @@ class TRANSACTIONS_COLUMNS(Enum):
     IMPORT_BATCH_ID = "import_batch_id_fk"
     MERCHANT = "merchant"
     LINKED_TRANSACTION_ID = "linked_transaction_id_fk"
-    # Both kept up to date by the database (migration 20261222120000); never write them.
+    # Both kept up to date by the database (migration 20261222123015); never write them.
     SHARED_OFFSET = "shared_offset"
     COUNTED_AMOUNT = "counted_amount"
 
