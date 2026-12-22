@@ -3,26 +3,22 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { QueryErrorState } from '@/components/ui/query-error-state';
-import { MonthlyAnalyticsSkeleton } from '@/components/skeletons';
+import { ForecastChartSkeleton, MonthlyAnalyticsSkeleton } from '@/components/skeletons';
 import { PeriodNavigator } from '@/components/period/PeriodNavigator';
 import { LineRows, type LineRow } from '@/components/data/LineRows';
 import { DayBars } from '@/components/data/DayBars';
 import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
-import { DeferredRender } from '@/components/performance/DeferredRender';
 import { StatementDocument, type StatementTable } from '@/components/analytics/StatementDocument';
-import { CategoryBreakdownTable } from '@/components/analytics/CategoryBreakdownTable';
-import { SpendingForecastSection, SpendingForecastSkeleton } from '@/components/analytics/SpendingForecastSection';
-import { SensitiveValue } from '@/components/privacy/SensitiveValue';
+import { CategorySpending } from '@/components/analytics/CategorySpending';
+import { SpendingChart } from '@/components/analytics/SpendingChart';
 import { usePrivacyMode } from '@/contexts/privacy-context';
 import { useUser } from '@/contexts/user-context';
 import { useAvailableYears } from '@/hooks/use-available-years';
 import { useUrlPeriod } from '@/hooks/use-url-state';
 import { analyticsApi } from '@/lib/api/endpoints';
 import type { CategoryBreakdownData, MonthlyAnalytics } from '@/lib/api/types/base';
-import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
+import { formatMoney, formatMoneyBare, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
 import { toLocalDateString } from '@/lib/dates';
-
-const MAX_CATEGORY_ROWS = 5;
 
 /** With fewer full months behind them nobody gets a forecast (MIN_FULL_MONTHS in the backend). */
 const FORECAST_MIN_MONTHS = 4;
@@ -205,9 +201,6 @@ export default function MonthlyAnalyticsPage() {
       value: expenses,
       parts: parts(expenses),
       comparison: { average: average?.expenses, direction: 'lowerIsBetter', unit: 'percent' },
-      note: forecast ? (
-        <SensitiveValue>{t('pages.monthlyAnalytics.forecast.expectedNote', { amount: money(forecast.expected) })}</SensitiveValue>
-      ) : undefined,
     },
     {
       key: 'saved',
@@ -262,6 +255,11 @@ export default function MonthlyAnalyticsPage() {
     .filter(Boolean)
     .join(' ');
 
+  // ---- Forecast --------------------------------------------------------------------------------
+  const awaitingForecast = isForecastLoading && (average?.months_counted ?? 0) >= FORECAST_MIN_MONTHS;
+  const endOfMonth = formatDate(new Date(year, month, 0), { month: 'long', day: 'numeric' });
+  const compactNumber = (value: number) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });
+
   // ---- Lists ------------------------------------------------------------------------------------
   const share = (value: number, total: number) => {
     const ratio = total > 0 ? value / total : 0;
@@ -281,16 +279,6 @@ export default function MonthlyAnalyticsPage() {
   const expenseSorted = data.expenses_breakdown
     .map((item) => ({ name: item.category, value: Number(item.total) }))
     .sort((a, b) => b.value - a.value);
-  const expenseItems = expenseSorted.slice(0, MAX_CATEGORY_ROWS).map((item) => ({ key: item.name, label: item.name, value: item.value }));
-  const expenseRest = expenseSorted.slice(MAX_CATEGORY_ROWS);
-  if (expenseRest.length > 0) {
-    expenseItems.push({
-      key: '__other',
-      label: t('analytics.other'),
-      value: expenseRest.reduce((sum, item) => sum + item.value, 0),
-    });
-  }
-  const expenseRows = toRows(expenseItems);
 
   const incomeSorted = data.income_breakdown
     .map((item) => ({ name: item.category, value: Number(item.total) }))
@@ -327,18 +315,37 @@ export default function MonthlyAnalyticsPage() {
       <div className="screen-content">
         {header(true)}
 
-        {/* On a phone the forecast is what the page opens with; on wider screens the figures are. */}
-        <div className="flex flex-col gap-10">
-          <section aria-label={t('pages.monthlyAnalytics.title')} className="max-md:order-2">
-            <MetricGrid metrics={metrics} className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" formatAmount={money} />
+        <section aria-label={t('pages.monthlyAnalytics.title')}>
+          <MetricGrid metrics={metrics} className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" formatAmount={money} />
+        </section>
+
+        {forecast ? (
+          <section className="mt-11">
+            <SpendingChart
+              forecast={forecast}
+              formatAxis={compactNumber}
+              formatValue={money}
+              formatRange={(low, high) =>
+                t('pages.monthlyAnalytics.forecast.range', { low: formatMoneyBare(low, currency), high: money(high) })
+              }
+              dayLabel={(day) => formatDate(new Date(year, month - 1, day), { month: 'short', day: 'numeric' })}
+              labels={{
+                spent: t('pages.monthlyAnalytics.forecast.spent'),
+                expected: t('pages.monthlyAnalytics.forecast.expected'),
+                range: t('pages.monthlyAnalytics.forecast.likelyRange'),
+                usual: t('pages.monthlyAnalytics.forecast.usual'),
+                usualMonth: t('pages.monthlyAnalytics.forecast.usualMonth'),
+              }}
+              ariaLabel={
+                isPrivacyMode
+                  ? t('pages.monthlyAnalytics.forecast.chartAria', { date: endOfMonth })
+                  : t('pages.monthlyAnalytics.forecast.chartAriaAmounts', { spent: money(forecast.spent), expected: money(forecast.expected), date: endOfMonth })
+              }
+            />
           </section>
-          {forecastData && forecast ? (
-            <SpendingForecastSection data={forecastData} forecast={forecast} ranking={expenseSorted.map((item) => item.name)} />
-          ) : (
-            isForecastLoading &&
-            (average?.months_counted ?? 0) >= FORECAST_MIN_MONTHS && <SpendingForecastSkeleton rows={expenseSorted.length} />
-          )}
-        </div>
+        ) : (
+          awaitingForecast && <ForecastChartSkeleton />
+        )}
 
         <section className="mt-11">
           <h2 className={columnHeading}>
@@ -351,7 +358,7 @@ export default function MonthlyAnalyticsPage() {
               average={dailyAverage}
               averageLabel={averageLabel}
               formatValue={(value) => formatMoney(value, currency)}
-              formatAxis={(value) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 })}
+              formatAxis={compactNumber}
               dayTitle={(index) =>
                 formatDate(new Date(year, month - 1, index + 1), { weekday: 'short', month: 'short', day: 'numeric' })
               }
@@ -363,15 +370,13 @@ export default function MonthlyAnalyticsPage() {
           )}
         </section>
 
-        <section className="mt-11 grid gap-x-14 gap-y-10 lg:grid-cols-[1.1fr_1fr_1fr]">
-          <div className="min-w-0">
-            <h2 className={columnHeading}>{t('pages.monthlyAnalytics.expenseCategories')}</h2>
-            {expenseRows.length > 0 ? (
-              <LineRows rows={expenseRows} />
-            ) : (
-              <p className={emptyText}>{t('pages.monthlyAnalytics.noExpenseData')}</p>
-            )}
+        {(expenseSorted.length > 0 || forecast) && (
+          <div className="mt-11">
+            <CategorySpending spending={expenseSorted} forecast={forecast} />
           </div>
+        )}
+
+        <section className="mt-11 grid gap-x-14 gap-y-10 md:grid-cols-2">
           <div className="min-w-0">
             <h2 className={columnHeading}>{t('pages.monthlyAnalytics.incomeSources')}</h2>
             {incomeRows.length > 0 ? (
@@ -389,23 +394,6 @@ export default function MonthlyAnalyticsPage() {
             )}
           </div>
         </section>
-
-        {expenseSorted.length > 0 && (
-          <DeferredRender className="mt-14" fallback={<div className="mt-14 min-h-[20rem]" />}>
-            <h2 className={columnHeading}>{t('pages.monthlyAnalytics.allExpenseCategories')}</h2>
-            <CategoryBreakdownTable
-              rows={expenseSorted}
-              formatCurrency={money}
-              formatShare={(ratio) => percent(ratio)}
-              labels={{
-                category: t('common.category'),
-                amount: t('common.amount'),
-                share: t('analytics.share'),
-                total: t('statement.total'),
-              }}
-            />
-          </DeferredRender>
-        )}
       </div>
 
       {statement}

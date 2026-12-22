@@ -10,7 +10,7 @@ export function useScenarioFormat(currency: string) {
   const { t, locale, formatNumber } = useUser();
 
   return useMemo(() => {
-    const plural = (base: 'yearCount' | 'aboutMonths' | 'aboutYears' | 'compareIntro', count: number, params?: Record<string, string>) => {
+    const plural = (base: 'yearCount' | 'compareIntro', count: number, params?: Record<string, string>) => {
       return t(`pages.investmentScenarios.${base}${pluralForm(locale, count)}`, { count, ...params });
     };
     const signed = (value: number, text: string) => (value > 0 ? `+${text}` : minus(text));
@@ -19,7 +19,6 @@ export function useScenarioFormat(currency: string) {
       plural,
       symbol: formatMoneyParts(0, currency).find((part) => part.type === 'currency')?.value ?? currency,
       money: (value: number) => minus(formatMoneyWhole(value, currency)),
-      moneyChange: (value: number) => signed(value, formatMoneyWhole(value, currency)),
       /** The number alone, grouped the way the currency is written. */
       amount: (value: number) => minus(formatMoneyParts(value, currency)
         .filter((part) => part.type !== 'currency' && part.type !== 'literal').map((part) => part.value).join('')),
@@ -27,19 +26,8 @@ export function useScenarioFormat(currency: string) {
         formatNumber(share, { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits }),
       percentChange: (share: number, digits = 0) =>
         signed(share, formatNumber(share, { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits })),
-      points: (value: number) => t('pages.investmentScenarios.points', {
-        value: signed(value, formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })),
-      }),
       axis: (value: number) =>
         value === 0 ? '0' : formatNumber(value, { notation: 'compact', maximumFractionDigits: 2 }),
-      /** "About 6 months", "About 5½ years". */
-      duration: (months: number) => {
-        if (months < 18) return plural('aboutMonths', Math.max(1, Math.round(months)));
-        const halves = Math.round(months / 6);
-        return halves % 2 === 0
-          ? plural('aboutYears', halves / 2)
-          : t('pages.investmentScenarios.aboutYearsHalf', { count: `${(halves - 1) / 2}½` });
-      },
     };
   }, [t, locale, formatNumber, currency]);
 }

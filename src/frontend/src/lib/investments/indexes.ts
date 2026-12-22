@@ -43,30 +43,20 @@ export function regionShares(weights: IndexWeights): Record<Region, number> {
   return shares;
 }
 
-export interface PortfolioCrash {
-  /** Fraction lost. */
-  fall: number;
-  /** Null when one of the indexes isn't back yet. */
-  monthsToRecover: number | null;
-}
-
 /**
- * Each part falls like its index, so the fall is the average by money. The way back is averaged
- * the same way, which is why it is only shown rounded. Null when an index has no prices from then.
+ * Fraction of the portfolio lost in a past crash. Each part falls like its index, so it is the
+ * average by money. Null when an index has no prices from then.
  */
-export function portfolioCrash(weights: IndexWeights, crash: IndexCrash): PortfolioCrash | null {
+export function portfolioCrash(weights: IndexWeights, crash: IndexCrash): number | null {
   const total = totalWeight(weights);
   if (total <= 0) return null;
   let fall = 0;
-  let months: number | null = 0;
   for (const key of used(weights)) {
     const index = crash.falls[key];
     if (!index) return null;
-    const share = weights[key]! / total;
-    fall += share * index.fall;
-    months = months === null || index.months_to_recover === null ? null : months + share * index.months_to_recover;
+    fall += (weights[key]! / total) * index.fall;
   }
-  return { fall, monthsToRecover: months };
+  return fall;
 }
 
 /** Monthly returns of the given indexes over the months all of them have. The running month is left out. */

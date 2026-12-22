@@ -4,14 +4,14 @@ import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { usePrivacyMode } from '@/contexts/privacy-context';
 import type { SpendingForecast } from '@/lib/api/types/base';
 
-interface ForecastChartProps {
+interface SpendingChartProps {
   forecast: SpendingForecast;
   formatAxis: (value: number) => string;
   formatValue: (value: number) => string;
   formatRange: (low: number, high: number) => string;
   /** Label for a day of the month (1-based). */
   dayLabel: (day: number) => string;
-  labels: { spent: string; expected: string; range: string; usual: string };
+  labels: { spent: string; expected: string; range: string; usual: string; usualMonth: string };
   /** Accessible name; the caller leaves amounts out of it in privacy mode. */
   ariaLabel: string;
 }
@@ -20,27 +20,27 @@ interface ForecastChartProps {
 const COMPACT_WIDTH = 560;
 
 /**
- * Running total of the month's spending: solid up to today, then dashed amber to the end of the
- * month inside its likely range, over the usual month in dashed grey. Every line starts at zero
- * before the 1st.
+ * Running total of the month's spending, from zero before the 1st. It goes on from today in
+ * dashed amber inside its likely range, over the usual month in dashed grey.
  */
-export function ForecastChart({ forecast, formatAxis, formatValue, formatRange, dayLabel, labels, ariaLabel }: ForecastChartProps) {
+export function SpendingChart({ forecast, formatAxis, formatValue, formatRange, dayLabel, labels, ariaLabel }: SpendingChartProps) {
   const k = useRootScale();
   const [wrapperRef, width] = useElementWidth<HTMLDivElement>();
   const { isPrivacyMode } = usePrivacyMode();
   const [hover, setHover] = useState<number | null>(null);
   const blur = isPrivacyMode ? { filter: `blur(${5 * k}px)` } : undefined;
 
+  const spent = forecast.daily_spent;
   const days = forecast.daily_usual.length;
-  const today = forecast.daily_spent.length;
+  const today = spent.length;
   const compact = width < COMPACT_WIDTH * k;
-  const margin = { left: (compact ? 50 : 62) * k, right: 8 * k, top: 10 * k, bottom: 30 * k };
+  const margin = { left: (compact ? 42 : 48) * k, right: (compact ? 8 : 84) * k, top: 10 * k, bottom: 30 * k };
   const plotHeight = (compact ? 160 : 260) * k;
   const height = plotHeight + margin.top + margin.bottom;
   const plotWidth = Math.max(1, width - margin.left - margin.right);
 
-  const max = Math.max(1, ...forecast.daily_spent, ...forecast.daily_high, ...forecast.daily_usual);
-  const step = niceStep(max / (compact ? 2 : 5));
+  const max = Math.max(1, ...spent, ...forecast.daily_high, ...forecast.daily_usual);
+  const step = niceStep(max / (compact ? 3 : 5));
   const top = Math.ceil(max / step) * step;
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
 
@@ -49,7 +49,18 @@ export function ForecastChart({ forecast, formatAxis, formatValue, formatRange, 
   const points = (values: number[], firstDay: number) =>
     values.map((value, index) => `${x(firstDay + index).toFixed(1)} ${y(value).toFixed(1)}`);
   const line = (values: number[], firstDay: number) => `M${points(values, firstDay).join('L')}`;
-  const band = `M${[...points(forecast.daily_high, today), ...points(forecast.daily_low, today).reverse()].join('L')}Z`;
+
+  // The names of the two lines beside their ends, kept apart when the ends meet.
+  const lineNames = () => {
+    const expectedAt = y(forecast.daily_expected[forecast.daily_expected.length - 1]);
+    const usualAt = y(forecast.daily_usual[days - 1]);
+    const missing = Math.max(0, 18 * k - Math.abs(expectedAt - usualAt)) / 2;
+    const up = expectedAt <= usualAt ? -missing : missing;
+    return [
+      { text: labels.expected, at: expectedAt + up, className: 'fill-primary' },
+      { text: labels.usual, at: usualAt - up, className: 'fill-muted-foreground' },
+    ];
+  };
 
   // The 1st sits at the left edge, the last day at the right one, the others between them.
   const between = compact ? [0.5] : [0.25, 0.5, 0.75];
@@ -62,12 +73,12 @@ export function ForecastChart({ forecast, formatAxis, formatValue, formatRange, 
   };
 
   const ahead = hover !== null && hover > today;
-  const hoverValue = hover === null ? 0 : ahead ? forecast.daily_expected[hover - today] : forecast.daily_spent[hover - 1];
+  const hoverValue = hover === null ? 0 : ahead ? forecast.daily_expected[hover - today] : spent[hover - 1];
   const tooltip: [string, string][] = [];
   if (hover !== null) {
     tooltip.push([ahead ? labels.expected : labels.spent, formatValue(hoverValue)]);
     if (ahead) tooltip.push([labels.range, formatRange(forecast.daily_low[hover - today], forecast.daily_high[hover - today])]);
-    tooltip.push([labels.usual, formatValue(forecast.daily_usual[hover - 1])]);
+    tooltip.push([labels.usualMonth, formatValue(forecast.daily_usual[hover - 1])]);
   }
   const onLeft = hover !== null && x(hover) > width / 2;
   // Beside the pointer, or on a narrow screen (no room beside it) at the opposite edge.
@@ -111,7 +122,7 @@ export function ForecastChart({ forecast, formatAxis, formatValue, formatRange, 
             strokeLinejoin="round"
             className="stroke-muted-foreground/60"
           />
-          <path d={band} className="fill-primary/20" />
+          <path d={`M${[...points(forecast.daily_high, today), ...points(forecast.daily_low, today).reverse()].join('L')}Z`} className="fill-primary/20" />
           <path
             d={line(forecast.daily_expected, today)}
             fill="none"
@@ -121,12 +132,16 @@ export function ForecastChart({ forecast, formatAxis, formatValue, formatRange, 
             className="stroke-primary"
           />
           <path
-            d={line([0, ...forecast.daily_spent], 0)}
+            d={line([0, ...spent], 0)}
             fill="none"
             strokeWidth={2.2 * k}
             strokeLinejoin="round"
             className="stroke-foreground"
           />
+
+          {!compact && lineNames().map(({ text, at, className }) => (
+            <text key={text} x={width - margin.right + 12 * k} y={at + 4.5 * k} className={`${className} text-[0.8125rem]`}>{text}</text>
+          ))}
 
           {hover !== null && (
             <g pointerEvents="none">

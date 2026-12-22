@@ -18,6 +18,15 @@ export interface ChartBand {
   className: string;
 }
 
+/** What each line ends at, written beside the chart from the top down. */
+export interface ChartEnd {
+  key: string;
+  label: string;
+  value: number;
+  text: string;
+  className?: string;
+}
+
 interface ScenarioChartProps {
   ariaLabel: string;
   /** Value at the top gridline; the bottom one is 0. */
@@ -28,23 +37,37 @@ interface ScenarioChartProps {
   lines: ChartLine[];
   xLabels: { text: string; at: number }[];
   formatAxis: (value: number) => string;
+  /** Three ends: above, middle, below. The outer two move away when they would touch the middle one. */
+  ends?: [ChartEnd, ChartEnd, ChartEnd];
+  /** A name written on a horizontal line at this value. */
+  mark?: { label: string; value: number; className: string };
   className?: string;
 }
 
 const WIDTH = 1000;
 const HEIGHT = 300;
+/** Height of a label at the end of a line, with a gap. */
+const END_HEIGHT = '2.75rem';
 const GRIDLINES = [0, 0.25, 0.5, 0.75, 1];
 
 /** Bands and lines over time from zero up, with five gridlines. Stretches to the width it gets. */
-export function ScenarioChart({ ariaLabel, top, x, bands = [], lines, xLabels, formatAxis, className }: ScenarioChartProps) {
+export function ScenarioChart({ ariaLabel, top, x, bands = [], lines, xLabels, formatAxis, ends, mark, className }: ScenarioChartProps) {
   const { isPrivacyMode } = usePrivacyMode();
   const point = (value: number, index: number) =>
     `${(x[index] * WIDTH).toFixed(1)} ${(HEIGHT - (value / top) * HEIGHT).toFixed(1)}`;
   const line = (values: number[]) => `M${values.map(point).join('L')}`;
   const area = ({ low, high }: ChartBand) => `${line(high)}L${low.map(point).reverse().join('L')}Z`;
 
+  const fromTop = (value: number) => `${(1 - value / top) * 100}%`;
+  const endTops = ends && (() => {
+    const [above, middle, below] = ends.map((end) => fromTop(end.value));
+    // The middle label leaves room for the one below it at the bottom of the chart.
+    const middleTop = `min(${middle}, 100% - ${END_HEIGHT})`;
+    return [`min(${above}, ${middleTop} - ${END_HEIGHT})`, middleTop, `max(${below}, ${middleTop} + ${END_HEIGHT})`];
+  })();
+
   return (
-    <div className="pl-14 pr-2 pt-2">
+    <div className={cn('pt-2', ends ? 'pl-11 pr-[5.25rem] sm:pl-14 sm:pr-24' : 'pl-14 pr-2')}>
       <div className={cn('relative', className)}>
         <svg
           role="img"
@@ -77,6 +100,24 @@ export function ScenarioChart({ ariaLabel, top, x, bands = [], lines, xLabels, f
             style={{ top: `${share * 100}%` }}
           >
             {formatAxis(top * (1 - share))}
+          </span>
+        ))}
+        {mark && (
+          <span
+            className={cn('absolute left-2 text-[0.8125rem]', mark.value > lines[0].values[0] ? '-translate-y-[130%]' : 'translate-y-[15%]', mark.className)}
+            style={{ top: fromTop(mark.value) }}
+          >
+            {mark.label}
+          </span>
+        )}
+        {ends?.map((end, index) => (
+          <span
+            key={end.key}
+            className="absolute left-full ml-3 -translate-y-1/2 whitespace-nowrap text-[0.8125rem] leading-tight text-muted-foreground"
+            style={{ top: `calc(${endTops![index]})` }}
+          >
+            {end.label}
+            <span className={cn('block text-base leading-tight tabular-nums text-foreground', isPrivacyMode && 'select-none blur-[7px]', end.className)}>{end.text}</span>
           </span>
         ))}
       </div>

@@ -47,58 +47,64 @@ export function InvestmentsHeader({ data, tab, onAdd, onConnect }: InvestmentsHe
   });
 
   const canConnect = available && !connected;
+  // Forecast, What if and Tax only count with the holdings, so there the page stays quiet.
+  const quiet = data.holdings.length > 0 && (tab === 'forecast' || tab === 'whatif' || tab === 'tax');
 
   return (
-    <header className="flex items-center justify-between gap-x-6 gap-y-3">
+    <header className="flex min-h-11 items-center justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-1">
         <PageTitle />
-        <p className={cn('text-[0.875rem]', status.tone ?? 'hidden text-muted-foreground sm:block')}>{status.text}</p>
+        {(!quiet || status.tone) && (
+          <p className={cn('text-[0.875rem]', status.tone ?? 'hidden text-muted-foreground sm:block')}>{status.text}</p>
+        )}
       </div>
-      <div className="flex shrink-0 items-center gap-2.5">
-        {connected && (
-          <Button variant="outline" className="hidden h-11 px-[1.125rem] sm:inline-flex" onClick={() => sync.mutate()} disabled={sync.isPending}>
-            <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden="true" />
-            {t('pages.investments.syncNow')}
+      {!quiet && (
+        <div className="flex shrink-0 items-center gap-2.5">
+          {connected && (
+            <Button variant="outline" className="hidden h-11 px-[1.125rem] sm:inline-flex" onClick={() => sync.mutate()} disabled={sync.isPending}>
+              <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden="true" />
+              {t('pages.investments.syncNow')}
+            </Button>
+          )}
+          <Button className="hidden h-11 px-[1.125rem] sm:inline-flex" onClick={onAdd}>
+            <Plus aria-hidden="true" />
+            {t('pages.investments.addHolding')}
           </Button>
-        )}
-        <Button className="hidden h-11 px-[1.125rem] sm:inline-flex" onClick={onAdd}>
-          <Plus aria-hidden="true" />
-          {t('pages.investments.addHolding')}
-        </Button>
-        <Button variant="outline" size="icon" className="h-11 w-11 sm:hidden" aria-label={t('pages.investments.addHolding')} onClick={onAdd}>
-          <Plus aria-hidden="true" />
-        </Button>
-        {(connected || canConnect) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" className="h-11 w-11" aria-label={t('pages.investments.more')}>
-                {sync.isPending ? <Loader2 className="animate-spin sm:hidden" aria-hidden="true" /> : null}
-                <MoreHorizontal className={cn(sync.isPending && 'hidden sm:block')} aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {connected && (
-                <DropdownMenuItem className="sm:hidden" onSelect={() => sync.mutate()} disabled={sync.isPending}>
-                  <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-                  {t('pages.investments.syncNow')}
-                </DropdownMenuItem>
-              )}
-              {canConnect && (
-                <DropdownMenuItem onSelect={onConnect}>
-                  <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                  {t('pages.investments.connectT212')}
-                </DropdownMenuItem>
-              )}
-              {connected && (
-                <DropdownMenuItem onSelect={() => setDisconnecting(true)}>
-                  <Link2Off className="mr-2 h-4 w-4" aria-hidden="true" />
-                  {t('pages.investments.disconnectT212')}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
+          <Button variant="outline" size="icon" className="h-11 w-11 sm:hidden" aria-label={t('pages.investments.addHolding')} onClick={onAdd}>
+            <Plus aria-hidden="true" />
+          </Button>
+          {(connected || canConnect) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="h-11 w-11" aria-label={t('pages.investments.more')}>
+                  {sync.isPending ? <Loader2 className="animate-spin sm:hidden" aria-hidden="true" /> : null}
+                  <MoreHorizontal className={cn(sync.isPending && 'hidden sm:block')} aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {connected && (
+                  <DropdownMenuItem className="sm:hidden" onSelect={() => sync.mutate()} disabled={sync.isPending}>
+                    <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {t('pages.investments.syncNow')}
+                  </DropdownMenuItem>
+                )}
+                {canConnect && (
+                  <DropdownMenuItem onSelect={onConnect}>
+                    <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {t('pages.investments.connectT212')}
+                  </DropdownMenuItem>
+                )}
+                {connected && (
+                  <DropdownMenuItem onSelect={() => setDisconnecting(true)}>
+                    <Link2Off className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {t('pages.investments.disconnectT212')}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
       <DisconnectDialog open={disconnecting} onOpenChange={setDisconnecting} />
     </header>
   );
