@@ -16,6 +16,14 @@ class TagData(BaseModel):
     tag_name: str = Field(..., description="Tag name")
 
 
+class SharedPart(BaseModel):
+    """What one person owes the user for one transaction."""
+    person_id: str = Field(..., description="Person ID")
+    person_name: str = Field(..., description="Person's name")
+    amount: Decimal = Field(..., description="Their part, positive, in the transaction's currency")
+    open_amount: Decimal = Field(..., description="What of it isn't paid back yet")
+
+
 class TransactionData(BaseModel):
     """Schema for individual transaction data"""
     id_pk: str | None = Field(None, description="Transaction ID")
@@ -28,6 +36,12 @@ class TransactionData(BaseModel):
     created_at: datetime | None = Field(None, description="Record creation timestamp")
     savings_fund_id_fk: str | None = Field(None, description="Savings fund ID associated with the transaction")
     tags: list[TagData] | None = Field(None, description="Tags associated with this transaction")
+    merchant: str | None = Field(None, description="Who was paid, apart from the note")
+    linked_transaction_id_fk: str | None = Field(None, description="On a fund withdrawal: the purchase it paid for")
+    counted_amount: Decimal | None = Field(
+        None, description="The user's own part: amount without what others owe or paid back. Budgets and analytics use it"
+    )
+    shared_parts: list[SharedPart] | None = Field(None, description="Who owes the user a part of this transaction")
 
     model_config = ConfigDict(
         # Allow Decimal to be serialized as float in JSON

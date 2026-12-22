@@ -9,5 +9,8 @@ export * from './base';
 // Response types
 export * from './responses';
 
+// Investments page
+export * from './investments';
+
 // Request types
 export * from './requests';

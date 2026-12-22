@@ -83,6 +83,15 @@ export interface Tag {
     tag_name: string;
 }
 
+/** What one person owes the user for one transaction. */
+export interface SharedPart {
+    person_id: string;
+    person_name: string;
+    amount: number;
+    /** What of it isn't paid back yet. */
+    open_amount: number;
+}
+
 /**
  * Individual transaction record
  * Matches backend TransactionData schema
@@ -99,6 +108,13 @@ export interface Transaction {
     savings_fund_id_fk: string | null;
     import_batch_id_fk?: string | null;
     tags?: Tag[];
+    /** Who was paid, apart from the note. */
+    merchant?: string | null;
+    /** On a fund withdrawal: the purchase it paid for. */
+    linked_transaction_id_fk?: string | null;
+    /** The user's own part (amount without what others owe or paid back). */
+    counted_amount?: number | null;
+    shared_parts?: SharedPart[] | null;
 }
 
 // ================================================================================================
