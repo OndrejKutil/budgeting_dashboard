@@ -29,6 +29,21 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.8.0',
+    date: '2026-12-22',
+    title: 'Investments, shared costs and merchants',
+    changes: [
+      { kind: 'new', text: 'An Investments page for everyone. Type in your holdings, or connect Trading 212, and see your value, return, and every holding in one place. It replaces the Trading 212 page and the investing calculator.' },
+      { kind: 'new', text: 'See where your portfolio could go: the chance of reaching a target, what past crashes would do to it, and how adding a holding or another strategy would change it.' },
+      { kind: 'new', text: 'Set a target share for each holding, and the app tells you what to buy with your next deposit.' },
+      { kind: 'new', text: 'A tax helper for Czech investors: how much you can still sell this year without tax, and when each purchase becomes tax-free.' },
+      { kind: 'new', text: 'Shared costs. Split an expense with people, see who owes you, and send a payment request with a QR code. When the money comes in, the app offers to link it, and only your part counts as spending.' },
+      { kind: 'new', text: 'Transactions have a merchant next to the note, with a page for each merchant. Old notes can be sorted into merchants in one go.' },
+      { kind: 'new', text: 'Pay for something from a savings fund: the withdrawal is added together with the expense, rounded to whole hundreds if you like.' },
+      { kind: 'improved', text: 'The month\'s spending forecast learns from your past months, category by category, and shows a likely range.' },
+    ],
+  },
+  {
     version: '3.7.0',
     date: '2026-12-19',
     title: 'Claude can use your data, and a real look at your portfolio',
