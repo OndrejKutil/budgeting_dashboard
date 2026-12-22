@@ -1300,6 +1300,67 @@ class StatementMapping(BaseModel):
         return [c for c in cols if c]
 
 
+# ================================================================================================
+#                                   Investments: tax
+# ================================================================================================
+
+PurchasesKnown = Literal["none", "incomplete", "complete"]
+
+
+class TaxLotData(BaseModel):
+    """What is left of one purchase, oldest first within a holding."""
+    bought_on: Date = Field(..., description="Day of the purchase order")
+    tax_free_from: Date = Field(..., description="First day it can be sold tax-free whatever the amount")
+    tax_free: bool = Field(..., description="That day has come")
+    quantity: float = Field(..., description="Pieces left")
+    unit_cost: float = Field(..., description="Price paid per piece in CZK, at the rate of the purchase day")
+
+
+class TaxHoldingData(BaseModel):
+    key: str = Field(..., description='"t212:<ticker>" or "manual:<holding id>"')
+    ticker: str = Field(..., description="Short code to show; the name when there is none")
+    name: str
+    price: float = Field(..., description="Price of one piece now, in CZK")
+    value: float = Field(..., description="Value now, in CZK")
+    purchases: PurchasesKnown = Field(..., description="Whether the known purchases add up to what is owned")
+    lots: list[TaxLotData] = Field(default_factory=list)
+
+
+class TaxFreeSoonData(BaseModel):
+    date: Date
+    ticker: str
+    quantity: float
+    value: float = Field(..., description="Value now, in CZK")
+
+
+class TaxT212Data(BaseModel):
+    available: bool = Field(..., description="The Trading 212 integration is on for this user")
+    connected: bool
+    orders_error: Literal["no_permission"] | None = Field(None, description="The key may not read past orders")
+    reading: bool = Field(..., description="Part of the order history is still to be read by the next syncs")
+
+
+class TaxOverviewData(BaseModel):
+    """GET /investments/tax/overview. All money is in CZK."""
+    year: int = Field(..., description="Year a sale made today belongs to (by its settlement day)")
+    limit: float = Field(..., description="Sales up to this amount a year are not taxed")
+    tax_rate: float
+    sold: float = Field(..., description="Received for everything sold this year")
+    gain: float = Field(..., description="Gain on this year's sales of pieces held up to three years")
+    taxed_gain: float = Field(..., description="The part of gain that is taxed already: all of it over the limit, else 0")
+    purchases: PurchasesKnown
+    next_tax_free: list[TaxFreeSoonData] = Field(default_factory=list)
+    holdings: list[TaxHoldingData] = Field(default_factory=list, description="Largest first")
+    t212: TaxT212Data
+
+
+class TaxUploadData(BaseModel):
+    """POST /investments/tax/orders/upload"""
+    found: int = Field(..., description="Orders in the files")
+    added: int = Field(..., description="Orders that weren't known yet")
+
+
+
 class StatementPresetData(BaseModel):
     """A recognised export format."""
     key: str = Field(..., description="Stable preset key, e.g. 'raiffeisenbank'")

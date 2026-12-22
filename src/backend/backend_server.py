@@ -143,6 +143,7 @@ from .routers import (  # noqa: E402
     features,
     imports,
     investment_scenarios,
+    investment_taxes,
     investments,
     login,
     market_data,
@@ -189,6 +190,7 @@ app.include_router(statement_import.router, prefix="/statement-import", tags=["S
 app.include_router(imports.router, prefix="/imports", tags=["Imports"])
 app.include_router(trading212.router, prefix="/trading212", tags=["Trading212"])
 app.include_router(investments.router, prefix="/investments", tags=["Investments"])
+app.include_router(investment_taxes.router, prefix="/investments/tax", tags=["Investment taxes"])
 app.include_router(market_data.router, prefix="/market-data", tags=["Market data"])
 app.include_router(investment_scenarios.router, prefix="/investments", tags=["Investments"])
 app.include_router(client_errors.router, prefix="/client-errors", tags=["Client Errors"])

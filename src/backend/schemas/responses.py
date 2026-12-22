@@ -43,6 +43,8 @@ from .base import (
     T212MetricsData,
     T212PositionsData,
     TagData,
+    TaxOverviewData,
+    TaxUploadData,
     TokenData,
     TransactionData,
     UnplannedRowResponse,
@@ -838,6 +840,20 @@ class T212MetricsResponse(BaseModel):
 class T212HistoryResponse(BaseModel):
     """Response schema for GET /trading212/history"""
     data: T212HistoryData = Field(..., description="Portfolio value-history series")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class TaxOverviewResponse(BaseModel):
+    """Response schema for GET /investments/tax/overview"""
+    data: TaxOverviewData = Field(..., description="Sales, limit and purchases for the Czech tax rules")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class TaxUploadResponse(BaseModel):
+    """Response schema for POST /investments/tax/orders/upload"""
+    data: TaxUploadData = Field(..., description="How many orders were found and added")
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
 

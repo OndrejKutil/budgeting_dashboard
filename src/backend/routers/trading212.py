@@ -17,6 +17,7 @@ from ..helper import trading212_client as t212
 from ..helper.columns import (
     T212_CASH_FLOWS_COLUMNS,
     T212_CONNECTION_COLUMNS,
+    T212_ORDERS_COLUMNS,
     T212_POSITIONS_COLUMNS,
     T212_VALUE_HISTORY_COLUMNS,
 )
@@ -33,6 +34,7 @@ from ..helper.trading212_cash_flows import (
 )
 from ..helper.trading212_crypto import encrypt_credentials
 from ..helper.trading212_metrics import compute_metrics, is_valid_span, span_start, span_year
+from ..helper.trading212_orders import ORDERS_TABLE
 from ..helper.trading212_positions import convert_positions
 from ..helper.trading212_sync import sync_all_connections, sync_one_connection
 from ..helper.transaction_filters import fetch_all_pages
@@ -119,6 +121,28 @@ def _get_connection_row(db_client, user_id: str) -> dict | None:
     return response.data[0] if response.data else None
 
 
+def _validate_key(payload: T212ConnectionRequest) -> dict:
+    """The account summary read with this key, or the HTTP error that says why it can't be read."""
+    try:
+        summary: dict = t212.validate_credentials(payload.api_key, payload.api_secret)
+        return summary
+    except t212.T212AuthError:
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Trading212 rejected this API key/secret. Check the credentials and try again.",
+        )
+    except t212.T212RateLimitError:
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trading212 rate limit hit while validating the key. Try again shortly.",
+        )
+    except t212.T212ApiError:
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not reach Trading212 to validate the key. Try again shortly.",
+        )
+
+
 # ================================================================================================
 #                                   Connection Endpoints
 # ================================================================================================
@@ -181,24 +205,7 @@ async def create_connection(
                 detail="A Trading212 connection already exists. Disconnect it before reconnecting.",
             )
 
-        try:
-            summary = t212.validate_credentials(payload.api_key, payload.api_secret)
-        except t212.T212AuthError:
-            raise fastapi.HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Trading212 rejected this API key/secret. Check the credentials and try again.",
-            )
-        except t212.T212RateLimitError:
-            raise fastapi.HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Trading212 rate limit hit while validating the key. Try again shortly.",
-            )
-        except t212.T212ApiError:
-            raise fastapi.HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Could not reach Trading212 to validate the key. Try again shortly.",
-            )
-
+        summary = _validate_key(payload)
         encrypted = encrypt_credentials(payload.api_key, payload.api_secret)
 
         data = {
@@ -228,14 +235,16 @@ async def create_connection(
 @limiter.limit(RATE_LIMITS["write"])
 async def delete_connection(
     request: Request,
-    delete_history: bool = Query(False, description="Also permanently delete recorded portfolio value history"),
+    delete_history: bool = Query(
+        False, description="Also permanently delete recorded portfolio value history and orders"
+    ),
     api_key: str = Depends(api_key_auth),
     user: dict[str, str] = Depends(get_current_user),
 ) -> T212ConnectionSuccessResponse:
     """
     Always deletes the connection row (and the key with it) and fct_t212_positions, a disposable
-    snapshot. fct_t212_value_history (and fct_t212_cash_flows with it) is deleted only when
-    delete_history=true -- there is no backfill path for the value history, so this is the one
+    snapshot. fct_t212_value_history (and fct_t212_cash_flows and fct_t212_orders with it) is
+    deleted only when delete_history=true -- there is no backfill path for the value history, so this is the one
     irreversible option here.
     """
     try:
@@ -258,6 +267,7 @@ async def delete_connection(
             db.table(CASH_FLOWS_TABLE).delete().eq(
                 T212_CASH_FLOWS_COLUMNS.USER_ID_FK.value, user["user_id"]
             ).execute()
+            db.table(ORDERS_TABLE).delete().eq(T212_ORDERS_COLUMNS.USER_ID.value, user["user_id"]).execute()
 
         db.table(CONNECTION_TABLE).delete().eq(
             T212_CONNECTION_COLUMNS.ID_PK.value, existing[T212_CONNECTION_COLUMNS.ID_PK.value]

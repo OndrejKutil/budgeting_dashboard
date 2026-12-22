@@ -663,6 +663,31 @@ function paybackSuggestions(params) {
   return Number(params.get('amount')) === 700 ? [{ ...PEOPLE[0], currency: 'CZK', amount: 700, costs }] : [];
 }
 
+const taxLot = (bought_on, tax_free_from, quantity, unit_cost) =>
+  ({ bought_on, tax_free_from, tax_free: tax_free_from <= TODAY_ISO, quantity, unit_cost });
+const TAX_OVERVIEW = {
+  year: TY, limit: 100000, tax_rate: 0.15, sold: 38400, gain: 4100, taxed_gain: 0, purchases: 'complete',
+  next_tax_free: [
+    { date: '2026-11-09', ticker: 'VWCE', quantity: 10, value: 26550 },
+    { date: '2027-01-17', ticker: 'CSPX', quantity: 3, value: 39720 },
+    { date: '2027-06-13', ticker: 'VWCE', quantity: 12, value: 31860 },
+  ],
+  holdings: [
+    {
+      key: 't212:VWCEd_EQ', ticker: 'VWCE', name: 'Vanguard FTSE All-World (Acc)', price: 2655, value: 111510, purchases: 'complete',
+      lots: [
+        taxLot('2023-02-08', '2026-02-11', 12, 1950), taxLot('2023-11-06', '2026-11-09', 10, 2200),
+        taxLot('2024-06-10', '2027-06-13', 12, 2450), taxLot('2025-05-12', '2028-05-15', 8, 2777.5),
+      ],
+    },
+    {
+      key: 't212:CSPXl_EQ', ticker: 'CSPX', name: 'iShares Core S&P 500 (Acc)', price: 13240, value: 39720, purchases: 'complete',
+      lots: [taxLot('2024-01-12', '2027-01-17', 3, 11200)],
+    },
+  ],
+  t212: { available: true, connected: true, orders_error: null, reading: false },
+};
+
 // ---------------------------------------------------------------- router
 
 /** Returns the JSON body for a request, or undefined when the endpoint isn't mocked. */
@@ -805,6 +830,7 @@ export function respond(method, path, params) {
         },
       });
     }
+    case '/investments/tax/overview': return ok({ data: TAX_OVERVIEW });
     case '/statement-import/batches': return ok({
       data: [{ import_batch_id_pk: 'b-1', account_id_fk: 'a-main', file_name: 'statement-september.csv', preset: 'Generic CSV', mapping_json: null, row_count: 64, date_from: iso(TY, TM - 1 || 1, 1), date_to: iso(TY, TM - 1 || 1, 28), created_at: `${iso(TY, TM, 2)}T18:00:00Z` }],
     });
