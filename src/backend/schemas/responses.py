@@ -32,6 +32,7 @@ from .base import (
     RecurringSummary,
     SavingsFundsData,
     SavingsRowResponse,
+    SpendingForecastData,
     SpendingType,
     StatementCommitData,
     StatementPreviewData,
@@ -298,6 +299,13 @@ class SummaryResponse(BaseModel):
             }
         }
     )
+
+
+class SpendingForecastResponse(BaseModel):
+    """Response schema for the spending forecast; data is null for any month but the current one"""
+    data: SpendingForecastData | None = Field(None, description="Spending forecast")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Success message")
 
 
 class MonthlyAnalyticsResponse(BaseModel):

@@ -14,6 +14,7 @@ import type {
     SavingsFund,
     SummaryData,
     MonthlyAnalytics,
+    SpendingForecastData,
     YearlyAnalyticsData,
     EmergencyFundData,
     DailySpendingData,
@@ -229,6 +230,15 @@ export interface SummaryResponse {
  */
 export interface MonthlyAnalyticsResponse {
     data: MonthlyAnalytics;
+    success: boolean;
+    message: string;
+}
+
+/**
+ * Spending forecast response; data is null for any month but the current one
+ */
+export interface SpendingForecastResponse {
+    data: SpendingForecastData | null;
     success: boolean;
     message: string;
 }

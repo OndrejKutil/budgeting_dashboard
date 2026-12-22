@@ -312,6 +312,63 @@ export interface RunRateForecast {
 }
 
 /**
+ * Expected spending of one expense category at the end of the month. `kind`: nothing more to
+ * come, a known amount still to come, an estimate with a range, or (too little history) the
+ * plain average.
+ */
+export interface ForecastCategory {
+    category: string;
+    spent: number;
+    expected: number;
+    low: number;
+    high: number;
+    usual: number;
+    kind: 'done' | 'fixed' | 'range' | 'average';
+}
+
+/**
+ * Expected spending by the end of the month. The daily series are running totals: spent for days
+ * 1..today, expected/low/high from today to the last day, usual for every day.
+ */
+export interface SpendingForecast {
+    spent: number;
+    expected: number;
+    low: number;
+    high: number;
+    usual: number;
+    daily_spent: number[];
+    daily_expected: number[];
+    daily_low: number[];
+    daily_high: number[];
+    daily_usual: number[];
+    categories: ForecastCategory[];
+}
+
+/**
+ * Average misses of past months' totals when forecasting on this day of the month
+ */
+export interface ForecastBacktestDay {
+    day: number;
+    miss: number;
+    average_miss: number;
+    run_rate_miss: number;
+    in_range: number;
+}
+
+/**
+ * Spending forecast for the current month. `forecast` is null when it would not have beaten the
+ * plain average on the user's own past months.
+ */
+export interface SpendingForecastData {
+    year: number;
+    month: number;
+    day: number;
+    beats_average: boolean;
+    backtest: { months: number; days: ForecastBacktestDay[] };
+    forecast: SpendingForecast | null;
+}
+
+/**
  * Weekday vs weekend spending split
  */
 export interface DaySplit {

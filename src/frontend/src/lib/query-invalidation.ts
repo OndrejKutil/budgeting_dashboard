@@ -14,6 +14,7 @@ const TRANSACTION_DERIVED_KEYS = [
   'net-worth',
   'funds',
   'monthly-analytics',
+  'spending-forecast',
   'yearly-analytics',
   'yearly-heatmap',
   'cashflow',

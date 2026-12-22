@@ -412,6 +412,64 @@ class RunRateForecast(BaseModel):
     days_remaining: int = Field(..., description="Number of days remaining in the month")
 
 
+class ForecastCategory(BaseModel):
+    """Expected spending of one expense category at the end of the month"""
+    category: str = Field(..., description="Category name")
+    spent: float = Field(..., description="Spent so far this month")
+    expected: float = Field(..., description="Expected total at the end of the month")
+    low: float = Field(..., description="Lower edge of the likely range (80 %)")
+    high: float = Field(..., description="Upper edge of the likely range (80 %)")
+    usual: float = Field(..., description="Average of the last six full months")
+    kind: Literal["done", "fixed", "range", "average"] = Field(
+        ...,
+        description="done: nothing more to come; fixed: a known amount is still to come; "
+        "range: an estimate; average: too little history, so the plain average",
+    )
+
+
+class SpendingForecast(BaseModel):
+    """
+    Expected spending by the end of the month. The daily series are running totals: spent for
+    days 1..today, expected/low/high from today to the last day, usual for every day.
+    """
+    spent: float = Field(..., description="Spent so far this month")
+    expected: float = Field(..., description="Expected total at the end of the month")
+    low: float = Field(..., description="Lower edge of the likely range (80 %)")
+    high: float = Field(..., description="Upper edge of the likely range (80 %)")
+    usual: float = Field(..., description="Average of the last six full months")
+    daily_spent: list[float]
+    daily_expected: list[float]
+    daily_low: list[float]
+    daily_high: list[float]
+    daily_usual: list[float]
+    categories: list[ForecastCategory]
+
+
+class ForecastBacktestDay(BaseModel):
+    """Average misses of past months' totals when forecasting on this day of the month"""
+    day: int
+    miss: float = Field(..., description="Average miss of the forecast")
+    average_miss: float = Field(..., description="Average miss of the plain six-month average")
+    run_rate_miss: float = Field(..., description="Average miss of spending so far continued in a straight line")
+    in_range: float = Field(..., description="Share of months whose real total was inside the likely range")
+
+
+class ForecastBacktest(BaseModel):
+    """How the forecast would have done in past months"""
+    months: int = Field(..., description="Number of past months checked")
+    days: list[ForecastBacktestDay]
+
+
+class SpendingForecastData(BaseModel):
+    """Spending forecast for the current month, with proof of how good it is"""
+    year: int
+    month: int
+    day: int = Field(..., description="Day of the month the forecast was made on")
+    beats_average: bool = Field(..., description="The forecast missed past months by less than the plain average did")
+    backtest: ForecastBacktest
+    forecast: SpendingForecast | None = Field(None, description="Only present when beats_average is true")
+
+
 class DaySplit(BaseModel):
     """Schema for weekend vs weekday spending split"""
     average_weekday_spend: float = Field(..., description="Average daily spend on weekdays")

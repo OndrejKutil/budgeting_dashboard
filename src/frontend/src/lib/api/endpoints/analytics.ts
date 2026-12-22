@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from '../client';
-import type { MonthlyAnalyticsResponse, YearlyAnalyticsResponse, EmergencyFundResponse, HeatmapResponse } from '../types/responses';
+import type { MonthlyAnalyticsResponse, YearlyAnalyticsResponse, EmergencyFundResponse, HeatmapResponse, SpendingForecastResponse } from '../types/responses';
 
 export const analyticsApi = {
     getMonthly: async (params?: { year?: number; month?: number; base_currency?: string }) => {
@@ -12,6 +12,11 @@ export const analyticsApi = {
             '/monthly/analytics',
             params as Record<string, string | number | undefined>
         );
+        return response.data;
+    },
+
+    getSpendingForecast: async (params: { year: number; month: number; base_currency?: string }) => {
+        const response = await apiClient.get<SpendingForecastResponse>('/monthly/forecast', params);
         return response.data;
     },
 

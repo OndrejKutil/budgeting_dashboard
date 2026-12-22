@@ -158,6 +158,15 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 
 ---
 
+### Spending forecast
+
+`GET /monthly/forecast` (current month only, `data: null` otherwise) expects each expense category to
+spend what it spent after this day of the month in past months, plus the recurring templates still due.
+The model and its reasons are in `helper/calculations/spending_forecast.py`. Every request also replays
+up to twelve past months; `forecast` is only filled in when that beat the plain six-month average
+(`beats_average`), which takes at least four full months of data. Templates aren't part of that replay,
+because they only describe the present.
+
 ### Statement import
 
 `/statement-import/preview` parses a bank export into draft rows and writes nothing; `/commit`

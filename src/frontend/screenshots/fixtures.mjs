@@ -334,6 +334,57 @@ function monthly(params) {
   });
 }
 
+/** A simple stand-in for the backend's forecast: what the last six months spent after this day. */
+function forecast(params) {
+  const y = Number(params.get('year'));
+  const m = Number(params.get('month'));
+  if (y !== TY || m !== TM) return ok({ data: null });
+  const last = daysIn(y, m);
+  const past = [];
+  let [yy, mm] = [y, m];
+  for (let i = 0; i < 6; i++) {
+    [yy, mm] = prevMonth(yy, mm);
+    past.push(monthTx(yy, mm).filter((t) => typeOf(t) === 'expense'));
+  }
+  const now = monthTx(y, m).filter((t) => typeOf(t) === 'expense');
+  const total = (txs) => sum(txs.map((t) => Math.abs(t.amount)));
+  const after = (txs, from, to = 31) => txs.filter((t) => Number(t.date.slice(8)) > from && Number(t.date.slice(8)) <= to);
+  const categories = CATEGORIES.filter((c) => c.type === 'expense').map((c) => {
+    const of = (txs) => txs.filter((t) => t.category_id_fk === c.categories_id_pk);
+    const spent = total(of(now));
+    const rest = past.map((txs) => total(after(of(txs), TD))).sort((a, b) => a - b);
+    const mean = sum(rest) / rest.length;
+    const kind = rest[5] === 0 ? 'done' : 'range';
+    return {
+      category: c.category_name, spent, expected: round(spent + mean, 2), low: round(spent + rest[1], 2),
+      high: round(spent + Math.max(mean, rest[4]), 2), usual: round(total(past.flatMap(of)) / past.length, 2), kind,
+    };
+  }).sort((a, b) => b.expected - a.expected);
+  const spent = total(now);
+  const daily = Array.from({ length: last - TD + 1 }, (_, i) => total(past.flatMap((txs) => after(txs, TD, TD + i))) / past.length);
+  const usual = Array.from({ length: last }, (_, i) => round(total(past.flatMap((txs) => after(txs, 0, i + 1))) / past.length, 2));
+  const spread = (share) => daily.map((v, i) => round(spent + v + share * Math.sqrt(i / (last - TD)), 2));
+  const expected = daily.map((v) => round(spent + v, 2));
+  const low = spread(-2100);
+  const high = spread(2900);
+  return ok({
+    data: {
+      year: y, month: m, day: TD, beats_average: true,
+      backtest: {
+        months: 12,
+        days: [[5, 3300, 4400], [10, 2700, 4200], [15, 2100, 3900], [20, 1500, 3500], [25, 900, 2800]].map(([day, miss, average_miss]) => ({
+          day, miss, average_miss, run_rate_miss: 9000, in_range: 0.8,
+        })),
+      },
+      forecast: {
+        spent, expected: expected.at(-1), low: low.at(-1), high: high.at(-1), usual: usual.at(-1),
+        daily_spent: cumulativeExpense(y, m, TD), daily_expected: expected,
+        daily_low: low.map((v) => Math.max(spent, v)), daily_high: high, daily_usual: usual, categories,
+      },
+    },
+  });
+}
+
 function yearly(params) {
   const y = Number(params.get('year') ?? TY);
   const months = Array.from({ length: y === TY ? TM : 12 }, (_, i) => i + 1);
@@ -626,6 +677,7 @@ export function respond(method, path, params) {
     case '/tags': return ok({ data: TAGS, count: TAGS.length });
     case '/summary': return summary(params);
     case '/monthly/analytics': return monthly(params);
+    case '/monthly/forecast': return forecast(params);
     case '/yearly/analytics': return yearly(params);
     case '/yearly/emergency-fund': return emergency(params);
     case '/yearly/heatmap': return heatmap(params);

@@ -99,6 +99,16 @@ export function formatMoneyShort(amount: number, currency: string): string {
 }
 
 /**
+ * One end of a range ("8 900 to 10 900"): the currency symbol is left out where it would follow
+ * the number, and kept where it comes first ("$890 to $1,090").
+ */
+export function formatMoneyBare(amount: number, currency: string): string {
+  const parts = formatMoneyParts(amount, currency, 0);
+  if (parts[parts.length - 1]?.type !== 'currency') return formatMoneyWhole(amount, currency);
+  return parts.slice(0, -1).map((part) => part.value).join('').trim();
+}
+
+/**
  * formatMoney for an amount whose currency comes from outside the app's own set — a broker
  * position's quote currency, which is whatever its listing venue uses.
  *
