@@ -148,6 +148,11 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 | `recurring`          | `/recurring`   | Recurring-transaction templates + auto-post notifications (`/recurring/notifications`) |
 | `shared_costs`       | `/shared-costs` | Who owes the user a part of an expense and whom the user owes, payments that settle it, and QR payment requests (rules in `helper/shared_costs.py`). An expense's own parts are saved with the transaction (`shared_parts`) |
 | `net_worth`          | `/net-worth`   | Net-worth chart data                       |
+| `investments`        | `/investments` | Holdings (typed in or synced), value history, performance, targets and what to buy next |
+| `investment_scenarios` | `/investments` | Index history behind the Forecast and What if tabs |
+| `investment_taxes`   | `/investments/tax` | Czech tax helper: purchases, yearly limit, order import (rules in `docs/specs/tax-helper.md`) |
+| `trading212`         | `/trading212`  | Trading 212 connection and sync            |
+| `market_data`        | `/market-data` | Daily refresh of exchange rates and index prices (Pi job) |
 | `features`           | `/features`    | Per-user feature flags (read-only)         |
 | `screenshot_import`  | `/screenshot-import` | Screenshot → draft transactions (flag-gated) |
 | `statement_import`   | `/statement-import` | Bank statement CSV/XLSX → reviewed transactions (open to all; the flag gates only AI category suggestions; rules in `helper/statement_import/`) |
