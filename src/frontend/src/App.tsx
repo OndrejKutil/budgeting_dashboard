@@ -4,11 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { lazy, Suspense, useEffect } from "react";
 import type { ReactNode } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { AuthProvider, RequireAuth } from "@/contexts/AuthContext";
 import { UserProvider } from "@/contexts/UserContext";
 import { PrivacyModeProvider } from "@/contexts/PrivacyContext";
 import { AnalyticsSkeleton, BudgetMakerSkeleton, DashboardSkeleton, MonthlyAnalyticsSkeleton, OverviewSkeleton } from "@/components/skeletons";
+import { InvestmentsSkeleton } from "@/pages/dashboard/investments/InvestmentsSkeleton";
+import { Trading212Redirect } from "@/pages/dashboard/investments/Trading212Redirect";
+import { INVESTMENTS_PATH } from "@/components/layout/nav-config";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -44,7 +47,6 @@ const MonthlyAnalyticsPage = lazy(() => import("./pages/dashboard/analytics/Mont
 const YearlyAnalyticsPage = lazy(() => import("./pages/dashboard/analytics/YearlyAnalyticsPage"));
 const EmergencyFundPage = lazy(() => import("./pages/dashboard/analytics/EmergencyFundPage"));
 const BudgetMaker = lazy(() => import("./pages/dashboard/BudgetMaker"));
-const InvestingCalculator = lazy(() => import("./pages/dashboard/InvestingCalculator"));
 const DividendCalculator = lazy(() => import("./pages/dashboard/DividendCalculator"));
 const RecurringPage = lazy(() => import("./pages/dashboard/RecurringPage"));
 const ScreenshotImportPage = lazy(() => import("./pages/dashboard/ScreenshotImportPage"));
@@ -52,7 +54,7 @@ const StatementImportPage = lazy(() => import("./pages/dashboard/StatementImport
 const ImportPage = lazy(() => import("./pages/dashboard/ImportPage"));
 const AiImportPage = lazy(() => import("./pages/dashboard/AiImportPage"));
 const ImportsHistoryPage = lazy(() => import("./pages/dashboard/ImportsHistoryPage"));
-const Trading212Page = lazy(() => import("./pages/dashboard/Trading212Page"));
+const InvestmentsPage = lazy(() => import("./pages/dashboard/investments/InvestmentsPage"));
 const CashFlowPage = lazy(() => import("./pages/dashboard/analytics/CashFlowPage"));
 
 const STALE_TIME: number = 1000 * 60 * 5; // 5 minutes
@@ -148,14 +150,16 @@ const AppContent = () => {
                 <Route path="analytics/emergency-fund" element={withSuspense(<EmergencyFundPage />, <AnalyticsSkeleton />)} />
                 <Route path="analytics/cashflow" element={withSuspense(<CashFlowPage />, <AnalyticsSkeleton />)} />
                 <Route path="budget-maker" element={withSuspense(<BudgetMaker />, <BudgetMakerSkeleton />)} />
-                <Route path="investing-calculator" element={withSuspense(<InvestingCalculator />, <DashboardSkeleton />)} />
                 <Route path="dividend-calculator" element={withSuspense(<DividendCalculator />, <DashboardSkeleton />)} />
                 <Route path="import" element={withSuspense(<ImportPage />, <DashboardSkeleton />)} />
                 <Route path="import/ai" element={withSuspense(<AiImportPage />, <DashboardSkeleton />)} />
                 <Route path="import/history" element={withSuspense(<ImportsHistoryPage />, <DashboardSkeleton />)} />
                 <Route path="import/screenshot" element={withSuspense(<ScreenshotImportPage />, <DashboardSkeleton />)} />
                 <Route path="import/statement" element={withSuspense(<StatementImportPage />, <DashboardSkeleton />)} />
-                <Route path="trading212" element={withSuspense(<Trading212Page />, <DashboardSkeleton />)} />
+                <Route path="investments" element={withSuspense(<InvestmentsPage />, <InvestmentsSkeleton />)} />
+                {/* Addresses of the two pages Investments took over; bookmarks and old links keep working. */}
+                <Route path="trading212" element={<Trading212Redirect />} />
+                <Route path="investing-calculator" element={<Navigate to={`${INVESTMENTS_PATH}?tab=forecast`} replace />} />
               </Route>
 
               {/* Catch-all */}

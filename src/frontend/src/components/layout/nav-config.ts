@@ -3,7 +3,6 @@ import {
   Calendar,
   CircleDollarSign,
   GitFork,
-  Landmark,
   LayoutDashboard,
   LineChart,
   ListChecks,
@@ -34,6 +33,7 @@ export interface NavGroup {
 
 export const TRANSACTIONS_PATH = '/dashboard/transactions';
 export const RECURRING_PATH = '/dashboard/recurring';
+export const INVESTMENTS_PATH = '/dashboard/investments';
 export const PROFILE_PATH = '/dashboard/profile';
 // Import: one entry point (reached from Profile and the empty Accounts / Transactions pages, not
 // the menu), the AI and do-it-yourself paths, and the list of past imports.
@@ -80,10 +80,9 @@ export const navGroups: readonly NavGroup[] = [
     id: 'tools',
     labelKey: 'nav.tools',
     items: [
+      { labelKey: 'nav.investments', href: INVESTMENTS_PATH, icon: LineChart },
       // Gated items only appear when their feature flag is on for this user.
       { labelKey: 'nav.screenshotImport', href: SCREENSHOT_IMPORT_PATH, icon: ScanLine, flag: 'screenshot_import' },
-      { labelKey: 'nav.trading212', href: '/dashboard/trading212', icon: LineChart, flag: 't212_integration' },
-      { labelKey: 'nav.investingCalculator', href: '/dashboard/investing-calculator', icon: Landmark },
       { labelKey: 'nav.dividendCalculator', href: '/dashboard/dividend-calculator', icon: CircleDollarSign },
     ],
   },
