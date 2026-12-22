@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from ..auth.auth import api_key_auth, get_current_user
 
 # Load environment variables
+from ..helper.calculations.monthly_forecast_calc import _monthly_forecast
 from ..helper.calculations.monthly_page_calc import _monthly_analytics
 
 # rate limiting
@@ -19,7 +20,8 @@ from ..helper.rate_limiter import RATE_LIMITS, limiter
 
 # schemas
 from ..schemas.base import MonthlyAnalyticsData
-from ..schemas.responses import MonthlyAnalyticsResponse
+from ..schemas.responses import MonthlyAnalyticsResponse, SpendingForecastResponse
+from .recurring import _today
 
 # ================================================================================================
 #                                   Settings and Configuration
@@ -99,4 +101,39 @@ async def get_monthly_analytics(
         raise fastapi.HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
             detail='Failed to generate monthly analytics'
+        )
+
+
+# Not async: the backtest is a few hundred milliseconds of calculation, which would hold up every
+# other request on the event loop. FastAPI runs a plain function in a worker thread.
+@router.get('/forecast', response_model=SpendingForecastResponse)
+@limiter.limit(RATE_LIMITS["heavy"])
+def get_monthly_forecast(
+    request: Request,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user),
+    year: int = Query(..., description='Year of the month to forecast'),
+    month: int = Query(..., ge=1, le=12, description='Month to forecast (1-12)'),
+    base_currency: str = Query('CZK', description='Currency to convert all amounts into'),
+) -> SpendingForecastResponse:
+    '''
+    Expected spending by the end of the current month, per category, with a likely range and a
+    check against the user's own past months. Only the current month has a forecast; for any
+    other month data is null.
+    '''
+    today = _today()
+    if (year, month) != (today.year, today.month):
+        return SpendingForecastResponse(data=None, success=True, message='Only the current month has a forecast')
+
+    try:
+        return SpendingForecastResponse(
+            data=_monthly_forecast(user['access_token'], today, base_currency),
+            success=True,
+            message='Spending forecast retrieved successfully',
+        )
+    except Exception as e:
+        logger.error(f'get_monthly_forecast failed: {str(e)}')
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail='Failed to calculate the spending forecast'
         )
