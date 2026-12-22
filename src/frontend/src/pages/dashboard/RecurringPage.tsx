@@ -63,24 +63,7 @@ import { AccountSelect } from '@/components/AccountSelect';
 import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
 import { daysDiff, toLocalDateString } from '@/lib/dates';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
-
-const DECIMAL_INPUT_PATTERN = '-?[0-9]*([.,][0-9]*)?';
-
-function parseDecimalInput(value: string): number | null {
-  const v = value.trim().replace(/\s/g, '');
-  if (!v) return null;
-  const lastComma = v.lastIndexOf(',');
-  const lastDot = v.lastIndexOf('.');
-  const sep = lastComma > lastDot ? ',' : lastDot >= 0 ? '.' : '';
-  let normalized = v;
-  if (sep) {
-    const idx = sep === ',' ? lastComma : lastDot;
-    normalized = `${v.slice(0, idx).replace(/[.,]/g, '')}.${v.slice(idx + 1).replace(/[.,]/g, '')}`;
-  }
-  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalized)) return null;
-  const n = Number(normalized);
-  return Number.isFinite(n) ? n : null;
-}
+import { DECIMAL_INPUT_PATTERN, parseDecimalInput } from './transactions/helpers';
 
 interface FormData {
   account_id_fk: string;
