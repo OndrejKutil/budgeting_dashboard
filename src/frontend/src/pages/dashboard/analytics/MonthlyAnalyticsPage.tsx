@@ -11,6 +11,8 @@ import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { DeferredRender } from '@/components/performance/DeferredRender';
 import { StatementDocument, type StatementTable } from '@/components/analytics/StatementDocument';
 import { CategoryBreakdownTable } from '@/components/analytics/CategoryBreakdownTable';
+import { SpendingForecastSection, SpendingForecastSkeleton } from '@/components/analytics/SpendingForecastSection';
+import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { usePrivacyMode } from '@/contexts/privacy-context';
 import { useUser } from '@/contexts/user-context';
 import { useAvailableYears } from '@/hooks/use-available-years';
@@ -18,8 +20,12 @@ import { useUrlPeriod } from '@/hooks/use-url-state';
 import { analyticsApi } from '@/lib/api/endpoints';
 import type { CategoryBreakdownData, MonthlyAnalytics } from '@/lib/api/types/base';
 import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
+import { toLocalDateString } from '@/lib/dates';
 
 const MAX_CATEGORY_ROWS = 5;
+
+/** With fewer full months behind them nobody gets a forecast (MIN_FULL_MONTHS in the backend). */
+const FORECAST_MIN_MONTHS = 4;
 
 const SPENDING_TYPES = ['Core', 'Necessary', 'Fun', 'Future'] as const;
 
@@ -48,6 +54,16 @@ export default function MonthlyAnalyticsPage() {
     },
     placeholderData: keepPreviousData,
   });
+
+  // Loaded beside the page's own data and never waited for: without it the page simply has no
+  // forecast. The day is in the key because the forecast is made for today.
+  const { data: forecastData, isLoading: isForecastLoading } = useQuery({
+    queryKey: ['spending-forecast', { date: toLocalDateString(now), currency }],
+    queryFn: async () => (await analyticsApi.getSpendingForecast({ year, month, base_currency: currency })).data,
+    enabled: isCurrentMonth,
+    retry: 1,
+  });
+  const forecast = isCurrentMonth ? forecastData?.forecast : null;
 
   const money = (value: number) => formatMoneyWhole(value, currency);
   const percent = (ratio: number, digits = 1) =>
@@ -189,6 +205,9 @@ export default function MonthlyAnalyticsPage() {
       value: expenses,
       parts: parts(expenses),
       comparison: { average: average?.expenses, direction: 'lowerIsBetter', unit: 'percent' },
+      note: forecast ? (
+        <SensitiveValue>{t('pages.monthlyAnalytics.forecast.expectedNote', { amount: money(forecast.expected) })}</SensitiveValue>
+      ) : undefined,
     },
     {
       key: 'saved',
@@ -308,9 +327,18 @@ export default function MonthlyAnalyticsPage() {
       <div className="screen-content">
         {header(true)}
 
-        <section aria-label={t('pages.monthlyAnalytics.title')}>
-          <MetricGrid metrics={metrics} className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" formatAmount={money} />
-        </section>
+        {/* On a phone the forecast is what the page opens with; on wider screens the figures are. */}
+        <div className="flex flex-col gap-10">
+          <section aria-label={t('pages.monthlyAnalytics.title')} className="max-md:order-2">
+            <MetricGrid metrics={metrics} className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" formatAmount={money} />
+          </section>
+          {forecastData && forecast ? (
+            <SpendingForecastSection data={forecastData} forecast={forecast} ranking={expenseSorted.map((item) => item.name)} />
+          ) : (
+            isForecastLoading &&
+            (average?.months_counted ?? 0) >= FORECAST_MIN_MONTHS && <SpendingForecastSkeleton rows={expenseSorted.length} />
+          )}
+        </div>
 
         <section className="mt-11">
           <h2 className={columnHeading}>

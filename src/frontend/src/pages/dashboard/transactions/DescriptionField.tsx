@@ -12,14 +12,17 @@ interface DescriptionFieldProps {
   onChange: (value: string) => void;
   index: DescriptionIndexEntry[];
   placeholder?: string;
+  maxLength?: number;
+  'aria-invalid'?: true;
+  'aria-describedby'?: string;
 }
 
 /**
- * The notes input with your own past descriptions listed under it as you type (an ARIA
+ * The merchant (or note) input with your own past ones listed under it as you type (an ARIA
  * combobox). Arrow keys move, Enter or a tap picks, Escape closes. Matching runs on the device
  * against the description index, so the list appears with no wait.
  */
-export function DescriptionField({ id, value, onChange, index, placeholder }: DescriptionFieldProps) {
+export function DescriptionField({ id, value, onChange, index, ...inputProps }: DescriptionFieldProps) {
   const { formatNumber } = useUser();
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -68,7 +71,7 @@ export function DescriptionField({ id, value, onChange, index, placeholder }: De
         aria-controls={expanded ? listId : undefined}
         aria-activedescendant={expanded && active >= 0 ? `${listId}-${active}` : undefined}
         autoComplete="off"
-        placeholder={placeholder}
+        {...inputProps}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);

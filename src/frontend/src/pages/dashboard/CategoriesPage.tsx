@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { FUND_WITHDRAWAL_CATEGORY } from '@/lib/system-categories';
 import { cn } from '@/lib/utils';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { categoriesApi } from '@/lib/api/endpoints';
@@ -64,7 +65,7 @@ const GROUP_ORDER = ['income', 'expense', 'saving', 'investment', 'exclude'];
  */
 const SYSTEM_CATEGORIES: Record<string, DashboardTranslationKey> = {
   Exclude: 'pages.categories.systemTransfers',
-  'Savings Funds Withdrawal': 'pages.categories.systemWithdrawals',
+  [FUND_WITHDRAWAL_CATEGORY]: 'pages.categories.systemWithdrawals',
 };
 
 const initialFormData = {

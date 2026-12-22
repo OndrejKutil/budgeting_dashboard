@@ -89,7 +89,7 @@ def calculate_net_worth_timeline(
         convert_row(row[TRANSACTIONS_COLUMNS.AMOUNT.value], row[TRANSACTIONS_COLUMNS.ACCOUNT_ID.value])
         for row in df.iter_rows(named=True)
     ]
-    df = df.with_columns(pl.Series("converted_amount", converted_amounts))
+    df = df.with_columns(pl.Series("converted_amount", converted_amounts, dtype=pl.Float64))
 
     daily = (
         df.group_by(TRANSACTIONS_COLUMNS.DATE.value)

@@ -1,8 +1,10 @@
 import { Fragment, type ReactNode } from 'react';
-import { AlertCircle, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Pencil, Receipt, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Link2, MoreHorizontal, Pencil, PiggyBank, Receipt, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   DropdownMenu,
@@ -15,15 +17,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { useUser } from '@/contexts/user-context';
 import type { Account, Category, SavingsFund, Transaction } from '@/lib/api/types';
-import { formatMoney } from '@/lib/currency';
+import { formatMoney, formatMoneyShort } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { IMPORT_PATH } from '@/components/layout/nav-config';
-import { groupByDay, localDateKey, typeColor } from './helpers';
+import { groupByDay, localDateKey, merchantUrl, transactionTitle, typeColor } from './helpers';
 
 interface TransactionListProps {
   transactions: Transaction[];
   isLoading: boolean;
-  error: string | null;
+  error: unknown;
   onRetry: () => void;
   categoryMap: Record<number, Category>;
   accountMap: Record<string, Account>;
@@ -121,6 +123,131 @@ function TagChips({ tags }: { tags: Transaction['tags'] }) {
   );
 }
 
+/** A fund's name as a title: "Sport gear fund", without repeating "fund" when the name has it. */
+function useFundTitle() {
+  const { t } = useUser();
+  return (name: string) => (/\b(fund|fond)\b/i.test(name) ? name : t('pages.transactions.fundTitle', { fund: name }));
+}
+
+/** A row named after its fund, because money taken out of one has no merchant. */
+function isFundWithdrawal(transaction: Transaction): boolean {
+  return !transaction.merchant && !!transaction.savings_fund_id_fk && transaction.amount > 0;
+}
+
+/**
+ * Who was paid, with the note under it. The merchant opens its page. A withdrawal has no merchant,
+ * so it is named after its fund; any other row without one shows its note as the title.
+ */
+function TitleAndNote({ transaction, fund, className }: { transaction: Transaction; fund?: SavingsFund | null; className?: string }) {
+  const { t } = useUser();
+  const fundTitle = useFundTitle();
+  const { merchant, notes } = transaction;
+  const isWithdrawal = !!fund && isFundWithdrawal(transaction);
+  const note = merchant || isWithdrawal ? notes : null;
+  return (
+    <>
+      {merchant ? (
+        <Link
+          to={merchantUrl(merchant)}
+          className={cn(
+            'block w-fit max-w-full rounded-sm text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            className,
+          )}
+        >
+          {merchant}
+        </Link>
+      ) : (
+        <span className={cn('block text-foreground', className)}>
+          {isWithdrawal ? fundTitle(fund.fund_name) : notes || t('pages.transactions.noDescription')}
+        </span>
+      )}
+      {note && <span className={cn('block text-[0.8125rem] text-muted-foreground', className)}>{note}</span>}
+    </>
+  );
+}
+
+const chipClass =
+  'inline-flex max-w-full items-center gap-1.5 rounded-full bg-foreground/[0.07] px-2.5 py-1 text-xs leading-4 text-foreground';
+
+function Chip({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span className={chipClass}>
+      <Icon className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** Whether the row has anything for "Linked to" (see LinkedTo). */
+function hasLinks(transaction: Transaction): boolean {
+  return !!(
+    transaction.paid_from_fund_id
+    || (transaction.savings_fund_id_fk && !isFundWithdrawal(transaction))
+    || transaction.linked_purchase
+    || transaction.shared_parts?.some((part) => part.open_amount > 0)
+  );
+}
+
+/**
+ * What a row belongs with: the fund that paid for a purchase or that the money went to, the
+ * purchase a withdrawal paid for, and who still owes a part.
+ */
+function LinkedTo({
+  transaction,
+  account,
+  fundMap,
+  activeFund,
+  onFilter,
+}: {
+  transaction: Transaction;
+  account?: Account;
+  fundMap: Record<string, SavingsFund>;
+  activeFund: string;
+  onFilter: (key: FilterKey, id: string) => void;
+}) {
+  const { t } = useUser();
+  const fundTitle = useFundTitle();
+  const fundId = transaction.paid_from_fund_id ?? (isFundWithdrawal(transaction) ? null : transaction.savings_fund_id_fk);
+  const fund = fundId ? fundMap[fundId] : undefined;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {fund && (
+        <FilterValue filterKey="fund" id={fund.savings_funds_id_pk} active={activeFund} onFilter={onFilter}>
+          <Chip icon={PiggyBank}>{fundTitle(fund.fund_name)}</Chip>
+        </FilterValue>
+      )}
+      {transaction.linked_purchase && <Chip icon={Link2}>{transaction.linked_purchase}</Chip>}
+      {transaction.shared_parts?.filter((part) => part.open_amount > 0).map((part) => (
+        <Chip key={part.person_id} icon={Users}>
+          <SensitiveValue>
+            {t('pages.transactions.owes', {
+              person: part.person_name,
+              amount: formatMoneyShort(part.open_amount, account?.currency || 'CZK'),
+            })}
+          </SensitiveValue>
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+/** Under the amount of a shared purchase: what of it is the user's own. */
+function YourPart({ transaction, account }: { transaction: Transaction; account?: Account }) {
+  const { t } = useUser();
+  const own = transaction.counted_amount;
+  if (!transaction.shared_parts?.length || own === null || own === undefined || own === transaction.amount) return null;
+  const sign = own > 0 ? '+' : own < 0 ? '−' : '';
+  return (
+    <span className="block text-[0.8125rem] text-muted-foreground">
+      <SensitiveValue>
+        {t('pages.transactions.yourPart', {
+          amount: `${sign}${formatMoneyShort(Math.abs(own), account?.currency || 'CZK')}`,
+        })}
+      </SensitiveValue>
+    </span>
+  );
+}
+
 /** Signed amount in the account's own currency: negative red, positive green, zero muted. */
 function Amount({ transaction, account, className }: { transaction: Transaction; account?: Account; className?: string }) {
   const sign = transaction.amount > 0 ? '+' : transaction.amount < 0 ? '−' : '';
@@ -159,7 +286,7 @@ function RowActions({
         <Button
           variant="ghost"
           size="icon"
-          aria-label={`${t('common.actions')}: ${transaction.notes || t('pages.transactions.noDescription')}`}
+          aria-label={`${t('common.actions')}: ${transactionTitle(transaction) || t('pages.transactions.noDescription')}`}
           className={cn('-my-1.5 h-8 w-8', className)}
         >
           <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
@@ -191,10 +318,10 @@ function ColumnHeaders() {
   return (
     <TableHeader>
       <TableRow className="border-b hover:bg-transparent">
-        <TableHead className="first:pl-4">{t('common.notes')}</TableHead>
+        <TableHead className="first:pl-4">{t('pages.transactions.merchantAndNote')}</TableHead>
         <TableHead>{t('common.category')}</TableHead>
         <TableHead>{t('common.account')}</TableHead>
-        <TableHead className="hidden lg:table-cell">{t('pages.transactions.fund')}</TableHead>
+        <TableHead className="hidden lg:table-cell">{t('pages.transactions.linkedTo')}</TableHead>
         <TableHead className="text-right">{t('common.amount')}</TableHead>
         <TableHead className="w-12">
           <span className="sr-only">{t('common.actions')}</span>
@@ -268,14 +395,13 @@ export function TransactionList({
 
   if (error && !isLoading && transactions.length === 0) {
     return (
-      <div role="alert" className="flex flex-col items-center justify-center px-6 py-16 text-center">
-        <AlertCircle className="mb-4 h-8 w-8 text-destructive" aria-hidden="true" />
-        <h3 className="text-lg font-medium">{t('pages.transactions.failedToLoad')}</h3>
-        <p className="mt-2 max-w-md text-sm text-muted-foreground">{error}</p>
-        <Button variant="outline" className="mt-6" onClick={onRetry}>
-          {t('common.retry')}
-        </Button>
-      </div>
+      <QueryErrorState
+        variant="page"
+        title={t('pages.transactions.failedToLoad')}
+        error={error}
+        fallback={t('common.unknownError')}
+        onRetry={onRetry}
+      />
     );
   }
 
@@ -304,7 +430,7 @@ export function TransactionList({
               <Fragment key={day.date}>
                 {/* Day header: a full-width row, replacing the old Date column. */}
                 <TableRow className="hover:bg-transparent">
-                  {/* Label across Notes..Account, an empty cell under Fund (hidden below lg, like
+                  {/* Label across Merchant..Account, an empty cell under Linked to (hidden below lg, like
                       the column), and the total in the Amount column so the figures line up. */}
                   <TableCell colSpan={3} className="pb-2 pl-4 pt-5 text-[0.8125rem] text-muted-foreground">
                     {dayLabel(day.date)}
@@ -330,7 +456,18 @@ export function TransactionList({
                         <div className="flex items-center gap-3">
                           <CategoryIcon category={category} />
                           <div className="min-w-0">
-                            <span className="text-foreground">{transaction.notes || '-'}</span>
+                            <TitleAndNote transaction={transaction} fund={fund} />
+                            {hasLinks(transaction) && (
+                              <div className="mt-1.5 lg:hidden">
+                                <LinkedTo
+                                  transaction={transaction}
+                                  account={account}
+                                  fundMap={fundMap}
+                                  activeFund={activeFilters.fund}
+                                  onFilter={onFilter}
+                                />
+                              </div>
+                            )}
                             <TagChips tags={transaction.tags} />
                           </div>
                         </div>
@@ -350,15 +487,18 @@ export function TransactionList({
                           </FilterValue>
                         ) : t('common.unknown')}
                       </TableCell>
-                      <TableCell className="hidden text-muted-foreground lg:table-cell">
-                        {fund ? (
-                          <FilterValue filterKey="fund" id={String(fund.savings_funds_id_pk)} active={activeFilters.fund} onFilter={onFilter}>
-                            {fund.fund_name}
-                          </FilterValue>
-                        ) : <span className="text-muted-foreground/40">-</span>}
+                      <TableCell className="hidden lg:table-cell">
+                        <LinkedTo
+                          transaction={transaction}
+                          account={account}
+                          fundMap={fundMap}
+                          activeFund={activeFilters.fund}
+                          onFilter={onFilter}
+                        />
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right">
                         <Amount transaction={transaction} account={account} />
+                        <YourPart transaction={transaction} account={account} />
                       </TableCell>
                       <TableCell className="pr-0 text-right last:pr-0">
                         <RowActions
@@ -390,6 +530,7 @@ export function TransactionList({
               {day.items.map(transaction => {
                 const category = categoryMap[transaction.category_id_fk];
                 const account = accountMap[transaction.account_id_fk];
+                const fund = transaction.savings_fund_id_fk ? fundMap[transaction.savings_fund_id_fk] : null;
                 const color = typeColor(category?.type || 'expense');
                 return (
                   <li
@@ -399,17 +540,31 @@ export function TransactionList({
                   >
                     <CategoryIcon category={category} className="mr-1" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[0.9375rem] text-foreground">
-                        {transaction.notes || t('pages.transactions.noDescription')}
-                      </p>
+                      <div className="text-[0.9375rem]">
+                        <TitleAndNote transaction={transaction} fund={fund} className="truncate" />
+                      </div>
                       <p className="flex min-w-0 gap-1 text-[0.8125rem] text-muted-foreground">
                         <span className="min-w-0 shrink truncate">{category?.category_name || t('common.unknown')}</span>
                         <span aria-hidden="true">·</span>
                         <span className="min-w-0 shrink truncate">{account?.account_name || t('common.unknown')}</span>
                       </p>
+                      {hasLinks(transaction) && (
+                        <div className="mt-1.5">
+                          <LinkedTo
+                            transaction={transaction}
+                            account={account}
+                            fundMap={fundMap}
+                            activeFund={activeFilters.fund}
+                            onFilter={onFilter}
+                          />
+                        </div>
+                      )}
                       <TagChips tags={transaction.tags} />
                     </div>
-                    <Amount transaction={transaction} account={account} className="shrink-0 text-[0.9375rem]" />
+                    <div className="shrink-0 text-right">
+                      <Amount transaction={transaction} account={account} className="text-[0.9375rem]" />
+                      <YourPart transaction={transaction} account={account} />
+                    </div>
                     <RowActions transaction={transaction} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} className="-mr-2 shrink-0" />
                   </li>
                 );

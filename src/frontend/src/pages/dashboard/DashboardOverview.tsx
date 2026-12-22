@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { forgetTransactionFilters, transactionsUrl } from '@/pages/dashboard/transactions/helpers';
+import { forgetTransactionFilters, transactionTitle, transactionsUrl } from '@/pages/dashboard/transactions/helpers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -413,13 +413,14 @@ export default function DashboardOverview() {
                 const category = categoryName(transaction.category_id_fk);
                 const date = formatDate(transaction.date, { day: 'numeric', month: 'short' });
                 const amount = Number(transaction.amount);
+                const title = transactionTitle(transaction);
                 return (
                   <RowListItem
                     key={transaction.id_pk}
                     className={index >= LATEST_COUNT_COMPACT ? 'max-lg:hidden' : undefined}
-                    primary={transaction.notes || category || date}
+                    primary={title || category || date}
                     secondary={
-                      transaction.notes ? (
+                      title ? (
                         <>
                           {category && <span className="min-w-0 truncate">{category}</span>}
                           <span className="shrink-0 whitespace-pre">{category ? ' · ' : ''}{date}</span>

@@ -262,21 +262,6 @@ def test_transactions_page_end_of_list(fresh_transaction_path, monkeypatch):
 #                                   Net deposits series
 # ------------------------------------------------------------------------------------------------
 
-def test_net_deposits_series_and_lookup():
-    rows = [
-        {"type": "DEPOSIT", "amount": 1000, "currency": "EUR", "occurred_at": "2026-01-01T10:00:00Z"},
-        {"type": "FEE", "amount": -1, "currency": "EUR", "occurred_at": "2026-01-02T10:00:00Z"},
-        {"type": "WITHDRAW", "amount": -200, "currency": "EUR", "occurred_at": "2026-02-01T10:00:00+00:00"},
-    ]
-    series = cash_flows.net_deposits_by_time(rows, "CZK", lambda frm, to: 25.0)
-
-    assert [value for _, value in series] == [25000.0, 20000.0]
-    assert cash_flows.net_deposits_at(series, "2025-12-31T00:00:00Z") == 0.0
-    assert cash_flows.net_deposits_at(series, "2026-01-01T10:00:00Z") == 25000.0  # inclusive
-    assert cash_flows.net_deposits_at(series, "2026-01-15T00:00:00+00:00") == 25000.0
-    assert cash_flows.net_deposits_at(series, "2026-06-01T00:00:00Z") == 20000.0
-
-
 def test_to_row_keeps_the_items_own_currency():
     item = {"type": "DEPOSIT", "amount": 74.0, "currency": "EUR", "dateTime": "2026-07-07T12:59:20Z", "reference": "r1"}
     assert cash_flows.to_row(item, USER, "CZK")["currency"] == "EUR"

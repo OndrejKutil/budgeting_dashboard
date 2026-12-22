@@ -61,6 +61,13 @@ export interface DeleteAccountRequest {
 //                                   Transaction Requests
 // ================================================================================================
 
+/** One person's part of an expense: someone on the list, or a new name. */
+export interface SharedPartRequest {
+    person_id?: string;
+    person_name?: string;
+    amount: number;
+}
+
 /**
  * Create transaction request payload
  */
@@ -69,9 +76,14 @@ export interface CreateTransactionRequest {
     category_id_fk: number;
     amount: number;
     date: string;
+    merchant?: string | null;
     notes?: string | null;
     savings_fund_id_fk?: string | null;
     tags?: number[];
+    /** Pays for this purchase from a fund: saved together with it as its own withdrawal. */
+    fund_withdrawal?: { savings_fund_id_fk: string; amount: number; notes: string | null };
+    /** Left out keeps the current parts; an empty list removes them. */
+    shared_parts?: SharedPartRequest[];
 }
 
 /**
@@ -82,9 +94,12 @@ export interface UpdateTransactionRequest {
     category_id_fk?: number;
     amount?: number;
     date?: string;
+    merchant?: string | null;
     notes?: string | null;
     savings_fund_id_fk?: string | null;
     tags?: number[];
+    /** Left out keeps the current parts; an empty list removes them. */
+    shared_parts?: SharedPartRequest[];
 }
 
 // ================================================================================================
@@ -287,6 +302,7 @@ export interface T212ConnectionRequest {
 export interface StatementCommitRow {
     date: string;
     amount: number;
+    merchant: string | null;
     notes: string | null;
     category_id_fk: number;
 }
@@ -315,4 +331,11 @@ export interface StatementCommitRequest {
 /** The user's answer on the OAuth consent page. Mirrors backend `OAuthConsentRequest`. */
 export interface OAuthConsentRequest {
     action: 'approve' | 'deny';
+}
+
+/** One note of POST /merchants/old-notes: every transaction with it gets the merchant. */
+export interface NoteChange {
+    note: string;
+    merchant: string;
+    new_note: string | null;
 }

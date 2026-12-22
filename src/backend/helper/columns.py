@@ -1,8 +1,12 @@
 from enum import Enum
 
-""" 
+"""
 Definition of columns used in the database.
 """
+
+# The income category a savings-fund withdrawal is recorded under. It is found by name: money taken
+# out of a fund counts as income for the account, but never as money earned.
+FUND_WITHDRAWAL_CATEGORY = "Savings Funds Withdrawal"
 
 class TRANSACTIONS_COLUMNS(Enum):
     
@@ -16,10 +20,22 @@ class TRANSACTIONS_COLUMNS(Enum):
     CREATED_AT = "created_at"
     SAVINGS_FUND_ID = "savings_fund_id_fk"
     IMPORT_BATCH_ID = "import_batch_id_fk"
+    MERCHANT = "merchant"
+    LINKED_TRANSACTION_ID = "linked_transaction_id_fk"
+    # Both kept up to date by the database (migration 20261222123015); never write them.
+    SHARED_OFFSET = "shared_offset"
+    COUNTED_AMOUNT = "counted_amount"
 
     def __str__(self):
         return self.value
-    
+
+
+# What budgets and analytics add up: the user's own part of a shared cost, and nothing for money
+# that pays one back. Selected under the name `amount`, so the calculations need no second column.
+# Balances and net worth use the plain amount, because that is what left the account.
+COUNTED_AMOUNT_AS_AMOUNT = f"{TRANSACTIONS_COLUMNS.AMOUNT.value}:{TRANSACTIONS_COLUMNS.COUNTED_AMOUNT.value}"
+
+
 class ACCOUNTS_COLUMNS(Enum):
 
     ID = "accounts_id_pk"
@@ -188,6 +204,9 @@ class T212_CONNECTION_COLUMNS(Enum):
     LAST_SYNC_ERROR = "last_sync_error"
     CASH_FLOWS_CURSOR = "cash_flows_cursor"
     CASH_FLOWS_BACKFILLED_AT = "cash_flows_backfilled_at"
+    ORDERS_CURSOR = "orders_cursor"
+    ORDERS_BACKFILLED_AT = "orders_backfilled_at"
+    ORDERS_ERROR = "orders_error"
     CREATED_AT = "created_at"
     UPDATED_AT = "updated_at"
 
@@ -277,6 +296,145 @@ class IMPORT_STAGED_ROWS_COLUMNS(Enum):
     AMOUNT = "amount"
     NOTES = "notes"
     TAG_IDS = "tag_ids"
+
+    def __str__(self):
+        return self.value
+
+
+class MERCHANT_ALIASES_COLUMNS(Enum):
+    USER_ID = "user_id_fk"
+    ALIAS_KEY = "alias_key"
+    ALIAS = "alias"
+    MERCHANT = "merchant"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class PEOPLE_COLUMNS(Enum):
+    ID = "person_id_pk"
+    USER_ID = "user_id_fk"
+    NAME = "person_name"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class SHARED_COSTS_COLUMNS(Enum):
+    ID = "shared_cost_id_pk"
+    USER_ID = "user_id_fk"
+    PERSON_ID = "person_id_fk"
+    DIRECTION = "direction"
+    AMOUNT = "amount"
+    CURRENCY = "currency"
+    DATE = "cost_date"
+    DESCRIPTION = "description"
+    TRANSACTION_ID = "transaction_id_fk"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class PAYBACKS_COLUMNS(Enum):
+    ID = "payback_id_pk"
+    USER_ID = "user_id_fk"
+    PERSON_ID = "person_id_fk"
+    DIRECTION = "direction"
+    AMOUNT = "amount"
+    CURRENCY = "currency"
+    PAID_ON = "paid_on"
+    TRANSACTION_ID = "transaction_id_fk"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class PAYBACK_ITEMS_COLUMNS(Enum):
+    PAYBACK_ID = "payback_id_fk"
+    SHARED_COST_ID = "shared_cost_id_fk"
+    USER_ID = "user_id_fk"
+    AMOUNT = "amount"
+
+    def __str__(self):
+        return self.value
+
+
+class PAYMENT_DETAILS_COLUMNS(Enum):
+    USER_ID = "user_id_fk"
+    IBAN = "iban"
+    PAYEE_NAME = "payee_name"
+    UPDATED_AT = "updated_at"
+
+    def __str__(self):
+        return self.value
+
+
+class HOLDINGS_COLUMNS(Enum):
+    ID = "holding_id_pk"
+    USER_ID = "user_id_fk"
+    NAME = "holding_name"
+    TICKER = "ticker"
+    CURRENCY = "currency"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class HOLDING_PURCHASES_COLUMNS(Enum):
+    ID = "purchase_id_pk"
+    HOLDING_ID = "holding_id_fk"
+    USER_ID = "user_id_fk"
+    QUANTITY = "quantity"
+    PRICE = "price"
+    BOUGHT_ON = "bought_on"
+    CREATED_AT = "created_at"
+
+    def __str__(self):
+        return self.value
+
+
+class HOLDING_PRICES_COLUMNS(Enum):
+    HOLDING_ID = "holding_id_fk"
+    DATE = "price_date"
+    USER_ID = "user_id_fk"
+    PRICE = "price"
+
+    def __str__(self):
+        return self.value
+
+
+class HOLDING_SETTINGS_COLUMNS(Enum):
+    USER_ID = "user_id_fk"
+    HOLDING_KEY = "holding_key"
+    TARGET_PCT = "target_pct"
+    MOVES_LIKE = "moves_like"
+    UPDATED_AT = "updated_at"
+
+    def __str__(self):
+        return self.value
+
+
+class T212_ORDERS_COLUMNS(Enum):
+    ID = "order_id_pk"
+    USER_ID = "user_id_fk"
+    ISIN = "isin"
+    TICKER = "ticker"
+    INSTRUMENT_NAME = "instrument_name"
+    SIDE = "side"
+    QUANTITY = "quantity"
+    PRICE = "price"
+    PRICE_CURRENCY = "price_currency"
+    TOTAL = "total"
+    CURRENCY = "currency"
+    FILLED_AT = "filled_at"
+    SOURCE = "source"
+    T212_REFERENCE = "t212_reference"
+    CREATED_AT = "created_at"
 
     def __str__(self):
         return self.value

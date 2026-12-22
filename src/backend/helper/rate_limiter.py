@@ -98,36 +98,6 @@ RATE_LIMITS = {
 }
 
 
-def get_rate_limit_message(limit_value: str) -> str:
-    """
-    Generate a user-friendly message explaining the rate limit.
-    
-    Args:
-        limit_value: The rate limit string (e.g., "60/minute")
-    
-    Returns:
-        A formatted message string
-    """
-    return f"Rate limit exceeded. Maximum allowed: {limit_value}. Please try again later."
-
-
 # ================================================================================================
 #                                   Logging Utilities
 # ================================================================================================
-
-def log_rate_limit_exceeded(request: Request, limit_value: str) -> None:
-    """
-    Log when a rate limit is exceeded for monitoring purposes.
-    
-    Args:
-        request: The FastAPI request object
-        limit_value: The rate limit that was exceeded
-    """
-    client_id = get_client_identifier(request)
-    endpoint = request.url.path
-    method = request.method
-    
-    logger.warning(
-        f"Rate limit exceeded - Client: {client_id}, "
-        f"Endpoint: {method} {endpoint}, Limit: {limit_value}"
-    )

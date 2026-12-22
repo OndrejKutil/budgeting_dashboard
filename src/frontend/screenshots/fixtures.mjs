@@ -32,6 +32,7 @@ const CATEGORIES = [
   [13, 'Travel fund', 'saving', 'Future'],
   [14, 'ETF investing', 'investment', 'Future'],
   [15, 'Transfer', 'transfer', null],
+  [16, 'Savings Funds Withdrawal', 'income', 'Income'],
 ].map(([id, name, type, spending]) => ({
   categories_id_pk: id, category_name: name, type, is_active: true, spending_type: spending, created_at: CREATED,
 }));
@@ -70,6 +71,9 @@ const NOTES = {
   10: ['Running shoes', 'IKEA', 'Books', 'Birthday gift'],
 };
 
+// Notes above that name a shop become the merchant of the transaction.
+const MERCHANTS = new Set(['Albert', 'Lidl', 'Billa', 'Tesco', 'Bolt', 'Pho Saigon', 'IKEA', 'Spotify', 'Netflix']);
+
 // ---------------------------------------------------------------- generated transactions
 
 function rng(seed) {
@@ -97,10 +101,13 @@ const TX = (() => {
     const date = iso(y, m, Math.min(d, daysIn(y, m)));
     if (date > TODAY_ISO) return;
     n += 1;
+    const isMerchant = MERCHANTS.has(extra.notes);
     out.push({
       id_pk: `t-${String(n).padStart(4, '0')}`, user_id_fk: USER_ID, account_id_fk: account, category_id_fk: cat,
       amount: Math.round(amount), date, notes: null, created_at: `${date}T12:00:00Z`, savings_fund_id_fk: null,
-      import_batch_id_fk: null, tags: [], ...extra,
+      import_batch_id_fk: null, tags: [], linked_transaction_id_fk: null, linked_purchase: null, paid_from_fund_id: null,
+      counted_amount: Math.round(amount), shared_parts: null, merchant: null,
+      ...extra, ...(isMerchant && { merchant: extra.notes, notes: null }),
     });
   };
   for (let y = TY - 1; y <= TY; y++) {
@@ -128,6 +135,15 @@ const TX = (() => {
       add(y, m, 11, 14, -8000, 'a-broker', { notes: 'ETF purchase' });
     }
   }
+  // A purchase paid from a fund with its withdrawal, and one that somebody owes half of.
+  add(TY, TM, TD, 10, -2506, 'a-main', { merchant: 'Nandej.cz', notes: 'Ski goggles', paid_from_fund_id: 'f-travel' });
+  add(TY, TM, TD, 16, 2500, 'a-main', {
+    notes: 'Withdrawal for Nandej.cz', savings_fund_id_fk: 'f-travel', linked_transaction_id_fk: out.at(-1).id_pk, linked_purchase: 'Nandej.cz',
+  });
+  add(TY, TM, TD - 1, 8, -900, 'a-main', {
+    merchant: 'Pho Saigon', notes: 'Dinner with Tomáš', counted_amount: -450,
+    shared_parts: [{ person_id: 'p-1', person_name: 'Tomáš', amount: 450, open_amount: 450 }],
+  });
   return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id_pk < b.id_pk ? 1 : -1));
 })();
 
@@ -318,25 +334,77 @@ function monthly(params) {
   });
 }
 
+/** A simple stand-in for the backend's forecast: what the last six months spent after this day. */
+function forecast(params) {
+  const y = Number(params.get('year'));
+  const m = Number(params.get('month'));
+  if (y !== TY || m !== TM) return ok({ data: null });
+  const last = daysIn(y, m);
+  const past = [];
+  let [yy, mm] = [y, m];
+  for (let i = 0; i < 6; i++) {
+    [yy, mm] = prevMonth(yy, mm);
+    past.push(monthTx(yy, mm).filter((t) => typeOf(t) === 'expense'));
+  }
+  const now = monthTx(y, m).filter((t) => typeOf(t) === 'expense');
+  const total = (txs) => sum(txs.map((t) => Math.abs(t.amount)));
+  const after = (txs, from, to = 31) => txs.filter((t) => Number(t.date.slice(8)) > from && Number(t.date.slice(8)) <= to);
+  const categories = CATEGORIES.filter((c) => c.type === 'expense').map((c) => {
+    const of = (txs) => txs.filter((t) => t.category_id_fk === c.categories_id_pk);
+    const spent = total(of(now));
+    const rest = past.map((txs) => total(after(of(txs), TD))).sort((a, b) => a - b);
+    const mean = sum(rest) / rest.length;
+    const kind = rest[5] === 0 ? 'done' : 'range';
+    return {
+      category: c.category_name, spent, expected: round(spent + mean, 2), low: round(spent + rest[1], 2),
+      high: round(spent + Math.max(mean, rest[4]), 2), usual: round(total(past.flatMap(of)) / past.length, 2), kind,
+    };
+  }).sort((a, b) => b.expected - a.expected);
+  const spent = total(now);
+  const daily = Array.from({ length: last - TD + 1 }, (_, i) => total(past.flatMap((txs) => after(txs, TD, TD + i))) / past.length);
+  const usual = Array.from({ length: last }, (_, i) => round(total(past.flatMap((txs) => after(txs, 0, i + 1))) / past.length, 2));
+  const spread = (share) => daily.map((v, i) => round(spent + v + share * Math.sqrt(i / (last - TD)), 2));
+  const expected = daily.map((v) => round(spent + v, 2));
+  const low = spread(-2100);
+  const high = spread(2900);
+  return ok({
+    data: {
+      year: y, month: m, day: TD, beats_average: true,
+      backtest: {
+        months: 12,
+        days: [[5, 3300, 4400], [10, 2700, 4200], [15, 2100, 3900], [20, 1500, 3500], [25, 900, 2800]].map(([day, miss, average_miss]) => ({
+          day, miss, average_miss, run_rate_miss: 9000, in_range: 0.8,
+        })),
+      },
+      forecast: {
+        spent, expected: expected.at(-1), low: low.at(-1), high: high.at(-1), usual: usual.at(-1),
+        daily_spent: cumulativeExpense(y, m, TD), daily_expected: expected,
+        daily_low: low.map((v) => Math.max(spent, v)), daily_high: high, daily_usual: usual, categories,
+      },
+    },
+  });
+}
+
 function yearly(params) {
   const y = Number(params.get('year') ?? TY);
   const months = Array.from({ length: y === TY ? TM : 12 }, (_, i) => i + 1);
   const per = months.map((m) => ({ m, t: totals(monthTx(y, m)), txs: monthTx(y, m) }));
   const all = totals(TX.filter((t) => t.date.startsWith(`${y}-`)));
   const spend = (txs, s) => sum(txs.filter((t) => typeOf(t) === 'expense' && catById.get(t.category_id_fk).spending_type === s).map((t) => Math.abs(t.amount)));
-  const core = per.map((p) => round(spend(p.txs, 'Core') + spend(p.txs, 'Necessary'), 2));
+  const core = per.map((p) => round(spend(p.txs, 'Core'), 2));
+  const necessary = per.map((p) => round(spend(p.txs, 'Necessary'), 2));
   const fun = per.map((p) => round(spend(p.txs, 'Fun'), 2));
   const future = per.map((p) => round(p.t.saving + p.t.investment, 2));
   const best = (arr) => { const i = arr.indexOf(Math.max(...arr)); return { month: SHORT[months[i] - 1], value: arr[i] }; };
   const yearTx = TX.filter((t) => t.date.startsWith(`${y}-`));
   const rec = (type) => Object.fromEntries(breakdown(yearTx, type).map((c) => [c.category, c.total]));
   const coreCats = Object.fromEntries(breakdown(yearTx.filter((t) => ['Core', 'Necessary'].includes(catById.get(t.category_id_fk).spending_type)), 'expense').map((c) => [c.category, c.total]));
-  const totalCore = sum(core); const totalFun = sum(fun); const totalFuture = sum(future);
-  const all3 = totalCore + totalFun + totalFuture || 1;
+  const totalCore = sum(core); const totalNec = sum(necessary); const totalFun = sum(fun); const totalFuture = sum(future);
+  const all3 = totalCore + totalNec + totalFun + totalFuture || 1;
   return ok({
     data: {
       year: y, total_income: all.income, total_expense: all.expense, total_saving: all.saving, total_investment: all.investment,
-      total_core_expense: totalCore, total_fun_expense: totalFun, total_future_expense: totalFuture,
+      total_core_expense: totalCore, total_necessary_expense: totalNec, total_fun_expense: totalFun, total_future_expense: totalFuture,
       profit: all.profit, net_cash_flow: all.cashflow, savings_rate: all.savingsRate, investment_rate: all.investmentRate,
       highlights: {
         highest_cashflow_month: best(per.map((p) => p.t.cashflow)),
@@ -348,11 +416,11 @@ function yearly(params) {
         savings_rate_trend: { direction: 'growing', avg_monthly_change_pct: 2.8 },
         core_expense_trend: { direction: 'declining', avg_monthly_change_pct: -1.4 },
       },
-      spending_balance: { core_share_pct: round((totalCore / all3) * 100, 1), fun_share_pct: round((totalFun / all3) * 100, 1), future_share_pct: round((totalFuture / all3) * 100, 1) },
+      spending_balance: { core_share_pct: round((totalCore / all3) * 100, 1), necessary_share_pct: round((totalNec / all3) * 100, 1), fun_share_pct: round((totalFun / all3) * 100, 1), future_share_pct: round((totalFuture / all3) * 100, 1) },
       months: months.map((m) => SHORT[m - 1]),
       monthly_income: per.map((p) => p.t.income), monthly_expense: per.map((p) => p.t.expense),
       monthly_saving: per.map((p) => p.t.saving), monthly_investment: per.map((p) => p.t.investment),
-      monthly_core_expense: core, monthly_fun_expense: fun, monthly_future_expense: future,
+      monthly_core_expense: core, monthly_necessary_expense: necessary, monthly_fun_expense: fun, monthly_future_expense: future,
       monthly_savings_rate: per.map((p) => p.t.savingsRate), monthly_investment_rate: per.map((p) => p.t.investmentRate),
       by_category: rec('expense'), core_categories: coreCats, income_by_category: rec('income'),
       expense_by_category: rec('expense'), saving_by_category: rec('saving'), investment_by_category: rec('investment'),
@@ -399,11 +467,43 @@ function transactions(params) {
   if (f('category_id')) txs = txs.filter((t) => f('category_id').split(',').map(Number).includes(t.category_id_fk));
   if (f('savings_fund_id')) txs = txs.filter((t) => t.savings_fund_id_fk === f('savings_fund_id'));
   if (f('category_type')) txs = txs.filter((t) => f('category_type').split(',').includes(typeOf(t)));
-  if (f('search')) txs = txs.filter((t) => (t.notes ?? '').toLowerCase().includes(f('search').toLowerCase()));
+  if (f('search')) txs = txs.filter((t) => `${t.merchant ?? ''} ${t.notes ?? ''}`.toLowerCase().includes(f('search').toLowerCase()));
+  if (f('merchant')) txs = txs.filter((t) => f('merchant').split(',').map(decodeURIComponent).includes(t.merchant));
   const offset = Number(f('offset') ?? 0);
   const limit = Number(f('limit') ?? 100);
   return { txs, page: txs.slice(offset, offset + limit) };
 }
+
+function merchant(params) {
+  const name = params.get('name');
+  const rows = TX.filter((t) => t.merchant === name && t.amount < 0);
+  const of = (y) => rows.filter((t) => t.date.startsWith(`${y}-`));
+  const spent = (txs) => -sum(txs.map((t) => t.counted_amount));
+  const average = (txs) => (txs.length ? round(spent(txs) / txs.length, 2) : null);
+  const year = of(TY);
+  const expenses = sum(TX.filter((t) => t.date.startsWith(`${TY}-`) && typeOf(t) === 'expense').map((t) => -t.counted_amount));
+  return ok({
+    data: {
+      name, year: TY, usual_category: catById.get(rows[0]?.category_id_fk)?.category_name ?? null,
+      spent: spent(year), share_of_spending: round((spent(year) / expenses) * 100, 1),
+      purchases: year.length, purchases_per_month: round(year.length / TM, 2),
+      average_purchase: average(year), average_purchase_last_year: average(of(TY - 1)),
+      months: Array.from({ length: TM }, (_, i) => ({ month: i + 1, amount: spent(year.filter((t) => inMonth(t, TY, i + 1))) })),
+      latest: rows.slice(0, 4),
+      aliases: name === 'Billa' ? ['BILLA PRAHA 6', 'Billa Prague 6, Prague'] : [],
+    },
+    base_currency: 'CZK',
+  });
+}
+
+const OLD_NOTES = [
+  ['Billa Prague 6, Prague', 'Billa', null, 14],
+  ['Alza - phone case', 'Alza', 'phone case', 1],
+  ['Alza - keyboard + cables', 'Alza', 'keyboard + cables', 1],
+  ['Nandej.cz Ski goggles', 'Nandej.cz', 'Ski goggles', 1],
+  ['Costa Cafe Hradcanska', 'Costa Coffee', 'Hradcanska', 3],
+  ['gift for grandma', null, 'gift for grandma', 1],
+].map(([note, merchantName, newNote, count]) => ({ note, merchant: merchantName, new_note: newNote, count }));
 
 const RECURRING = [
   ['r-salary', 'a-main', 1, null, 62000, 'monthly', 10, 'Salary', true],
@@ -443,7 +543,8 @@ function budget(params) {
   return ok({
     summary: {
       total_income: ti, total_expense: te, total_savings: ts, total_investments: tv, remaining_budget: ti - te - ts - tv,
-      actual_income: ai, actual_expense: ae, actual_savings: as, actual_investments: av, actual_remaining: round(ai - ae - as - av, 2),
+      actual_income: ai, actual_expense: ae, actual_savings: as, actual_investments: av,
+      actual_from_funds: 2500, actual_remaining: round(ai + 2500 - ae - as - av, 2),
     },
     income_rows: income, expense_rows: expense, savings_rows: savings, investment_rows: invest,
     unplanned_rows: [{ category_id: 7, name: 'Health', group: 'expense', actual_amount: actual([7]), transaction_count: txs.filter((t) => t.category_id_fk === 7).length }].filter((r) => r.actual_amount > 0),
@@ -485,19 +586,143 @@ const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', '
 }));
 
 // [ticker, quantity, avg price, current price, quote currency]; prices in the quote currency.
-const T212_POSITIONS = [
-  ['VWCEd_EQ', 42, 92.4, 106.2, 'EUR', 'VWCE', 'Vanguard FTSE All-World (Acc)'], ['CSPXl_EQ', 9, 474, 529.6, 'EUR', 'CSPX', 'iShares Core S&P 500 (Acc)'],
-  ['EUNLd_EQ', 18, 83.2, 91.6, 'EUR', 'EUNL', 'iShares Core MSCI World (Acc)'], ['IWDAa_EQ', 11, 86, 93.2, 'EUR', 'IWDA', 'iShares Core MSCI World (Acc)'],
-  ['AAPL_US_EQ', 6, 187.4, 218.3, 'USD', 'AAPL', 'Apple'], ['CEZp_EQ', 20, 1080, 1012, 'CZK', null, null],
+// key, name, pieces, value, paid, index it moves like, target %
+const HOLDINGS = [
+  ['t212:CSPX', 'iShares Core S&P 500', 9, 119160, 106650, 'sp500', 30],
+  ['t212:VWCE', 'Vanguard FTSE All-World', 42, 111510, 97020, 'all_world', 40],
+  ['t212:EUNL', 'iShares Core MSCI World', 18, 41220, 37440, 'world', 15],
+  ['t212:AAPL', 'Apple', 6, 30125, 25861, 'sp500', 5],
+  ['t212:IWDA', 'iShares Core MSCI World', 11, 25630, 23650, 'world', 5],
+  ['manual:h-cez', 'ČEZ', 20, 20240, 21600, 'europe', 5],
+].map(([key, name, quantity, value, cost, movesLike, target]) => ({
+  key, source: key.split(':')[0], name, ticker: key === 'manual:h-cez' ? 'CEZ' : key.split(':')[1], isin: null, quantity,
+  price: round(value / quantity, 2), value, cost, gain: value - cost, gain_pct: ((value - cost) / cost) * 100,
+  moves_like: movesLike, target_pct: target,
+}));
+
+// ---------------------------------------------------------------- shared costs
+
+const PEOPLE = [
+  ['p-tomas', 'Tomáš Novák'], ['p-klara', 'Klára'], ['p-petr', 'Petr'], ['p-jana', 'Jana'], ['p-martin', 'Martin'], ['p-eva', 'Eva'],
+].map(([person_id, person_name]) => ({ person_id, person_name }));
+
+const openCost = (id, person, direction, amount, date, label, notes, category, paid) => ({
+  shared_cost_id: id, person, direction, currency: 'CZK', amount, open_amount: amount, cost_date: date, label, notes,
+  category_id: category, transaction_id: paid ? `tx-${id}` : null, transaction_amount: paid,
+});
+const OPEN_COSTS = [
+  openCost('s-1', 'p-tomas', 'owed_to_me', 450, iso(TY, TM, 11), 'Pho Saigon', 'Dinner', 8, 900),
+  openCost('s-2', 'p-tomas', 'owed_to_me', 250, iso(TY, TM, 9), 'Cinema', 'Two tickets', 9, 500),
+  openCost('s-3', 'p-klara', 'owed_to_me', 1150, iso(TY, TM - 1, 28), 'Train to Brno', null, 6, 2300),
+  openCost('s-4', 'p-petr', 'i_owe', 320, iso(TY, TM, 3), 'Taxi home', null, null, null),
 ];
-const T212_RATE = { EUR: 25, USD: 23, CZK: 1 };
+
+function sharedBalances() {
+  return PEOPLE.flatMap((person) => {
+    const costs = OPEN_COSTS.filter((c) => c.person === person.person_id);
+    if (costs.length === 0) return [];
+    return [{
+      ...person, direction: costs[0].direction, currency: 'CZK', open_amount: sum(costs.map((c) => c.open_amount)),
+      cost_count: costs.length, oldest_date: costs.map((c) => c.cost_date).sort()[0], label: costs.length === 1 ? costs[0].label : '',
+    }];
+  });
+}
+
+const SHARED_OVERVIEW = {
+  people: PEOPLE,
+  totals: [{ currency: 'CZK', owed_to_me: 1850, people_owing: 2, i_owe: 320, people_owed: 1, paid_back_recently: 2400 }],
+  balances: sharedBalances(),
+  settled: PEOPLE.slice(3),
+  last_settled_on: iso(TY, TM, 2),
+};
+
+const sharedPerson = (person) => ({
+  ...person,
+  balances: sharedBalances().filter((b) => b.person_id === person.person_id),
+  open_costs: OPEN_COSTS.filter((c) => c.person === person.person_id),
+  history: person.person_id === 'p-tomas' ? [
+    { payback_id: 'b-1', direction: 'received', currency: 'CZK', amount: 380, paid_on: iso(TY, TM - 1, 20), transaction_id: 't-1', account_name: 'Main account', labels: ['Bowling'] },
+    { payback_id: 'b-2', direction: 'received', currency: 'CZK', amount: 600, paid_on: iso(TY, TM - 2, 14), transaction_id: null, account_name: null, labels: ['Groceries', 'Fuel'] },
+  ] : [],
+});
+
+const PAYMENT_DETAILS = { iban: 'CZ6508000000192000145399', payee_name: 'Demo User' };
+
+function paymentRequest(person) {
+  const amount = sharedBalances().find((b) => b.person_id === person.person_id)?.open_amount ?? 0;
+  const labels = OPEN_COSTS.filter((c) => c.person === person.person_id).map((c) => c.label).join(', ');
+  return {
+    ...person, amount, currency: 'CZK', payment_message: labels, payment_details: PAYMENT_DETAILS,
+    spayd: `SPD*1.0*ACC:${PAYMENT_DETAILS.iban}*AM:${amount.toFixed(2)}*CC:CZK*MSG:${labels.toUpperCase()}`,
+  };
+}
+
+/** Tomáš paying everything back at once: the only suggestion there is. */
+function paybackSuggestions(params) {
+  const costs = OPEN_COSTS.filter((c) => c.person === 'p-tomas');
+  return Number(params.get('amount')) === 700 ? [{ ...PEOPLE[0], currency: 'CZK', amount: 700, costs }] : [];
+}
+
+const taxLot = (bought_on, tax_free_from, quantity, unit_cost) =>
+  ({ bought_on, tax_free_from, tax_free: tax_free_from <= TODAY_ISO, quantity, unit_cost });
+const TAX_OVERVIEW = {
+  year: TY, limit: 100000, tax_rate: 0.15, sold: 38400, gain: 4100, taxed_gain: 0, purchases: 'complete',
+  next_tax_free: [
+    { date: '2026-11-09', ticker: 'VWCE', quantity: 10, value: 26550 },
+    { date: '2027-01-17', ticker: 'CSPX', quantity: 3, value: 39720 },
+    { date: '2027-06-13', ticker: 'VWCE', quantity: 12, value: 31860 },
+  ],
+  holdings: [
+    {
+      key: 't212:VWCEd_EQ', ticker: 'VWCE', name: 'Vanguard FTSE All-World (Acc)', price: 2655, value: 111510, purchases: 'complete',
+      lots: [
+        taxLot('2023-02-08', '2026-02-11', 12, 1950), taxLot('2023-11-06', '2026-11-09', 10, 2200),
+        taxLot('2024-06-10', '2027-06-13', 12, 2450), taxLot('2025-05-12', '2028-05-15', 8, 2777.5),
+      ],
+    },
+    {
+      key: 't212:CSPXl_EQ', ticker: 'CSPX', name: 'iShares Core S&P 500 (Acc)', price: 13240, value: 39720, purchases: 'complete',
+      lots: [taxLot('2024-01-12', '2027-01-17', 3, 11200)],
+    },
+  ],
+  t212: { available: true, connected: true, orders_error: null, reading: false },
+};
 
 // ---------------------------------------------------------------- router
 
 /** Returns the JSON body for a request, or undefined when the endpoint isn't mocked. */
+// Month-end levels of six made-up indexes that mostly move together, with dips in 2020 and 2022.
+function indexHistory() {
+  const random = rng(41);
+  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  // key: [monthly growth, own ups and downs, falls in 2008, 2020 and 2022, months back to even]
+  const indexes = {
+    all_world: [0.0062, 0.006, [0.5838, 0.27, 0.18], [70, 8.1, 14.2]],
+    world: [0.0066, 0.005, [0.5746, 0.27, 0.17], [70, 7.9, 13.6]],
+    sp500: [0.0085, 0.009, [0.5491, 0.26, 0.18], [54, 6.2, 15.1]],
+    europe: [0.0042, 0.014, [0.6299, 0.31, 0.22], [78, 12.4, 14.8]],
+    emerging: [0.0033, 0.024, [0.6525, 0.26, 0.24], [120, 9.5, 31.0]],
+    pacific: [0.0038, 0.015, [0.5488, 0.24, 0.2], [80, 8.8, 20.3]],
+  };
+  const months = Array.from({ length: (TY - 2015) * 12 + 10 }, (_, i) => `${2015 + Math.floor(i / 12)}-${pad((i % 12) + 1)}`);
+  const shared = months.map((month) => 0.032 * normal() + ({ '2020-02': -0.09, '2020-03': -0.11, '2020-04': 0.09, '2022-06': -0.07, '2022-09': -0.06 }[month] ?? 0));
+  const levels = Object.fromEntries(Object.entries(indexes).map(([key, [growth, own]]) => {
+    let level = 2000;
+    return [key, months.map((_, i) => +(level *= 1 + growth + shared[i] + own * normal()).toFixed(3))];
+  }));
+  const crashes = ['2008', '2020', '2022'].map((key, i) => ({
+    key, currency: i === 0 ? 'USD' : 'CZK',
+    falls: Object.fromEntries(Object.entries(indexes).map(([index, [, , falls, back]]) => [index, { fall: falls[i], months_to_recover: back[i] }])),
+  }));
+  return { currency: 'CZK', months, levels, crashes };
+}
+
 export function respond(method, path, params) {
   const p = path.replace(/\/+$/, '') || '/';
   if (method !== 'GET') return ok({ data: null });
+
+  const person = PEOPLE.find((x) => p.startsWith(`/shared-costs/people/${x.person_id}`));
+  if (person) return ok({ data: p.endsWith('/request') ? paymentRequest(person) : sharedPerson(person) });
 
   switch (p) {
     case '/health': return { status: 'ok' };
@@ -510,6 +735,7 @@ export function respond(method, path, params) {
     case '/tags': return ok({ data: TAGS, count: TAGS.length });
     case '/summary': return summary(params);
     case '/monthly/analytics': return monthly(params);
+    case '/monthly/forecast': return forecast(params);
     case '/yearly/analytics': return yearly(params);
     case '/yearly/emergency-fund': return emergency(params);
     case '/yearly/heatmap': return heatmap(params);
@@ -520,9 +746,10 @@ export function respond(method, path, params) {
       // Plain lowercase stands in for normalize_merchant: the fixture notes have no diacritics or noise.
       const byKey = new Map();
       for (const tx of TX) {
-        if (!tx.notes) continue;
-        const key = tx.notes.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
-        const e = byKey.get(key) ?? { key, text: tx.notes, count: 0, last_used: tx.date, categories: {}, accounts: {} };
+        const text = tx.merchant ?? tx.notes;
+        if (!text) continue;
+        const key = text.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+        const e = byKey.get(key) ?? { key, text, is_merchant: tx.merchant !== null, aliases: [], count: 0, last_used: tx.date, categories: {}, accounts: {} };
         e.count += 1;
         if (tx.date > e.last_used) e.last_used = tx.date;
         e.categories[tx.category_id_fk] = (e.categories[tx.category_id_fk] ?? 0) + 1;
@@ -541,12 +768,22 @@ export function respond(method, path, params) {
       }
       return ok({ count: txs.length, total_amount: round(sum(txs.map((t) => t.amount)), 2), base_currency: 'CZK', day_totals });
     }
+    case '/merchants': {
+      const counts = new Map();
+      for (const tx of TX) if (tx.merchant) counts.set(tx.merchant, (counts.get(tx.merchant) ?? 0) + 1);
+      return ok({ data: [...counts].sort().map(([name, count]) => ({ name, count, aliases: [] })), count: counts.size });
+    }
+    case '/merchants/detail': return merchant(params);
+    case '/merchants/old-notes': return ok({ data: OLD_NOTES, count: OLD_NOTES.length });
     case '/recurring': {
       const monthlyIncome = sum(RECURRING.filter((r) => r.amount > 0 && r.cadence === 'monthly').map((r) => r.amount));
       const monthlyExpense = sum(RECURRING.filter((r) => r.amount < 0 && r.cadence === 'monthly').map((r) => -r.amount)) + 400;
       return ok({ data: RECURRING, count: RECURRING.length, summary: { monthly_total: monthlyExpense, monthly_income: monthlyIncome, monthly_expense: monthlyExpense, annual_total: monthlyExpense * 12, base_currency: 'CZK' } });
     }
     case '/recurring/notifications': return ok({ data: [], count: 0, suggestions: [], matched_now: 0 });
+    case '/shared-costs': return ok({ data: SHARED_OVERVIEW });
+    case '/shared-costs/payment-details': return ok({ data: PAYMENT_DETAILS });
+    case '/shared-costs/payback-suggestions': return ok({ data: paybackSuggestions(params) });
     case '/dividends': return ok({
       data: {
         weighted_avg_yield: 3.1, annual_income: 9145, monthly_income: 762, portfolio_value: 295000,
@@ -558,68 +795,42 @@ export function respond(method, path, params) {
         ],
       },
     });
-    case '/trading212/connection': return ok({ data: { connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, last_sync_status: 'ok', account_currency: 'CZK' } });
-    case '/trading212/positions': {
-      const rows = T212_POSITIONS.map(([ticker, q, avg, price, ccy, short, name]) => {
-        const marketValue = round(q * price * T212_RATE[ccy], 2);
-        const pnl = round(q * (price - avg) * T212_RATE[ccy], 2);
+    case '/investments/index-history': return ok({ data: indexHistory() });
+    case '/investments': return ok({
+      data: {
+        currency: 'CZK', total_value: sum(HOLDINGS.map((h) => h.value)), cash: 0, total_cost: sum(HOLDINGS.map((h) => h.cost)), holdings: HOLDINGS,
+        t212: { available: true, connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, status: 'ok' },
+      },
+    });
+    case '/investments/performance': {
+      // A year with 5 000 Kč paid in every month: the portfolio ends up ~12 % against an index up ~10 %.
+      const last = 365;
+      const series = Array.from({ length: last + 1 }, (_, i) => {
+        const date = new Date(Date.UTC(TY, TM - 1, TD - last + i)).toISOString().slice(0, 10);
+        const deposits = 250000 + Math.floor((i / last) * 12) * 5000;
         return {
-          ticker, display_ticker: short ?? ticker.split('_')[0].replace(/[a-z]+$/, ''), instrument_name: name, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
-          market_value: marketValue, market_value_native: round(q * price, 2),
-          unrealised_pnl: pnl, unrealised_pnl_pct: (pnl / (marketValue - pnl)) * 100,
-          cost_basis: round(marketValue - pnl, 2), fx_impact: ccy === 'CZK' ? null : round(-pnl * 0.08, 2),
-        };
-      });
-      const total = sum(rows.map((r) => r.market_value));
-      const totalCost = sum(rows.map((r) => r.cost_basis));
-      return ok({ data: { positions: rows.map((r) => ({ ...r, weight_pct: round((r.market_value / total) * 100, 1), contribution_pct: round((r.unrealised_pnl / totalCost) * 100, 2) })), synced_at: `${TODAY_ISO}T07:30:00Z`, currency: 'CZK' } });
-    }
-    case '/trading212/history': {
-      const points = Array.from({ length: 90 }, (_, i) => {
-        const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
-        // Deposits of 10 000 Kč on days 25 and 55, each sitting as cash for two days before it's invested.
-        const deposits = 290000 + (i >= 25 ? 10000 : 0) + (i >= 55 ? 10000 : 0);
-        const cash = (i >= 25 && i < 27) || (i >= 55 && i < 57) ? 10000 : 0;
-        return {
-          snapshot_at: `${d.toISOString().slice(0, 10)}T07:30:00Z`,
-          total_value: round(296000 + i * 180 + deposits - 290000 + Math.sin(i / 6) * 4200, 2),
-          cash_value: cash,
-          net_deposits: deposits,
-        };
-      });
-      return ok({ data: { points, currency: 'CZK', net_deposits_total: 310000 } });
-    }
-    case '/trading212/metrics': {
-      // Same 90 days as /trading212/history: a portfolio up ~9 % against a benchmark up ~6 %.
-      const series = Array.from({ length: 90 }, (_, i) => {
-        const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
-        return {
-          date: d.toISOString().slice(0, 10),
-          value: round(296000 + i * 180 + Math.sin(i / 6) * 4200, 2),
-          twr_index: round(100 + i * 0.1 + Math.sin(i / 6) * 1.4, 4),
-          benchmark_index: round(100 + i * 0.065 + Math.sin(i / 9) * 1.1, 4),
+          date, cash: 0, net_deposits: deposits,
+          value: round(deposits + 12000 + (i / last) * 25885 + Math.sin(i / 20) * 2600 * (1 - i / last), 2),
+          twr_index: round(100 + (i / last) * 12.1 + Math.sin(i / 25) * 2.4 * (1 - i / last), 4),
+          benchmark_index: round(100 + (i / last) * 10.4 + Math.sin(i / 40) * 1.2 * (1 - i / last), 4),
         };
       });
       const income = Array.from({ length: 6 }, (_, i) => {
         const d = new Date(Date.UTC(TY, TM - 6 + i, 1));
-        return { month: d.toISOString().slice(0, 7), interest: round(140 + i * 12, 2), fees: i === 2 ? -45 : 0 };
+        return { month: d.toISOString().slice(0, 7), interest: 140 + i * 12, fees: i === 2 ? -45 : 0 };
       });
       return ok({
         data: {
-          currency: 'CZK', span: '3m', start_date: series[0].date, end_date: series[89].date, tracking_since: iso(TY - 1, TM, 1), years: [TY - 1],
-          value: 312040, net_deposits: 310000, total_gain: 2040, xirr_all_time: 0.0864, twr: 0.0912, twr_annualized: null,
-          span_days: 89, period_gain: 16040, max_drawdown: -0.0418, volatility: 0.1325, sharpe: 1.42, risk_free_rate: 0.04,
-          risk_samples: 64, risk_reliable: false, benchmark_key: 'all_world', benchmark_return: 0.0603,
-          benchmarks: [
-            { key: 'all_world', name: 'All-world', symbol: 'VT' }, { key: 'world', name: 'Developed world', symbol: 'URTH' },
-            { key: 'sp500', name: 'S&P 500', symbol: 'SPY' }, { key: 'europe', name: 'Europe', symbol: 'VGK' },
-            { key: 'emerging', name: 'Emerging markets', symbol: 'VWO' }, { key: 'pacific', name: 'Asia-Pacific', symbol: 'VPL' },
-          ],
-          gain_split: { price: 2450, fx: -620, realized: null, interest: 945, fees: -45, other: -690, total: 2040 },
+          currency: 'CZK', span: '1y', start_date: series[0].date, end_date: series[last].date, tracking_since: iso(TY - 2, TM, 1), years: [TY - 1, TY - 2],
+          value: 347885, net_deposits: 310000, total_gain: 37885, xirr_all_time: 0.086, twr: 0.121, twr_annualized: null,
+          span_days: last, period_gain: 25885, max_drawdown: -0.078, volatility: 0.133, sharpe: 0.61, risk_free_rate: 0.04,
+          risk_samples: 252, risk_reliable: true, benchmark_key: 'all_world', benchmark_return: 0.104, benchmarks: [],
+          gain_split: { price: 38395, fx: -1410, realized: null, interest: 945, fees: -45, other: 0, total: 37885 },
           income, interest_total: 945, fees_total: -45, series,
         },
       });
     }
+    case '/investments/tax/overview': return ok({ data: TAX_OVERVIEW });
     case '/statement-import/batches': return ok({
       data: [{ import_batch_id_pk: 'b-1', account_id_fk: 'a-main', file_name: 'statement-september.csv', preset: 'Generic CSV', mapping_json: null, row_count: 64, date_from: iso(TY, TM - 1 || 1, 1), date_to: iso(TY, TM - 1 || 1, 28), created_at: `${iso(TY, TM, 2)}T18:00:00Z` }],
     });

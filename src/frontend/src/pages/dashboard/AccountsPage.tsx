@@ -41,11 +41,11 @@ import { ValueLineChart } from '@/components/data/ValueLineChart';
 import {
   getDateRange,
   NET_WORTH_RANGES,
-  pluralKey,
   sortAccounts,
   sumBase,
   type NetWorthRange,
 } from './accounts/helpers';
+import { pluralKey } from '@/lib/i18n/plural';
 
 const ACCOUNT_TYPES = ['cash', 'checking', 'credit', 'investment', 'savings'];
 const CURRENCIES = ['AUD', 'CAD', 'CHF', 'CZK', 'EUR', 'GBP', 'PLN', 'USD'];
@@ -227,10 +227,6 @@ export default function AccountsPage() {
     },
     onSettled: optimisticDelete.onSettled,
   });
-
-  const handleDelete = (accountId: string) => {
-    deleteMutation.mutate(accountId);
-  };
 
   const createMutation = useMutation({
     mutationFn: accountsApi.create,

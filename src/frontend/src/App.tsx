@@ -4,11 +4,25 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { lazy, Suspense, useEffect } from "react";
 import type { ReactNode } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { AuthProvider, RequireAuth } from "@/contexts/AuthContext";
 import { UserProvider } from "@/contexts/UserContext";
 import { PrivacyModeProvider } from "@/contexts/PrivacyContext";
-import { AnalyticsSkeleton, BudgetMakerSkeleton, DashboardSkeleton, MonthlyAnalyticsSkeleton, OverviewSkeleton } from "@/components/skeletons";
+import {
+  AnalyticsSkeleton,
+  BudgetMakerSkeleton,
+  ListSkeleton,
+  MonthlyAnalyticsSkeleton,
+  OverviewSkeleton,
+  PageSkeleton,
+  SectionsSkeleton,
+} from "@/components/skeletons";
+import { AccountsSkeleton } from "@/pages/dashboard/accounts/AccountsSkeleton";
+import { FundsSkeleton } from "@/pages/dashboard/funds/FundsSkeleton";
+import { PersonSkeleton, SharedCostsSkeleton } from "@/pages/dashboard/shared-costs/SharedCostsSkeleton";
+import { InvestmentsSkeleton } from "@/pages/dashboard/investments/InvestmentsSkeleton";
+import { Trading212Redirect } from "@/pages/dashboard/investments/Trading212Redirect";
+import { INVESTMENTS_PATH } from "@/components/layout/nav-config";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -35,6 +49,8 @@ const ChangelogPage = lazy(() => import("./pages/ChangelogPage"));
 
 // Dashboard
 const DashboardOverview = lazy(() => import("./pages/dashboard/DashboardOverview"));
+const MerchantPage = lazy(() => import("./pages/dashboard/MerchantPage"));
+const SortNotesPage = lazy(() => import("./pages/dashboard/SortNotesPage"));
 const TransactionsPage = lazy(() => import("./pages/dashboard/TransactionsPage"));
 const AccountsPage = lazy(() => import("./pages/dashboard/AccountsPage"));
 const CategoriesPage = lazy(() => import("./pages/dashboard/CategoriesPage"));
@@ -44,7 +60,6 @@ const MonthlyAnalyticsPage = lazy(() => import("./pages/dashboard/analytics/Mont
 const YearlyAnalyticsPage = lazy(() => import("./pages/dashboard/analytics/YearlyAnalyticsPage"));
 const EmergencyFundPage = lazy(() => import("./pages/dashboard/analytics/EmergencyFundPage"));
 const BudgetMaker = lazy(() => import("./pages/dashboard/BudgetMaker"));
-const InvestingCalculator = lazy(() => import("./pages/dashboard/InvestingCalculator"));
 const DividendCalculator = lazy(() => import("./pages/dashboard/DividendCalculator"));
 const RecurringPage = lazy(() => import("./pages/dashboard/RecurringPage"));
 const ScreenshotImportPage = lazy(() => import("./pages/dashboard/ScreenshotImportPage"));
@@ -52,7 +67,9 @@ const StatementImportPage = lazy(() => import("./pages/dashboard/StatementImport
 const ImportPage = lazy(() => import("./pages/dashboard/ImportPage"));
 const AiImportPage = lazy(() => import("./pages/dashboard/AiImportPage"));
 const ImportsHistoryPage = lazy(() => import("./pages/dashboard/ImportsHistoryPage"));
-const Trading212Page = lazy(() => import("./pages/dashboard/Trading212Page"));
+const SharedCostsPage = lazy(() => import("./pages/dashboard/SharedCostsPage"));
+const SharedCostPersonPage = lazy(() => import("./pages/dashboard/SharedCostPersonPage"));
+const InvestmentsPage = lazy(() => import("./pages/dashboard/investments/InvestmentsPage"));
 const CashFlowPage = lazy(() => import("./pages/dashboard/analytics/CashFlowPage"));
 
 const STALE_TIME: number = 1000 * 60 * 5; // 5 minutes
@@ -76,6 +93,9 @@ const PageFallback = () => (
 const withSuspense = (element: ReactNode, fallback: ReactNode = <PageFallback />) => (
   <Suspense fallback={fallback}>{element}</Suspense>
 );
+
+/** Dashboard pages: the title and the page's own loading placeholder show while its code loads. */
+const withPage = (element: ReactNode, skeleton: ReactNode) => withSuspense(element, <PageSkeleton>{skeleton}</PageSkeleton>);
 
 /**
  * Detects Supabase OAuth hash fragments (e.g. #access_token=...)
@@ -136,26 +156,32 @@ const AppContent = () => {
                 }
               >
                 {/* Routes living under the /dashboard/{...} */}
-                <Route index element={withSuspense(<DashboardOverview />, <OverviewSkeleton />)} />
-                <Route path="transactions" element={withSuspense(<TransactionsPage />, <DashboardSkeleton />)} />
-                <Route path="recurring" element={withSuspense(<RecurringPage />, <DashboardSkeleton />)} />
-                <Route path="accounts" element={withSuspense(<AccountsPage />, <DashboardSkeleton />)} />
-                <Route path="categories" element={withSuspense(<CategoriesPage />, <DashboardSkeleton />)} />
-                <Route path="funds" element={withSuspense(<FundsPage />, <DashboardSkeleton />)} />
-                <Route path="profile" element={withSuspense(<ProfilePage />, <DashboardSkeleton />)} />
-                <Route path="analytics/monthly" element={withSuspense(<MonthlyAnalyticsPage />, <MonthlyAnalyticsSkeleton />)} />
-                <Route path="analytics/yearly" element={withSuspense(<YearlyAnalyticsPage />, <AnalyticsSkeleton />)} />
-                <Route path="analytics/emergency-fund" element={withSuspense(<EmergencyFundPage />, <AnalyticsSkeleton />)} />
-                <Route path="analytics/cashflow" element={withSuspense(<CashFlowPage />, <AnalyticsSkeleton />)} />
-                <Route path="budget-maker" element={withSuspense(<BudgetMaker />, <BudgetMakerSkeleton />)} />
-                <Route path="investing-calculator" element={withSuspense(<InvestingCalculator />, <DashboardSkeleton />)} />
-                <Route path="dividend-calculator" element={withSuspense(<DividendCalculator />, <DashboardSkeleton />)} />
-                <Route path="import" element={withSuspense(<ImportPage />, <DashboardSkeleton />)} />
-                <Route path="import/ai" element={withSuspense(<AiImportPage />, <DashboardSkeleton />)} />
-                <Route path="import/history" element={withSuspense(<ImportsHistoryPage />, <DashboardSkeleton />)} />
-                <Route path="import/screenshot" element={withSuspense(<ScreenshotImportPage />, <DashboardSkeleton />)} />
-                <Route path="import/statement" element={withSuspense(<StatementImportPage />, <DashboardSkeleton />)} />
-                <Route path="trading212" element={withSuspense(<Trading212Page />, <DashboardSkeleton />)} />
+                <Route index element={withPage(<DashboardOverview />, <div className="mt-10"><OverviewSkeleton /></div>)} />
+                <Route path="transactions" element={withPage(<TransactionsPage />, <ListSkeleton />)} />
+                <Route path="merchants/sort" element={withPage(<SortNotesPage />, <ListSkeleton />)} />
+                <Route path="merchants/:name" element={withPage(<MerchantPage />, <ListSkeleton figures />)} />
+                <Route path="recurring" element={withPage(<RecurringPage />, <ListSkeleton figures />)} />
+                <Route path="shared-costs" element={withPage(<SharedCostsPage />, <SharedCostsSkeleton />)} />
+                <Route path="shared-costs/:personId" element={withPage(<SharedCostPersonPage />, <PersonSkeleton />)} />
+                <Route path="accounts" element={withPage(<AccountsPage />, <div className="mt-10"><AccountsSkeleton /></div>)} />
+                <Route path="categories" element={withPage(<CategoriesPage />, <ListSkeleton />)} />
+                <Route path="funds" element={withPage(<FundsPage />, <div className="mt-10"><FundsSkeleton /></div>)} />
+                <Route path="profile" element={withPage(<ProfilePage />, <SectionsSkeleton />)} />
+                <Route path="analytics/monthly" element={withPage(<MonthlyAnalyticsPage />, <div className="mt-10"><MonthlyAnalyticsSkeleton /></div>)} />
+                <Route path="analytics/yearly" element={withPage(<YearlyAnalyticsPage />, <AnalyticsSkeleton />)} />
+                <Route path="analytics/emergency-fund" element={withPage(<EmergencyFundPage />, <AnalyticsSkeleton />)} />
+                <Route path="analytics/cashflow" element={withPage(<CashFlowPage />, <AnalyticsSkeleton />)} />
+                <Route path="budget-maker" element={withPage(<BudgetMaker />, <BudgetMakerSkeleton />)} />
+                <Route path="dividend-calculator" element={withPage(<DividendCalculator />, <AnalyticsSkeleton />)} />
+                <Route path="import" element={withPage(<ImportPage />, <SectionsSkeleton />)} />
+                <Route path="import/ai" element={withPage(<AiImportPage />, <SectionsSkeleton />)} />
+                <Route path="import/history" element={withPage(<ImportsHistoryPage />, <ListSkeleton />)} />
+                <Route path="import/screenshot" element={withPage(<ScreenshotImportPage />, <SectionsSkeleton />)} />
+                <Route path="import/statement" element={withPage(<StatementImportPage />, <SectionsSkeleton />)} />
+                <Route path="investments" element={withSuspense(<InvestmentsPage />, <InvestmentsSkeleton />)} />
+                {/* Addresses of the two pages Investments took over; bookmarks and old links keep working. */}
+                <Route path="trading212" element={<Trading212Redirect />} />
+                <Route path="investing-calculator" element={<Navigate to={`${INVESTMENTS_PATH}?tab=forecast`} replace />} />
               </Route>
 
               {/* Catch-all */}

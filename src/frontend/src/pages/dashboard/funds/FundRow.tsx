@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { interpolate } from '@/components/data/interpolate';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { useUser } from '@/contexts/user-context';

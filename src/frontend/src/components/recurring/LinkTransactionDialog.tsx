@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
 import { RECURRING_NOTIFICATIONS_KEY } from '@/hooks/use-recurring-notifications';
 import { useUser } from '@/contexts/user-context';
+import { transactionTitle } from '@/pages/dashboard/transactions/helpers';
 
 interface Props {
   template: Recurring | null;
@@ -24,7 +25,7 @@ interface Props {
  * "Link a transaction": the user picks which existing transaction is this template's current
  * occurrence. Lists unlinked transactions going the same way around the occurrence, best match
  * first, with what each one matched on. Linking moves the template on to its next occurrence and,
- * when the template has no keyword yet, offers one taken from the transaction's notes.
+ * when the template has no keyword yet, offers one taken from the transaction's merchant or notes.
  */
 export function LinkTransactionDialog({ template, name, onOpenChange }: Props) {
   const { t, formatDate, currency: userCurrency } = useUser();
@@ -116,7 +117,8 @@ export function LinkTransactionDialog({ template, name, onOpenChange }: Props) {
               const account = accounts.find(a => a.accounts_id_pk === tx.account_id_fk);
               const category = categories.find(cat => cat.categories_id_pk === tx.category_id_fk)?.category_name;
               const amount = Number(tx.amount);
-              const title = tx.notes || category || '—';
+              const name = transactionTitle(tx);
+              const title = name || category || '—';
               const busy = link.isPending && link.variables === tx.id_pk;
               return (
                 <li key={tx.id_pk}>
@@ -129,7 +131,7 @@ export function LinkTransactionDialog({ template, name, onOpenChange }: Props) {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[0.9375rem]">{title}</div>
                       <div className="truncate text-[0.8125rem] text-muted-foreground">
-                        {[day(tx.date), tx.notes ? category : null, account?.account_name].filter(Boolean).join(' · ')}
+                        {[day(tx.date), name ? category : null, account?.account_name].filter(Boolean).join(' · ')}
                       </div>
                       {c.score > 0 && (
                         <div className="truncate text-[0.75rem] text-primary">{signals(c)}</div>

@@ -93,29 +93,17 @@ export function formatMoneyWhole(amount: number, currency: string): string {
   return formatMoneyParts(amount, currency, 0).map((part) => part.value).join('');
 }
 
+/** formatMoney with decimals only when there are any, for amounts inside a sentence. */
+export function formatMoneyShort(amount: number, currency: string): string {
+  return Number.isInteger(amount) ? formatMoneyWhole(amount, currency) : formatMoney(amount, currency);
+}
+
 /**
- * formatMoney for an amount whose currency comes from outside the app's own set — a broker
- * position's quote currency, which is whatever its listing venue uses.
- *
- * Two things formatMoney can't survive here: a code Intl has no entry for (Trading212 quotes
- * LSE lines as "GBX", pence, which `style: 'currency'` rejects) and a null code, meaning the
- * currency genuinely isn't known. Both degrade to the bare number — plus the raw code when
- * there is one — rather than throwing inside a table row.
+ * One end of a range ("8 900 to 10 900"): the currency symbol is left out where it would follow
+ * the number, and kept where it comes first ("$890 to $1,090").
  */
-export function formatMoneyForeign(amount: number, currency?: string | null): string {
-  if (currency) {
-    try {
-      return formatMoney(amount, currency);
-    } catch {
-      // Unknown to Intl — fall through to the bare-number form below.
-    }
-  }
-
-  const locale = (currency && CURRENCY_LOCALE[currency]) || 'en-US';
-  const number = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount);
-
-  return currency ? `${number} ${currency}` : number;
+export function formatMoneyBare(amount: number, currency: string): string {
+  const parts = formatMoneyParts(amount, currency, 0);
+  if (parts[parts.length - 1]?.type !== 'currency') return formatMoneyWhole(amount, currency);
+  return parts.slice(0, -1).map((part) => part.value).join('').trim();
 }

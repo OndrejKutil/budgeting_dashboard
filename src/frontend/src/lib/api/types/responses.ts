@@ -14,6 +14,7 @@ import type {
     SavingsFund,
     SummaryData,
     MonthlyAnalytics,
+    SpendingForecastData,
     YearlyAnalyticsData,
     EmergencyFundData,
     DailySpendingData,
@@ -27,9 +28,6 @@ import type {
     RecurringSummary,
     NetWorthTimeline,
     T212Connection,
-    T212History,
-    T212Metrics,
-    T212Positions,
     StatementPreviewData,
     StatementCommitData,
     ImportBatchData,
@@ -234,6 +232,15 @@ export interface MonthlyAnalyticsResponse {
 }
 
 /**
+ * Spending forecast response; data is null for any month but the current one
+ */
+export interface SpendingForecastResponse {
+    data: SpendingForecastData | null;
+    success: boolean;
+    message: string;
+}
+
+/**
  * Yearly analytics response
  */
 export interface YearlyAnalyticsResponse {
@@ -291,6 +298,8 @@ export interface BudgetSummaryResponse {
     actual_expense?: number | null;
     actual_savings?: number | null;
     actual_investments?: number | null;
+    /** Withdrawn from savings funds; kept out of actual_income. */
+    actual_from_funds?: number | null;
     actual_remaining?: number | null;
 }
 
@@ -477,24 +486,6 @@ export interface T212ConnectionSuccessResponse {
     success: boolean;
     message: string;
     data: T212Connection | null;
-}
-
-export interface T212PositionsResponse {
-    data: T212Positions;
-    success: boolean;
-    message: string;
-}
-
-export interface T212HistoryResponse {
-    data: T212History;
-    success: boolean;
-    message: string;
-}
-
-export interface T212MetricsResponse {
-    data: T212Metrics;
-    success: boolean;
-    message: string;
 }
 
 // ================================================================================================

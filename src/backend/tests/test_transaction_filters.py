@@ -187,7 +187,21 @@ def test_scalar_filters_are_untouched_by_multi_support():
     query = apply(min_amount=10.0, max_amount=20.0, search="coffee")
     assert ("gte", "amount", 10.0) in query.calls
     assert ("lte", "amount", 20.0) in query.calls
-    assert ("ilike", "notes", "%coffee%") in query.calls
+
+
+def test_search_looks_at_merchant_and_notes():
+    query = apply(search="coffee")
+    assert ("or_", 'merchant.ilike."%coffee%",notes.ilike."%coffee%"') in query.calls
+
+
+def test_search_text_is_not_read_as_filter_syntax():
+    query = apply(search='a,b).or("')
+    assert ("or_", 'merchant.ilike."%a,b).or(\\"%",notes.ilike."%a,b).or(\\"%"') in query.calls
+
+
+def test_merchant_names_may_contain_commas_and_percent_signs():
+    query = apply(merchant="Billa,Caf%C3%A9%2C%20Bar,100%25")
+    assert ("in_", "merchant", ["Billa", "Café, Bar", "100%"]) in query.calls
 
 
 # ================================================================================================

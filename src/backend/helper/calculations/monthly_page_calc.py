@@ -5,7 +5,6 @@ import logging
 from datetime import date
 from typing import cast
 
-# from data.database import get_db_client # Moved inside function
 import polars as pl
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field
@@ -25,6 +24,7 @@ from ...schemas.base import (
 
 # The six-month window, the first-transaction rule and the paged fetch are shared with the
 # Overview so both pages agree on what the "six-month average" means.
+from ..columns import FUND_WITHDRAWAL_CATEGORY
 from .summary_calc import (
     _average_window_months,
     _fetch_first_transaction_date,
@@ -177,7 +177,7 @@ def _calculate_monthly_totals(df: pl.DataFrame) -> MonthlyTotals:
     income_df = df.filter(pl.col('category_type') == 'income')
     total_income = income_df.select(pl.col('amount').sum()).item() or 0.0
     
-    savings_fund_income = income_df.filter(pl.col('category_name') == 'Savings Funds Withdrawal').select(pl.col('amount').sum()).item() or 0.0
+    savings_fund_income = income_df.filter(pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY).select(pl.col('amount').sum()).item() or 0.0
     total_income_wo_savings_funds = total_income - savings_fund_income
 
     # Expenses, savings, investments (absolute)

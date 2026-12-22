@@ -9,6 +9,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { BudgetMakerSkeleton } from '@/components/skeletons';
 import {
     Select,
@@ -466,11 +467,7 @@ export default function BudgetMaker() {
             </div>
 
             {error && !ready ? (
-                <div role="alert" className="flex min-h-[20rem] flex-col items-center justify-center gap-4 text-center">
-                    <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-                    <p className="text-sm text-muted-foreground">{t('pages.budgetMaker.loadFailed')}</p>
-                    <Button variant="outline" onClick={() => refetch()}>{t('common.retry')}</Button>
-                </div>
+                <QueryErrorState title={t('pages.budgetMaker.loadFailed')} error={error} fallback={t('common.unknownError')} onRetry={() => refetch()} />
             ) : isLoading || !ready ? (
                 <BudgetMakerSkeleton />
             ) : (
@@ -514,6 +511,7 @@ export default function BudgetMaker() {
                                 unplanned={unplanned[group]}
                                 fixed={fixed[group]}
                                 totalIncome={totalIncome}
+                                fromFunds={group === 'income' ? num(s?.actual_from_funds) : 0}
                                 categories={categories}
                                 tags={tags}
                                 funds={funds}

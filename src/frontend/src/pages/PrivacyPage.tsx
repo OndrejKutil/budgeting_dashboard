@@ -40,7 +40,7 @@ export default function PrivacyPage() {
                   <li>Name (optional, for profile personalization)</li>
                   <li>Authentication credentials (securely hashed via our auth provider)</li>
                   <li>Basic OAuth profile information when you choose to sign in with a provider such as Google or GitHub</li>
-                  <li>Financial data you actively input, including transactions, accounts, categories, savings funds, budgets, and dividend portfolio settings</li>
+                  <li>Financial data you actively input, including transactions, accounts, categories, savings funds, budgets, investments you type in, and dividend portfolio settings</li>
                   <li>Profile preferences such as currency, language, theme, and privacy-mode display preference</li>
                   <li>If you connect Trading212: your Trading212 API key and secret (encrypted at rest) and the portfolio positions and values synced from it</li>
                   <li>Technical account metadata such as account creation time, last sign-in time, and linked identity provider records</li>
@@ -85,7 +85,7 @@ export default function PrivacyPage() {
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm">
                   <li>The screenshot you upload, and then the transactions read from it (merchants, amounts, dates) as text for a second matching step</li>
                   <li>The names of your categories, accounts, savings funds and tags, with basic details such as category type and account type and currency, so the result can be matched to them</li>
-                  <li>A few of your past transaction notes that resemble the merchants found, so they are categorised the way you did before</li>
+                  <li>A few of your past merchants and transaction notes that resemble the merchants found, so they are categorised the way you did before</li>
                   <li>Any instructions you type into the import form</li>
                 </ul>
                 <p className="mt-2">

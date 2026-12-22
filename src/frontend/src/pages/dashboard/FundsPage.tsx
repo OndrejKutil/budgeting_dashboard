@@ -43,7 +43,6 @@ import {
   FUND_SORT_KEYS,
   FUND_SORT_LABELS,
   FUND_SORT_STORAGE_KEY,
-  countKey,
   hasTarget,
   isZero,
   progressOf,
@@ -52,6 +51,7 @@ import {
   sortFunds,
   type FundSortKey,
 } from './funds/helpers';
+import { pluralKey } from '@/lib/i18n/plural';
 
 export default function FundsPage() {
   const { formatNumber, t, locale, currency } = useUser();
@@ -289,7 +289,7 @@ export default function FundsPage() {
       label: t('pages.funds.savedAcross'),
       value: totalCurrent,
       parts: parts(totalCurrent),
-      note: t(countKey(locale, activeFunds.length, 'pages.funds.inFunds'), { count: formatNumber(activeFunds.length) }),
+      note: t(pluralKey(locale, activeFunds.length, 'pages.funds.inFunds'), { count: formatNumber(activeFunds.length) }),
     },
     {
       key: 'flow',
@@ -306,7 +306,7 @@ export default function FundsPage() {
             label: t('pages.funds.goals'),
             value: totalTarget,
             parts: parts(totalTarget),
-            note: t(countKey(locale, targetedFunds.length, 'pages.funds.goalsReached'), {
+            note: t(pluralKey(locale, targetedFunds.length, 'pages.funds.goalsReached'), {
               percent: targetPercent ?? '',
               count: formatNumber(targetedFunds.length),
             }),

@@ -9,6 +9,10 @@ Currency: every figure is in the display currency. Daily values and cash flows a
 at the FX rate of their own day (FxHistory), so a view in another currency than the account's
 shows that currency's experience, FX move included. Current-state figures (today's value, the
 positions' cost and FX impact) use today's rate.
+
+Holdings typed in by hand can be added on top (`manual`). They change the figures only from the day
+they were added, as money moved in at that day's value; without them every number is Trading 212's
+alone.
 """
 
 import bisect
@@ -18,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 from . import portfolio_metrics as pm
 from .columns import T212_CASH_FLOWS_COLUMNS, T212_POSITIONS_COLUMNS, T212_VALUE_HISTORY_COLUMNS
+from .manual_holdings import ManualPortfolio
 from .market_data import BENCHMARKS, Benchmark, FxHistory
 from .trading212_cash_flows import net_amount
 
@@ -92,6 +97,7 @@ def compute_metrics(
     benchmark: Benchmark | None,
     benchmark_prices: list[tuple[datetime.date, float]],
     today: datetime.date | None = None,
+    manual: ManualPortfolio | None = None,
 ) -> dict:
     zone = ZoneInfo(tz)
     today = today or datetime.datetime.now(zone).date()
@@ -134,27 +140,67 @@ def compute_metrics(
         latest_value = float(latest_row[T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value]) * fx.rate(
             latest_row.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value), currency, today
         )
+    if manual is not None:
+        latest_value = (latest_value or 0.0) + manual.value_on(today)
+
+    # Every day the chart has: Trading 212's snapshots, plus the days before the first and after the
+    # last of them on which only typed-in holdings can move.
+    snapshots = {day: (at, row) for day, at, row in daily}
+    synced_from = daily[0][0] if daily else None
+    synced_to = daily[-1][0] if daily else None
+    all_days = sorted(snapshots)
+    if manual is not None and (first_day := manual.first_day) is not None:
+        manual_days = (first_day + datetime.timedelta(days=i) for i in range((today - first_day).days + 1))
+        all_days = sorted(snapshots.keys() | {
+            day for day in manual_days
+            if synced_from is None or synced_to is None or day < synced_from or day > synced_to
+        })
+
+    def synced_value(day: datetime.date) -> float:
+        if synced_from is None or latest_row is None or day < synced_from:
+            return 0.0
+        return value_of(day, snapshots[day][1] if day in snapshots else latest_row)
+
+    def moment(day: datetime.date) -> datetime.datetime:
+        if day in snapshots:
+            return snapshots[day][0]
+        return datetime.datetime.combine(day, datetime.time.max, tzinfo=zone)
 
     # --- All-time money figures -----------------------------------------------------------------
-    net_deposits = sum(amount for _, amount in flows) if cash_flows_complete else None
+    payments = manual.payments() if manual is not None else []
+    net_deposits = sum(amount for _, amount in [*flows, *payments]) if cash_flows_complete else None
     total_gain = latest_value - net_deposits if latest_value is not None and net_deposits is not None else None
     xirr_all_time = None
-    if cash_flows_complete and latest_value is not None and flows:
+    if cash_flows_complete and latest_value is not None and (flows or payments):
         xirr_flows = [(at.astimezone(zone).date(), -amount) for at, amount in flows]
+        xirr_flows += [(day, -amount) for day, amount in payments]
         xirr_flows.append((today, latest_value))
         xirr_all_time = pm.xirr(xirr_flows)
 
     # --- Span: TWR, drawdown, risk ---------------------------------------------------------------
     start = span_start(span, today, span_days)
     end = span_end(span)
-    in_span = [item for item in daily if (start is None or item[0] >= start) and (end is None or item[0] <= end)]
-    days = [day for day, _, _ in in_span]
-    times = [at for _, at, _ in in_span]
-    values = [value_of(day, row) for day, _, row in in_span]
+    days = [day for day in all_days if (start is None or day >= start) and (end is None or day <= end)]
+    times = [moment(day) for day in days]
+    values = [synced_value(day) for day in days]
     span_flows = pm.bucket_flows(times, flows) if cash_flows_complete else [0.0] * len(values)
+    if manual is not None:
+        for i, day in enumerate(days):
+            # Around typed-in holdings, Trading 212 can join later: its first value is money moved in.
+            if day == synced_from:
+                span_flows[i] = values[i]
+            elif day not in snapshots:
+                span_flows[i] = 0.0
+            if i > 0:
+                span_flows[i] += manual.moved_in(days[i - 1], day)
+            values[i] += manual.value_on(day)
     index = pm.twr_index(values, span_flows)
     returns = pm.daily_returns(values, span_flows)
-    risk_returns = pm.weekday_returns(days, returns)
+    # Typed-in prices change only when the user enters one, which says nothing about daily swings, so
+    # risk is measured on days with synced prices only.
+    risk_returns = pm.weekday_returns(
+        days, [r if day in snapshots and day != synced_from else None for day, r in zip(days[1:], returns, strict=False)]
+    )
     twr = pm.total_return(index)
     span_length = (days[-1] - days[0]).days if len(days) >= 2 else 0
     period_gain = (values[-1] - values[0] - sum(span_flows[1:])) if len(values) >= 2 else None
@@ -193,6 +239,14 @@ def compute_metrics(
             fx_value = float(fx_impact) * rate if fx_impact is not None else 0.0
             price += pnl - fx_value
             fx_part += fx_value
+        if manual is not None:
+            has_cost = has_cost or not position_rows
+            for holding in manual.holdings:
+                current = manual.now(holding, today)
+                # While Trading 212's FX part is unknown, theirs isn't shown apart either.
+                fx_value = current.fx_gain if has_cost else 0.0
+                price += current.value - current.cost - fx_value
+                fx_part += fx_value
         realized = None
         if latest_row is not None and latest_row.get(T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value) is not None:
             realized = float(latest_row[T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value]) * fx.rate(
@@ -211,12 +265,28 @@ def compute_metrics(
         }
 
     # --- Series for the chart ---------------------------------------------------------------------
+    deposited_by_day: list[float | None] = [None] * len(days)
+    if cash_flows_complete:
+        for i, day in enumerate(days):
+            deposited = 0.0
+            if synced_from is not None and day >= synced_from:
+                deposited = sum(amount for at, amount in flows if at <= times[i])
+            deposited_by_day[i] = deposited + (manual.paid_by(day) if manual is not None else 0.0)
+
+    def cash_on(day: datetime.date) -> float | None:
+        cash = snapshots[day][1].get(T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value) if day in snapshots else None
+        if cash is None:
+            return None
+        return float(cash) * fx.rate(snapshots[day][1].get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value), currency, day)
+
     series = [
         {
             "date": day.isoformat(),
             "value": value,
             "twr_index": idx,
             "benchmark_index": benchmark_series[i] if benchmark_series else None,
+            "net_deposits": deposited_by_day[i],
+            "cash": cash_on(day),
         }
         for i, (day, value, idx) in enumerate(zip(days, values, index, strict=False))
     ]
@@ -232,9 +302,9 @@ def compute_metrics(
         "span": span,
         "start_date": days[0].isoformat() if days else None,
         "end_date": days[-1].isoformat() if days else None,
-        "tracking_since": daily[0][0].isoformat() if daily else None,
+        "tracking_since": all_days[0].isoformat() if all_days else None,
         # Past calendar years with any value history, newest first: the year picks the UI offers.
-        "years": sorted({day.year for day, _, _ in daily if day.year < today.year}, reverse=True),
+        "years": sorted({day.year for day in all_days if day.year < today.year}, reverse=True),
         "value": latest_value,
         "net_deposits": net_deposits,
         "total_gain": total_gain,

@@ -83,6 +83,15 @@ export interface Tag {
     tag_name: string;
 }
 
+/** What one person owes the user for one transaction. */
+export interface SharedPart {
+    person_id: string;
+    person_name: string;
+    amount: number;
+    /** What of it isn't paid back yet. */
+    open_amount: number;
+}
+
 /**
  * Individual transaction record
  * Matches backend TransactionData schema
@@ -99,6 +108,17 @@ export interface Transaction {
     savings_fund_id_fk: string | null;
     import_batch_id_fk?: string | null;
     tags?: Tag[];
+    /** Who was paid, apart from the note. */
+    merchant?: string | null;
+    /** On a fund withdrawal: the purchase it paid for. */
+    linked_transaction_id_fk?: string | null;
+    /** On a fund withdrawal: the merchant (or note) of the purchase it paid for. */
+    linked_purchase?: string | null;
+    /** On a purchase: the fund whose withdrawal paid for it. */
+    paid_from_fund_id?: string | null;
+    /** The user's own part (amount without what others owe or paid back). */
+    counted_amount?: number | null;
+    shared_parts?: SharedPart[] | null;
 }
 
 // ================================================================================================
@@ -292,6 +312,63 @@ export interface RunRateForecast {
 }
 
 /**
+ * Expected spending of one expense category at the end of the month. `kind`: nothing more to
+ * come, a known amount still to come, an estimate with a range, or (too little history) the
+ * plain average.
+ */
+export interface ForecastCategory {
+    category: string;
+    spent: number;
+    expected: number;
+    low: number;
+    high: number;
+    usual: number;
+    kind: 'done' | 'fixed' | 'range' | 'average';
+}
+
+/**
+ * Expected spending by the end of the month. The daily series are running totals: spent for days
+ * 1..today, expected/low/high from today to the last day, usual for every day.
+ */
+export interface SpendingForecast {
+    spent: number;
+    expected: number;
+    low: number;
+    high: number;
+    usual: number;
+    daily_spent: number[];
+    daily_expected: number[];
+    daily_low: number[];
+    daily_high: number[];
+    daily_usual: number[];
+    categories: ForecastCategory[];
+}
+
+/**
+ * Average misses of past months' totals when forecasting on this day of the month
+ */
+export interface ForecastBacktestDay {
+    day: number;
+    miss: number;
+    average_miss: number;
+    run_rate_miss: number;
+    in_range: number;
+}
+
+/**
+ * Spending forecast for the current month. `forecast` is null when it would not have beaten the
+ * plain average on the user's own past months.
+ */
+export interface SpendingForecastData {
+    year: number;
+    month: number;
+    day: number;
+    beats_average: boolean;
+    backtest: { months: number; days: ForecastBacktestDay[] };
+    forecast: SpendingForecast | null;
+}
+
+/**
  * Weekday vs weekend spending split
  */
 export interface DaySplit {
@@ -414,6 +491,7 @@ export interface TrendDirectionMetrics {
  */
 export interface YearlySpendingBalance {
     core_share_pct: number;
+    necessary_share_pct: number;
     fun_share_pct: number;
     future_share_pct: number;
 }
@@ -429,6 +507,7 @@ export interface YearlyAnalyticsData {
     total_saving: number;
     total_investment: number;
     total_core_expense: number;
+    total_necessary_expense: number;
     total_fun_expense: number;
     total_future_expense: number;
     profit: number;
@@ -444,6 +523,7 @@ export interface YearlyAnalyticsData {
     monthly_saving: number[];
     monthly_investment: number[];
     monthly_core_expense: number[];
+    monthly_necessary_expense: number[];
     monthly_fun_expense: number[];
     monthly_future_expense: number[];
     monthly_savings_rate: number[];
@@ -658,9 +738,8 @@ export type FieldSource = 'rule' | 'model' | 'default' | 'none';
 
 /**
  * One proposed transaction extracted from a screenshot.
- * Nothing here is final: the category is a best guess. There is no separate merchant field --
- * the app doesn't store one on a real transaction, so the merchant name is prefilled into
- * `notes` instead.
+ * Nothing here is final: the category is a best guess. `notes` is only filled when the user's
+ * instruction asked for a label.
  * Matches backend DraftTransactionData schema
  */
 export interface DraftTransaction {
@@ -669,6 +748,7 @@ export interface DraftTransaction {
     date: string | null;
     account_id_fk: string | null;
     category_id_fk: number | null;
+    merchant: string | null;
     notes: string | null;
     savings_fund_id_fk: string | null;
     /** IDs of the user's existing tags */
@@ -725,72 +805,6 @@ export interface T212Connection {
     account_currency: string | null;
 }
 
-/**
- * One open position from the latest synced snapshot.
- * Matches backend T212PositionData schema.
- *
- * Two denominations, deliberately: the per-share prices are in the instrument's own quote
- * currency (`instrument_currency`), while `market_value` and `unrealised_pnl` are converted to
- * the base currency the request asked for (`T212Positions.currency`). Formatting every field
- * with the base currency is the bug this split exists to prevent.
- */
-export interface T212Position {
-    /** Raw T212 ticker (VWCEd_EQ): the stable key, not for display. */
-    ticker: string;
-    /** Ticker for display (VWCE). */
-    display_ticker: string;
-    /** Instrument name from T212's catalogue; null until resolved. */
-    instrument_name: string | null;
-    quantity: number;
-    /** In `instrument_currency`, NOT the base currency. */
-    average_price: number;
-    /** In `instrument_currency`, NOT the base currency. */
-    current_price: number;
-    market_value: number;
-    /** quantity * current_price in `instrument_currency`, unconverted. */
-    market_value_native: number | null;
-    unrealised_pnl: number;
-    /** P/L as % of cost basis (0-100 scale), total return in base currency incl. FX. Null without a positive cost basis. */
-    unrealised_pnl_pct: number | null;
-    /** Quote currency of the two price fields; null when it couldn't be resolved. */
-    instrument_currency: string | null;
-    weight_pct: number;
-    /** What the position cost, in the base currency (T212's own figure once synced from /equity/positions). */
-    cost_basis: number | null;
-    /** Part of unrealised_pnl caused by currency moves, in the base currency; null until known. */
-    fx_impact: number | null;
-    /** P/L as % of the whole portfolio's cost (0-100); the positions add up to the total return. */
-    contribution_pct: number | null;
-}
-
-/** Matches backend T212PositionsData schema. */
-export interface T212Positions {
-    positions: T212Position[];
-    synced_at: string | null;
-    /** Currency market_value / unrealised_pnl are converted to (the caller's base currency). */
-    currency: string | null;
-}
-
-/** One row from fct_t212_value_history. Matches backend T212ValueHistoryPoint schema. */
-export interface T212ValueHistoryPoint {
-    snapshot_at: string;
-    total_value: number;
-    /** Uninvested cash at this snapshot (null for none recorded). */
-    cash_value: number | null;
-    /** Deposits − withdrawals up to this snapshot; null until T212's deposit history is fully read. */
-    net_deposits: number | null;
-}
-
-/** Matches backend T212HistoryData schema. */
-export interface T212History {
-    points: T212ValueHistoryPoint[];
-    /** Currency total_value is converted to (the caller's base currency). */
-    currency: string | null;
-    /** Deposits − withdrawals to date; null until T212's deposit history is fully read. */
-    net_deposits_total: number | null;
-}
-
-/** Query span for GET /trading212/history. */
 /** A fixed range, or a past calendar year such as '2025'. */
 export type T212HistorySpan = '7d' | '1m' | '3m' | 'ytd' | '1y' | 'all' | `${number}`;
 
@@ -897,6 +911,8 @@ export interface StatementDraftRow {
     amount: number | null;
     merchant: string;
     merchant_key: string;
+    /** The name to store; null when the text doesn't name a shop (a transfer, a cash withdrawal). */
+    merchant_to_save: string | null;
     notes: string;
     category_id_fk: number | null;
     category_source: FieldSource;
@@ -953,12 +969,16 @@ export interface StatementCommitData {
     fund_adjustments: Record<string, number>;
 }
 
-/** One normalized description from the user's history. Matches backend DescriptionIndexEntry. */
+/** One merchant (or old note) from the user's history. Matches backend DescriptionIndexEntry. */
 export interface DescriptionIndexEntry {
     /** normalize_merchant() form; the client matches typed text against it. */
     key: string;
     /** Most used spelling, shown in the list and filled in. */
     text: string;
+    /** False for a note from before the merchant field. */
+    is_merchant: boolean;
+    /** Other spellings of this merchant. */
+    aliases: string[];
     count: number;
     /** YYYY-MM-DD */
     last_used: string;
@@ -966,4 +986,43 @@ export interface DescriptionIndexEntry {
     categories: Record<string, number>;
     /** Account id -> recency-weighted count. */
     accounts: Record<string, number>;
+}
+
+// ================================================================================================
+//                                   Merchants
+// ================================================================================================
+
+/** One of the user's merchants. Matches backend MerchantData. */
+export interface Merchant {
+    name: string;
+    count: number;
+    aliases: string[];
+}
+
+/** One merchant's page; amounts in the response's base_currency. Matches backend MerchantDetailData. */
+export interface MerchantDetail {
+    name: string;
+    /** The year all figures are for: this one, or the last one with a purchase. */
+    year: number;
+    usual_category: string | null;
+    spent: number;
+    /** Percent of all expenses in `year`; null when there is nothing to compare with. */
+    share_of_spending: number | null;
+    purchases: number;
+    purchases_per_month: number;
+    average_purchase: number | null;
+    average_purchase_last_year: number | null;
+    /** January up to the current month (all twelve for an earlier year). */
+    months: { month: number; amount: number }[];
+    latest: Transaction[];
+    aliases: string[];
+}
+
+/** An old note and what it would become. Matches backend NoteSuggestionData. */
+export interface NoteSuggestion {
+    note: string;
+    /** Null when the note doesn't name a merchant. */
+    merchant: string | null;
+    new_note: string | null;
+    count: number;
 }

@@ -1,7 +1,7 @@
 # Scheduled scripts (Raspberry Pi)
 
 The dashboard has a few jobs that must run on a schedule (FX-rate refresh, Trading212 sync,
-recurring auto-post). They live in [`scripts/`](../../scripts/) and run on a Raspberry Pi
+recurring auto-post, database backup). They live in [`scripts/`](../../scripts/) and run on a Raspberry Pi
 (reachable over Tailscale as `pi@100.72.194.100`) via systemd timers, managed by the `bd`
 command. The Pi follows the `main` branch: **merge to `main`, then `bd update` on the Pi.**
 
@@ -34,6 +34,7 @@ On the Pi:
 | `fx` | `refresh_exchange_rates.py` | daily 06:00 | `refresh-exchange-rates` Edge Function |
 | `trading` | `sync_trading212.py` | every hour | `POST /trading212/sync-all` (backend) |
 | `market` | `refresh_market_data.py` | daily 06:30 | `POST /market-data/refresh` (backend): daily FX history and benchmark ETF prices for the Trading212 returns |
+| `backup` | `backup_database.py` | Sundays 04:00 | `pg_dump` of the Supabase database into `~/budget/backups` |
 
 Times are Europe/Prague (the Pi's timezone).
 
@@ -58,6 +59,45 @@ the body only a short reason (status code / error type, never the response body)
 best-effort with a 5 s timeout: it can't change the job's exit code, and it is skipped silently
 when `NTFY_TOPIC_URL` is unset. Use the same topic as the backend's `NTFY_TOPIC_URL` to get
 everything on one phone.
+
+## Database backup
+
+`backup` writes `~/budget/backups/budget-YYYY-MM-DD.dump` every Sunday: the app's data (`public`),
+the logins it belongs to (`auth`) and the list of applied migrations. It checks that the file reads
+back and holds the main tables, then keeps the 8 newest backups plus one per month for a year.
+Files are readable by the `pi` user only; they hold everything, so treat them like `.env`.
+
+One-time setup on the Pi:
+
+1. `pg_dump` must be at least as new as the server (Postgres 17): `sudo apt install postgresql-client-17`.
+   If apt doesn't know it, first run `sudo apt install postgresql-common` and
+   `sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh`.
+2. `bd env`: add `SUPABASE_DB_URL` (Supabase dashboard > Connect > **Session pooler**; the direct
+   address is IPv6-only and the transaction pooler can't be dumped from).
+3. `bd update`, then `bd run backup`.
+
+### Restoring a backup
+
+Look inside, without a database: `pg_restore --list budget-2026-12-27.dump`.
+
+Try it on a throwaway database (worth doing once in a while):
+
+```bash
+docker run -d --name restore-test -e POSTGRES_PASSWORD=x -p 5433:5432 postgres:17
+export PGPASSWORD=x
+psql -h localhost -p 5433 -U postgres -c "create extension pg_trgm"
+pg_restore -h localhost -p 5433 -U postgres -d postgres --no-owner --no-privileges budget-2026-12-27.dump
+psql -h localhost -p 5433 -U postgres -c "select count(*), max(date) from fct_transactions"
+docker rm -f restore-test
+```
+
+Errors about missing Supabase roles, extensions or an existing `public` schema are expected there;
+the tables and rows come back anyway.
+
+To get rows back into the live project, restore into a throwaway database first and copy over only
+what is missing. For a brand new Supabase project: `supabase db push` for the schema, then
+`pg_restore --data-only --disable-triggers --schema=auth --table=users --table=identities` and the
+same for `--schema=public`.
 
 ## Adding a job
 

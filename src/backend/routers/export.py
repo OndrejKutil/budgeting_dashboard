@@ -17,6 +17,7 @@ from ..data.database import get_db_client
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.transaction_filters import fetch_all_pages
 
 # ================================================================================================
 #                                   Settings and Configuration
@@ -48,16 +49,16 @@ async def export_transactions_csv(
         client = get_db_client(user["access_token"])
 
         # Fetch all transactions with joined data using Supabase foreign key joins
-        response = (
+        rows = fetch_all_pages(
             client.table("fct_transactions")
             .select(
-                "date, amount, notes, created_at, "
+                "id_pk, date, amount, merchant, notes, created_at, "
                 "dim_categories_users(category_name, type, spending_type), "
                 "dim_accounts(account_name, type), "
                 "dim_savings_funds(fund_name)"
             )
             .order("date", desc=True)
-            .execute()
+            .order("id_pk")
         )
 
         # Build CSV in memory
@@ -68,6 +69,7 @@ async def export_transactions_csv(
         writer.writerow([
             "date",
             "amount",
+            "merchant",
             "notes",
             "category_name",
             "category_type",
@@ -79,7 +81,7 @@ async def export_transactions_csv(
         ])
 
         # Data rows
-        for row in response.data:
+        for row in rows:
             category = row.get("dim_categories_users") or {}
             account = row.get("dim_accounts") or {}
             fund = row.get("dim_savings_funds") or {}
@@ -87,6 +89,7 @@ async def export_transactions_csv(
             writer.writerow([
                 row.get("date", ""),
                 row.get("amount", ""),
+                row.get("merchant", ""),
                 row.get("notes", ""),
                 category.get("category_name", ""),
                 category.get("type", ""),

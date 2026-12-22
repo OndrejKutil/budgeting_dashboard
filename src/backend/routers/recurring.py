@@ -245,6 +245,7 @@ _TX_FIELDS = ",".join([
     TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
     TRANSACTIONS_COLUMNS.AMOUNT.value,
     TRANSACTIONS_COLUMNS.DATE.value,
+    TRANSACTIONS_COLUMNS.MERCHANT.value,
     TRANSACTIONS_COLUMNS.NOTES.value,
     TRANSACTIONS_COLUMNS.CREATED_AT.value,
     TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value,
@@ -323,6 +324,7 @@ def _to_tx(row: dict, tpl: rm.Template, currencies: dict[str, str]) -> rm.Tx:
         category_id=row.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value),
         amount=amount,
         date=date.fromisoformat(str(row[TRANSACTIONS_COLUMNS.DATE.value])),
+        merchant=row.get(TRANSACTIONS_COLUMNS.MERCHANT.value),
         notes=row.get(TRANSACTIONS_COLUMNS.NOTES.value),
     )
 
@@ -831,7 +833,7 @@ async def link_transaction(
     """
     The user says: this transaction is the template's current occurrence. Recorded as a
     'matched' link (already acknowledged), and next_date moves on. When the template has no
-    keyword yet, one is suggested from the transaction's notes for next time.
+    keyword yet, one is suggested from the transaction's merchant (or its notes) for next time.
     """
     try:
         db = get_db_client(user["access_token"])
@@ -840,7 +842,7 @@ async def link_transaction(
             raise fastapi.HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
         tpl_row = resp.data[0]
         tx_resp = db.table("fct_transactions").select(
-            f"{TRANSACTIONS_COLUMNS.ID.value},{TRANSACTIONS_COLUMNS.NOTES.value}"
+            f"{TRANSACTIONS_COLUMNS.ID.value},{TRANSACTIONS_COLUMNS.MERCHANT.value},{TRANSACTIONS_COLUMNS.NOTES.value}"
         ).eq(TRANSACTIONS_COLUMNS.ID.value, body.transaction_id).execute()
         if not tx_resp.data:
             raise fastapi.HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
@@ -855,7 +857,10 @@ async def link_transaction(
 
         suggested = None
         if not tpl_row.get(RECURRING_COLUMNS.MATCH_KEYWORD.value):
-            suggested = rm.suggest_keyword(tx_resp.data[0].get(TRANSACTIONS_COLUMNS.NOTES.value))
+            linked = tx_resp.data[0]
+            suggested = rm.suggest_keyword(linked.get(TRANSACTIONS_COLUMNS.MERCHANT.value)) or rm.suggest_keyword(
+                linked.get(TRANSACTIONS_COLUMNS.NOTES.value)
+            )
         return RecurringLinkResponse(success=True, message="Linked", next_date=next_date, suggested_keyword=suggested)
     except fastapi.HTTPException:
         raise

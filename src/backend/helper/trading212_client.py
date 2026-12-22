@@ -2,7 +2,8 @@
 Thin client for the Trading212 public API (live environment only -- see QUESTIONS.md §7).
 
 Only read endpoints are wired up: account summary (for currency + total value), open
-positions (/equity/positions, with the legacy /equity/portfolio as a fallback), the instrument catalogue and the transaction list (deposits/withdrawals). No order-placement endpoint is called anywhere in
+positions (/equity/positions, with the legacy /equity/portfolio as a fallback), the instrument
+catalogue, the transaction list (deposits/withdrawals) and the history of filled orders. No order-placement endpoint is called anywhere in
 this module -- deliberately, since a granted key's write scope can't be checked in code (T212
 exposes no scope-introspection endpoint; see QUESTIONS.md §2), so the only enforceable
 guarantee is that this client never calls one.
@@ -32,6 +33,10 @@ class T212AuthError(T212ApiError):
     """The API rejected the key/secret pair (401/403) -- treat the connection as broken."""
 
 
+class T212PermissionError(T212AuthError):
+    """403 -- the key is valid but lacks the permission this endpoint needs."""
+
+
 class T212RateLimitError(T212ApiError):
     """429 -- back off and abort the run. Never retried in a tight loop."""
 
@@ -53,7 +58,9 @@ def _get(path: str, api_key: str, api_secret: str) -> dict | list:
         logger.info(f"Trading212 request error: {e}")
         raise T212ApiError(f"Request to Trading212 failed: {e}") from e
 
-    if response.status_code in (401, 403):
+    if response.status_code == 403:
+        raise T212PermissionError("Trading212 does not allow this key to read that.")
+    if response.status_code == 401:
         raise T212AuthError("Trading212 rejected the stored credentials.")
     if response.status_code == 429:
         raise T212RateLimitError("Trading212 rate limit hit.")
@@ -198,15 +205,6 @@ def get_instrument_catalogue(api_key: str, api_secret: str) -> dict[str, dict[st
     return catalogue
 
 
-def get_instrument_currencies(api_key: str, api_secret: str) -> dict[str, str]:
-    """{ticker: quote currency} -- get_instrument_catalogue() narrowed to the currency."""
-    return {
-        ticker: info["currency"]
-        for ticker, info in get_instrument_catalogue(api_key, api_secret).items()
-        if info["currency"]
-    }
-
-
 # T212 quotes some venues in a currency's *minor* unit -- LSE lines come back as "GBX" (pence),
 # not GBP. There is no FX pair for a minor unit, so a GBX price looked up directly in
 # dim_exchange_rates misses, falls back to 1.0 (see exchange_rates.get_rate) and renders 100x
@@ -260,6 +258,11 @@ def get_transactions_page(
                 if index == len(candidates) - 1:
                     raise
 
+    return _page_items(data)
+
+
+def _page_items(data: dict | list | None) -> tuple[list[dict], str | None]:
+    """(items, path of the next page or None) of a paged T212 answer."""
     if isinstance(data, list):  # tolerate an unpaged response
         return [item for item in data if isinstance(item, dict)], None
     if not isinstance(data, dict):
@@ -267,6 +270,19 @@ def get_transactions_page(
     items = [item for item in (data.get("items") or []) if isinstance(item, dict)]
     next_path = data.get("nextPagePath")
     return items, next_path if isinstance(next_path, str) and next_path else None
+
+
+ORDERS_PAGE_SIZE = 50
+
+
+def get_orders_page(api_key: str, api_secret: str, page_path: str | None = None) -> tuple[list[dict], str | None]:
+    """
+    One page of past orders, newest first -> (items as T212 sends them, path of the next page or
+    None). Reading only; needs the key permission "History - Orders" (T212PermissionError without
+    it). Limited to 20 requests a minute.
+    """
+    path = _relative_path(page_path) if page_path else f"/equity/history/orders?limit={ORDERS_PAGE_SIZE}"
+    return _page_items(_get(path, api_key, api_secret))
 
 
 def to_major_currency(code: str | None) -> tuple[str | None, float]:

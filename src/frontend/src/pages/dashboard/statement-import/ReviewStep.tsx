@@ -20,13 +20,13 @@ import {
   findCategoryId,
   firstExcludeCategory,
   initialRowStates,
-  pluralKey,
   sharedCategory,
   type Direction,
   type MerchantGroup,
   type RowState,
 } from './helpers';
 import { MerchantLine } from './MerchantLine';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface ReviewStepProps {
   preview: StatementPreviewData;
@@ -205,6 +205,7 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
         rows: included.map((index) => ({
           date: rows[index].date as string,
           amount: rows[index].amount as number,
+          merchant: states[index].merchant?.trim() || null,
           notes: states[index].notes.trim() || null,
           category_id_fk: Number(states[index].category),
         })),

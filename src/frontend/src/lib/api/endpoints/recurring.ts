@@ -1,5 +1,4 @@
 import { apiClient } from '../client';
-import type { Recurring } from '../types/base';
 import type {
     RecurringCandidatesResponse,
     RecurringLinkResponse,

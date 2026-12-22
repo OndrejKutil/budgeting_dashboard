@@ -32,6 +32,9 @@ type TransactionFilterParams = {
     account_id?: string;
     savings_fund_id?: string;
     transaction_id?: string;
+    /** Exact names, each percent-encoded because a name may contain a comma. */
+    merchant?: string;
+    /** Looks in merchants and notes. */
     search?: string;
     category_type?: string;
     min_amount?: number;

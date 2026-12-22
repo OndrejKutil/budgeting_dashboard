@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
-import { FigureParts } from '@/components/data/BigFigure';
+import { FigureParts } from '@/components/data/FigureParts';
 import { useUser } from '@/contexts/user-context';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +36,8 @@ export interface Metric {
    * shows "−" in the normal colour (spending isn't an alarm in itself, so not red).
    */
   flow?: 'in' | 'out';
+  /** Colour of an amount that is good or bad news without being a change (what others owe you, what you owe). */
+  tone?: 'positive' | 'negative';
   comparison?: MetricComparison;
   /** Free line under the amount, used instead of `comparison` (caller handles colour and privacy). */
   note?: ReactNode;
@@ -122,9 +124,9 @@ export function MetricGrid({ metrics, className, size = 'md', formatAmount }: Me
                 FIGURE_SIZE[size],
                 // After the size classes: tailwind-merge drops a leading class that precedes a text-size one.
                 'leading-[1.15] tracking-[-0.03em]',
-                metric.value < 0
+                metric.value < 0 || metric.tone === 'negative'
                   ? 'text-destructive'
-                  : (metric.signed || metric.flow === 'in') && metric.value > 0
+                  : metric.tone === 'positive' || ((metric.signed || metric.flow === 'in') && metric.value > 0)
                     ? 'text-success'
                     : metric.accent
                       ? 'text-primary'

@@ -8,11 +8,13 @@ import type { QueryClient } from '@tanstack/react-query';
 const TRANSACTION_DERIVED_KEYS = [
   'transactions',
   'transactions-summary',
+  'merchants',
   'summary',
   'accounts',
   'net-worth',
   'funds',
   'monthly-analytics',
+  'spending-forecast',
   'yearly-analytics',
   'yearly-heatmap',
   'cashflow',
@@ -21,6 +23,8 @@ const TRANSACTION_DERIVED_KEYS = [
   'recurring-notifications',
   // The import list (Import -> Your imports): every import writes transactions, undo deletes them.
   'imports',
+  // Parts of expenses and the payments linked to transactions.
+  'shared-costs',
 ] as const;
 
 /**

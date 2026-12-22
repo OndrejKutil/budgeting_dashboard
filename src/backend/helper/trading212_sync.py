@@ -13,7 +13,8 @@ Per-run sequence, calls sequenced never parallel:
   5. upsert fct_t212_positions, delete stale rows
   6. insert one fct_t212_value_history row
   7. read new deposits/withdrawals into fct_t212_cash_flows (best effort, see trading212_cash_flows)
-  8. update last_synced_at / last_sync_status
+  8. read new filled orders into fct_t212_orders (best effort, see trading212_orders)
+  9. update last_synced_at / last_sync_status
 
 Partial success is fine -- write what succeeded -- but a failed positions fetch must never
 result in a value-history row, or the chart gets a false dip.
@@ -27,6 +28,7 @@ from . import trading212_client as t212
 from .columns import T212_CONNECTION_COLUMNS, T212_POSITIONS_COLUMNS, T212_VALUE_HISTORY_COLUMNS
 from .trading212_cash_flows import sync_cash_flows
 from .trading212_crypto import T212CredentialsError, decrypt_credentials
+from .trading212_orders import sync_orders
 
 logger = logging.getLogger(__name__)
 
@@ -142,14 +144,6 @@ def _resolve_instruments(
         }
         for ticker in tickers
     }
-
-
-def _resolve_instrument_currencies(
-    api_key: str, api_secret: str, tickers: set[str], existing_rows: list[dict]
-) -> dict[str, str]:
-    """{ticker: quote currency} for the held tickers whose currency is known."""
-    resolved = _resolve_instruments(api_key, api_secret, tickers, existing_rows)
-    return {ticker: info["currency"] for ticker, info in resolved.items() if info["currency"]}
 
 
 # Columns only GET /equity/positions provides (migration 20261219092115).
@@ -328,9 +322,10 @@ def sync_one_connection(db_client, connection: dict) -> str:
         T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value: synced_at,
     }).execute()
 
-    # Last, and on its own budget: deposits are an extra, so a failure or 429 here leaves the
-    # snapshot above intact and the sync "ok". sync_cash_flows never raises.
+    # Last, and on their own budgets: deposits and orders are extras, so a failure or 429 here
+    # leaves the snapshot above intact and the sync "ok". Neither ever raises.
     sync_cash_flows(db_client, connection, api_key, api_secret, currency)
+    sync_orders(db_client, connection, api_key, api_secret)
 
     _update_connection_status(db_client, connection_id, "ok", error=None, currency=currency)
     return "ok"

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { fieldAria, useFormErrors } from '@/hooks/use-form-errors';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
@@ -37,7 +38,6 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  AlertCircle,
   Plus,
   Repeat,
   MoreHorizontal,
@@ -63,24 +63,7 @@ import { AccountSelect } from '@/components/AccountSelect';
 import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
 import { daysDiff, toLocalDateString } from '@/lib/dates';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
-
-const DECIMAL_INPUT_PATTERN = '-?[0-9]*([.,][0-9]*)?';
-
-function parseDecimalInput(value: string): number | null {
-  const v = value.trim().replace(/\s/g, '');
-  if (!v) return null;
-  const lastComma = v.lastIndexOf(',');
-  const lastDot = v.lastIndexOf('.');
-  const sep = lastComma > lastDot ? ',' : lastDot >= 0 ? '.' : '';
-  let normalized = v;
-  if (sep) {
-    const idx = sep === ',' ? lastComma : lastDot;
-    normalized = `${v.slice(0, idx).replace(/[.,]/g, '')}.${v.slice(idx + 1).replace(/[.,]/g, '')}`;
-  }
-  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalized)) return null;
-  const n = Number(normalized);
-  return Number.isFinite(n) ? n : null;
-}
+import { DECIMAL_INPUT_PATTERN, parseDecimalInput } from './transactions/helpers';
 
 interface FormData {
   account_id_fk: string;
@@ -609,16 +592,7 @@ export default function RecurringPage() {
           </div>
         </div>
       ) : error && !recurringData ? (
-        <div role="alert" className="flex min-h-[20rem] flex-col items-center justify-center gap-4 text-center">
-          <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-          <div>
-            <p className="font-medium">{t('pages.recurring.failedToLoad')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{getErrorMessage(error, t('common.unknownError'))}</p>
-          </div>
-          <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
-            {t('common.retry')}
-          </Button>
-        </div>
+        <QueryErrorState title={t('pages.recurring.failedToLoad')} error={error} fallback={t('common.unknownError')} onRetry={() => refetch()} retrying={isFetching} />
       ) : templates.length === 0 ? (
         <EmptyState
           icon={<Repeat className="h-8 w-8 text-muted-foreground" />}

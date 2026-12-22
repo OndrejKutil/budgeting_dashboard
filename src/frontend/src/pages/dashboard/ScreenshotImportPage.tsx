@@ -1,21 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
 import {
   ScanLine,
   Upload,
@@ -23,28 +13,33 @@ import {
   X,
   AlertCircle,
   ClipboardPaste,
-  Trash2,
-  CalendarIcon,
-  Info,
   ShieldCheck,
 } from 'lucide-react';
-import { fieldLine } from '@/components/ui/field-line';
 import { cn } from '@/lib/utils';
-import { getCurrencyFlag } from '@/lib/currency';
-import { AccountSelect } from '@/components/AccountSelect';
-import { TagMultiSelect } from '@/components/TagMultiSelect';
 import { notify } from '@/lib/notify';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
 import { screenshotImportApi, accountsApi, categoriesApi, fundsApi, tagsApi } from '@/lib/api/endpoints';
-import type { DraftTransaction, FieldSource, NoTransactionsReason, Tag } from '@/lib/api/types';
-import type { CreateTransactionRequest } from '@/lib/api/types/requests';
+import type { NoTransactionsReason } from '@/lib/api/types';
 import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { useUser } from '@/contexts/user-context';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
-import { CategorySelectItems } from '@/components/import/CategorySelectItems';
 import { BackLink, YourImportsLink } from '@/components/import/ImportNav';
 import { IMPORT_PATH } from '@/components/layout/nav-config';
-import { FieldStatus } from '@/components/import/FieldStatus';
+import { ApplyToAll } from './screenshot-import/ApplyToAll';
+import { DraftRow } from './screenshot-import/DraftRow';
+import {
+  KEEP,
+  NO_FUND,
+  TagCreateError,
+  buildImportPayload,
+  createPendingTags,
+  draftIsReadyToImport,
+  draftNeedsReview,
+  tagKey,
+  toEditableDraft,
+  type BulkEdit,
+  type EditableDraft,
+} from './screenshot-import/draft';
 
 const FEATURE_KEY = 'screenshot_import';
 
@@ -55,196 +50,8 @@ const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 // Mirrors MAX_INSTRUCTIONS_CHARS in the backend router.
 const MAX_INSTRUCTIONS_CHARS = 1000;
 
-// Select value meaning "no savings fund" -- Radix Select can't use an empty string as a value.
-const NO_FUND = 'none';
-
-// Same rules as the transaction form (TransactionsPage.tsx) -- kept local rather than shared
-// since this is the only other place a signed-amount input appears.
-const DECIMAL_INPUT_PATTERN = '-?[0-9]*([.,][0-9]*)?';
-
-function isNegativeAmountInput(value: string): boolean {
-  return value.trim().startsWith('-');
-}
-
-function toggleAmountSign(value: string): string {
-  const trimmedValue = value.trim();
-  if (!trimmedValue) return '-';
-  if (trimmedValue.startsWith('-')) return trimmedValue.slice(1);
-  return `-${trimmedValue}`;
-}
-
-// Same parser as the transaction form -- accepts both "1234.50" and "1234,50".
-function parseDecimalInput(value: string): number | null {
-  const compactValue = value.trim().replace(/\s/g, '');
-  if (!compactValue) return null;
-
-  const lastComma = compactValue.lastIndexOf(',');
-  const lastDot = compactValue.lastIndexOf('.');
-  const decimalSeparator = lastComma > lastDot ? ',' : lastDot >= 0 ? '.' : '';
-
-  let normalizedValue = compactValue;
-  if (decimalSeparator) {
-    const decimalIndex = decimalSeparator === ',' ? lastComma : lastDot;
-    const integerPart = compactValue.slice(0, decimalIndex).replace(/[.,]/g, '');
-    const decimalPart = compactValue.slice(decimalIndex + 1).replace(/[.,]/g, '');
-    normalizedValue = `${integerPart}.${decimalPart}`;
-  }
-
-  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalizedValue)) return null;
-
-  const parsedValue = Number(normalizedValue);
-  return Number.isFinite(parsedValue) ? parsedValue : null;
-}
-
-// The fields the review UI lets a user fix. Matches the backend's DraftTransactionData minus
-// currency -- a transaction is always in its account's currency, so that isn't editable here.
-// There is no separate merchant field, `notes` carries it instead (see DraftTransactionData docstring).
-const REVIEW_FIELDS = ['amount', 'date', 'notes', 'account_id_fk', 'category_id_fk'] as const;
-
-// "Keep as is" in the apply-to-all selects.
-const KEEP = '';
-
-// What actually has to be filled in to save a draft as a real transaction. Narrower than
-// REVIEW_FIELDS -- notes is optional.
-const REQUIRED_FOR_IMPORT = ['amount', 'date', 'account_id_fk', 'category_id_fk'] as const;
-
-/**
- * A draft transaction, flattened into editable strings for form inputs. Seeded from the
- * extraction response; edits here are local until the user imports (or cancels) them.
- */
-interface EditableDraft {
-  amount: string;
-  /**
-   * Currency read off the screenshot, or null when the backend only inherited it from the
-   * account. Display-only: used to warn when it differs from the chosen account's currency.
-   */
-  screenshot_currency: string | null;
-  date: string;
-  account_id_fk: string;
-  category_id_fk: string;
-  notes: string;
-  savings_fund_id_fk: string;
-  tags: number[];
-  /** Tag names to create at import time (asked for in the instructions, or typed in review). */
-  new_tag_names: string[];
-  warnings: string[];
-  field_sources: Partial<Record<string, FieldSource>>;
-}
-
-/** The "Apply to all" bar's own form state. KEEP means "leave that field alone". */
-interface BulkEdit {
-  account_id_fk: string;
-  category_id_fk: string;
-  savings_fund_id_fk: string;
-  tags: number[];
-  new_tag_names: string[];
-}
-
-const EMPTY_BULK: BulkEdit = {
-  account_id_fk: KEEP,
-  category_id_fk: KEEP,
-  savings_fund_id_fk: KEEP,
-  tags: [],
-  new_tag_names: [],
-};
-
-function toEditableDraft(draft: DraftTransaction): EditableDraft {
-  return {
-    amount: draft.amount !== null ? String(draft.amount) : '',
-    screenshot_currency: draft.field_sources.currency === 'model' ? draft.currency : null,
-    date: draft.date ?? '',
-    account_id_fk: draft.account_id_fk ?? '',
-    category_id_fk: draft.category_id_fk !== null ? String(draft.category_id_fk) : '',
-    notes: draft.notes ?? '',
-    savings_fund_id_fk: draft.savings_fund_id_fk ?? '',
-    tags: draft.tags ?? [],
-    new_tag_names: draft.new_tag_names ?? [],
-    warnings: draft.warnings ?? [],
-    field_sources: draft.field_sources,
-  };
-}
-
-function draftNeedsReview(draft: EditableDraft): boolean {
-  return REVIEW_FIELDS.some((field) => draft.field_sources[field] === 'none');
-}
-
-function draftIsReadyToImport(draft: EditableDraft): boolean {
-  return (
-    parseDecimalInput(draft.amount) !== null &&
-    draft.date !== '' &&
-    draft.account_id_fk !== '' &&
-    draft.category_id_fk !== ''
-  );
-}
-
-/** Case-insensitive key for matching tag names ("vacation" is the same tag as "Vacation"). */
-function tagKey(name: string): string {
-  return name.trim().toLocaleLowerCase();
-}
-
-/**
- * `newTagIds` maps tagKey(name) -> id for the tags created just before import, so each draft's
- * pending names resolve to real ids.
- */
-function buildImportPayload(drafts: EditableDraft[], newTagIds: Map<string, number>): CreateTransactionRequest[] {
-  return drafts.map((draft) => {
-    const tags = [...draft.tags];
-    for (const name of draft.new_tag_names) {
-      const id = newTagIds.get(tagKey(name));
-      if (id !== undefined && !tags.includes(id)) tags.push(id);
-    }
-    return {
-      account_id_fk: draft.account_id_fk,
-      category_id_fk: Number(draft.category_id_fk),
-      amount: parseDecimalInput(draft.amount) ?? 0,
-      date: draft.date,
-      notes: draft.notes.trim() || null,
-      savings_fund_id_fk: draft.savings_fund_id_fk || null,
-      tags,
-    };
-  });
-}
-
-/**
- * Create every pending tag name across the drafts (once each, case-insensitively), reusing any
- * that already exist by now. Throws with the failing name so the caller can abort the import.
- */
-async function createPendingTags(drafts: EditableDraft[], existing: Tag[]): Promise<Map<string, number>> {
-  const ids = new Map<string, number>();
-  for (const tag of existing) ids.set(tagKey(tag.tag_name), tag.tags_id_pk);
-
-  const pending = new Map<string, string>();
-  for (const draft of drafts) {
-    for (const name of draft.new_tag_names) {
-      const key = tagKey(name);
-      if (key && !ids.has(key) && !pending.has(key)) pending.set(key, name.trim());
-    }
-  }
-
-  for (const [key, name] of pending) {
-    try {
-      const created = (await tagsApi.create({ tag_name: name })).data?.[0];
-      if (!created) throw new Error('empty response');
-      ids.set(key, created.tags_id_pk);
-    } catch {
-      throw new TagCreateError(name);
-    }
-  }
-  return ids;
-}
-
-class TagCreateError extends Error {
-  constructor(public tagName: string) {
-    super(`Couldn't create tag "${tagName}"`);
-  }
-}
-
-function fieldRingClass(source: FieldSource | undefined): string {
-  return source === 'none' ? 'border-destructive' : '';
-}
-
 export default function ScreenshotImportPage() {
-  const { t, formatDate } = useUser();
+  const { t } = useUser();
   const { enabled, isLoading: flagLoading } = useFeatureFlag(FEATURE_KEY);
   const queryClient = useQueryClient();
 
@@ -259,7 +66,6 @@ export default function ScreenshotImportPage() {
   const [emptyReason, setEmptyReason] = useState<NoTransactionsReason | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [instructions, setInstructions] = useState('');
-  const [bulk, setBulk] = useState<BulkEdit>(EMPTY_BULK);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Instructions belong to one screenshot: once they've been used for an extraction, the next
   // screenshot starts with an empty box. Text typed before the first extraction is kept.
@@ -307,7 +113,6 @@ export default function ScreenshotImportPage() {
     setInferenceModel(null);
     setEmptyReason(null);
     setErrorMessage(null);
-    setBulk(EMPTY_BULK);
   };
 
   const acceptFile = useCallback(
@@ -430,14 +235,7 @@ export default function ScreenshotImportPage() {
     setDrafts((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const bulkIsEmpty =
-    bulk.account_id_fk === KEEP &&
-    bulk.category_id_fk === KEEP &&
-    bulk.savings_fund_id_fk === KEEP &&
-    bulk.tags.length === 0 &&
-    bulk.new_tag_names.length === 0;
-
-  const applyBulk = () => {
+  const applyBulk = (bulk: BulkEdit) => {
     setDrafts((prev) =>
       prev.map((draft) => {
         const next: EditableDraft = { ...draft, field_sources: { ...draft.field_sources } };
@@ -462,7 +260,6 @@ export default function ScreenshotImportPage() {
       })
     );
     notify.success(t('pages.screenshotImport.applyToAllDone', { count: drafts.length }));
-    setBulk(EMPTY_BULK);
   };
 
   const title = (
@@ -495,10 +292,7 @@ export default function ScreenshotImportPage() {
 
   const needsReviewCount = drafts.filter(draftNeedsReview).length;
   const allReadyToImport = drafts.length > 0 && drafts.every(draftIsReadyToImport);
-  const needsInput = (source: FieldSource | undefined) => (source === 'none' ? t('pages.screenshotImport.needsInput') : undefined);
   const sectionHeading = 'text-[1.125rem] font-medium tracking-[-0.01em]';
-  const accountCurrency = (accountId: string) =>
-    accounts.find((a) => a.accounts_id_pk === accountId)?.currency ?? null;
 
   return (
     <div>
@@ -678,323 +472,23 @@ export default function ScreenshotImportPage() {
           ) : (
             <>
               {drafts.length > 1 && (
-                <div className="border-b border-border py-6">
-                  <h3 className="text-[0.9375rem]">{t('pages.screenshotImport.applyToAllTitle')}</h3>
-                  <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">{t('pages.screenshotImport.applyToAllHint')}</p>
-                  <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
-                    <Field htmlFor="bulk-account" label={t('common.account')}>
-                      <AccountSelect
-                        id="bulk-account"
-                        accounts={accounts}
-                        value={bulk.account_id_fk}
-                        onValueChange={(value) => setBulk((b) => ({ ...b, account_id_fk: value }))}
-                        placeholder={t('pages.screenshotImport.keepAsIs')}
-                      />
-                    </Field>
-                    <Field htmlFor="bulk-category" label={t('common.category')}>
-                      <Select value={bulk.category_id_fk} onValueChange={(value) => setBulk((b) => ({ ...b, category_id_fk: value }))}>
-                        <SelectTrigger id="bulk-category">
-                          <SelectValue placeholder={t('pages.screenshotImport.keepAsIs')} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <CategorySelectItems categories={categories} t={t} />
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field htmlFor="bulk-fund" label={t('pages.transactions.savingsFundOptional')}>
-                      <Select value={bulk.savings_fund_id_fk} onValueChange={(value) => setBulk((b) => ({ ...b, savings_fund_id_fk: value }))}>
-                        <SelectTrigger id="bulk-fund">
-                          <SelectValue placeholder={t('pages.screenshotImport.keepAsIs')} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NO_FUND}>{t('common.none')}</SelectItem>
-                          {activeFunds.map((fund) => (
-                            <SelectItem key={fund.savings_funds_id_pk} value={fund.savings_funds_id_pk}>
-                              {fund.fund_name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field htmlFor="bulk-tags" label={t('pages.transactions.tags')}>
-                      <TagMultiSelect
-                        id="bulk-tags"
-                        tags={tags}
-                        value={bulk.tags}
-                        onChange={(ids) => setBulk((b) => ({ ...b, tags: ids }))}
-                        pendingNames={bulk.new_tag_names}
-                        onPendingNamesChange={(names) => setBulk((b) => ({ ...b, new_tag_names: names }))}
-                        pendingLabel={t('pages.screenshotImport.newTag')}
-                      />
-                    </Field>
-                  </div>
-                  <div className="mt-5 flex justify-end gap-2">
-                    <Button type="button" variant="ghost" disabled={bulkIsEmpty} onClick={() => setBulk(EMPTY_BULK)}>
-                      {t('common.cancel')}
-                    </Button>
-                    <Button type="button" variant="outline" disabled={bulkIsEmpty} onClick={applyBulk}>
-                      {t('pages.screenshotImport.applyToAllButton')}
-                    </Button>
-                  </div>
-                </div>
+                <ApplyToAll accounts={accounts} categories={categories} funds={activeFunds} tags={tags} onApply={applyBulk} />
               )}
 
               <ol>
-                {drafts.map((draft, i) => {
-                  const flagged = draftNeedsReview(draft);
-                  const draftCurrency = accountCurrency(draft.account_id_fk);
-                  const currencyMismatch =
-                    draft.screenshot_currency !== null &&
-                    draftCurrency !== null &&
-                    draft.screenshot_currency !== draftCurrency;
-                  return (
-                    <li
-                      key={i}
-                      className={cn(
-                        'border-b border-border py-6 pl-4',
-                        // The side line marks a draft that still needs input; the heading says so in words too.
-                        flagged ? 'border-l-[3px] border-l-destructive' : 'border-l-[3px] border-l-transparent',
-                      )}
-                    >
-                      <div className="mb-4 flex items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <h3 className="text-[0.9375rem]">{t('pages.screenshotImport.draftNumber', { n: i + 1 })}</h3>
-                          {flagged && (
-                            <span className="inline-flex items-center gap-1 text-[0.8125rem] text-destructive">
-                              <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                              {t('pages.screenshotImport.needsInput')}
-                            </span>
-                          )}
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => removeDraft(i)}
-                          aria-label={t('pages.screenshotImport.removeDraft')}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-
-                      {draft.warnings.length > 0 && (
-                        <div className="mb-5 text-[0.8125rem] text-warning">
-                          <p className="flex items-center gap-1.5">
-                            <Info className="h-3.5 w-3.5" aria-hidden="true" />
-                            {t('pages.screenshotImport.warningsTitle')}
-                          </p>
-                          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                            {draft.warnings.map((warning, wi) => (
-                              <li key={wi}>{warning}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
-                        <Field
-                          htmlFor={`notes-${i}`}
-                          label={t('common.notes')}
-                          error={needsInput(draft.field_sources.notes)}
-                          labelAction={<FieldStatus source={draft.field_sources.notes} defaultedLabel={t('pages.screenshotImport.defaulted')} />}
-                        >
-                          <Input
-                            id={`notes-${i}`}
-                            value={draft.notes}
-                            onChange={(e) => updateDraft(i, { notes: e.target.value })}
-                            placeholder={t('pages.transactions.notesPlaceholder')}
-                            className={cn(fieldRingClass(draft.field_sources.notes))}
-                          />
-                        </Field>
-
-                        <Field
-                          htmlFor={`amount-${i}`}
-                          label={t('common.amount')}
-                          error={needsInput(draft.field_sources.amount)}
-                          hint={
-                            currencyMismatch
-                              ? t('pages.screenshotImport.currencyMismatch', {
-                                  screenshot: draft.screenshot_currency ?? '',
-                                  account: draftCurrency ?? '',
-                                })
-                              : undefined
-                          }
-                          labelAction={<FieldStatus source={draft.field_sources.amount} defaultedLabel={t('pages.screenshotImport.defaulted')} />}
-                        >
-                          <div className="flex items-end gap-3">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-label={
-                                    isNegativeAmountInput(draft.amount)
-                                      ? t('pages.transactions.setAmountPositive')
-                                      : t('pages.transactions.setAmountNegative')
-                                  }
-                                  onClick={() => updateDraft(i, { amount: toggleAmountSign(draft.amount) })}
-                                  className={cn(
-                                    'flex h-[42px] w-8 shrink-0 items-center justify-center text-lg tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                    fieldLine,
-                                    isNegativeAmountInput(draft.amount) ? 'text-destructive' : 'text-success',
-                                  )}
-                                >
-                                  {isNegativeAmountInput(draft.amount) ? '−' : '+'}
-                                </button>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <p>
-                                  {isNegativeAmountInput(draft.amount)
-                                    ? t('pages.transactions.setAmountPositive')
-                                    : t('pages.transactions.setAmountNegative')}
-                                </p>
-                              </TooltipContent>
-                            </Tooltip>
-                            <Input
-                              id={`amount-${i}`}
-                              type="text"
-                              inputMode="decimal"
-                              pattern={DECIMAL_INPUT_PATTERN}
-                              value={draft.amount}
-                              onChange={(e) => updateDraft(i, { amount: e.target.value })}
-                              className={cn('min-w-0 flex-1 tabular-nums', fieldRingClass(draft.field_sources.amount))}
-                            />
-                            {/* Always the account's currency -- that's what the transaction is saved in. */}
-                            <span
-                              className={cn(
-                                'flex h-[42px] shrink-0 items-center text-[0.9375rem] tabular-nums',
-                                fieldLine,
-                                currencyMismatch ? 'text-warning' : 'text-muted-foreground',
-                              )}
-                              aria-label={t('common.currency')}
-                            >
-                              {draftCurrency ? `${getCurrencyFlag(draftCurrency)} ${draftCurrency}` : '—'}
-                            </span>
-                          </div>
-                        </Field>
-
-                        <Field
-                          htmlFor={`date-${i}`}
-                          label={t('common.date')}
-                          error={needsInput(draft.field_sources.date)}
-                          labelAction={<FieldStatus source={draft.field_sources.date} defaultedLabel={t('pages.screenshotImport.defaulted')} />}
-                        >
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <button
-                                id={`date-${i}`}
-                                type="button"
-                                className={cn(
-                                  'flex h-[42px] w-full items-center justify-between gap-2 py-0 text-left text-base md:text-[15px]',
-                                  fieldLine,
-                                  !draft.date && 'text-muted-foreground',
-                                  fieldRingClass(draft.field_sources.date),
-                                )}
-                              >
-                                <span className="truncate">
-                                  {draft.date ? formatDate(draft.date, { dateStyle: 'long' }) : t('pages.transactions.pickDate')}
-                                </span>
-                                <CalendarIcon className="h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={draft.date ? new Date(draft.date) : undefined}
-                                onSelect={(date) => {
-                                  if (date) {
-                                    // Adjust for timezone offset to prevent date shifting when converting to string
-                                    const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-                                    updateDraft(i, { date: offsetDate.toISOString().split('T')[0] });
-                                  }
-                                }}
-                                disabled={(date) => date > new Date() || date < new Date('1900-01-01')}
-                                initialFocus
-                              />
-                            </PopoverContent>
-                          </Popover>
-                        </Field>
-
-                        <Field
-                          htmlFor={`account-${i}`}
-                          label={t('common.account')}
-                          error={needsInput(draft.field_sources.account_id_fk)}
-                          labelAction={
-                            <FieldStatus
-                              source={draft.field_sources.account_id_fk}
-                              defaultedLabel={t('pages.screenshotImport.defaulted')}
-                              fromHistoryLabel={t('pages.screenshotImport.fromHistory')}
-                              fromHistoryHint={t('pages.screenshotImport.fromHistoryHint')}
-                            />
-                          }
-                        >
-                          <AccountSelect
-                            id={`account-${i}`}
-                            accounts={accounts}
-                            value={draft.account_id_fk}
-                            onValueChange={(value) => updateDraft(i, { account_id_fk: value })}
-                            placeholder={t('pages.transactions.selectAccount')}
-                            className={cn(fieldRingClass(draft.field_sources.account_id_fk))}
-                          />
-                        </Field>
-
-                        <Field
-                          htmlFor={`category-${i}`}
-                          label={t('common.category')}
-                          error={needsInput(draft.field_sources.category_id_fk)}
-                          labelAction={
-                            <FieldStatus
-                              source={draft.field_sources.category_id_fk}
-                              defaultedLabel={t('pages.screenshotImport.defaulted')}
-                              fromHistoryLabel={t('pages.screenshotImport.fromHistory')}
-                              fromHistoryHint={t('pages.screenshotImport.fromHistoryHint')}
-                            />
-                          }
-                        >
-                          <Select value={draft.category_id_fk} onValueChange={(value) => updateDraft(i, { category_id_fk: value })}>
-                            <SelectTrigger id={`category-${i}`} className={cn(fieldRingClass(draft.field_sources.category_id_fk))}>
-                              <SelectValue placeholder={t('pages.transactions.selectCategory')} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <CategorySelectItems categories={categories} t={t} />
-                            </SelectContent>
-                          </Select>
-                        </Field>
-
-                        <Field htmlFor={`fund-${i}`} label={t('pages.transactions.savingsFundOptional')}>
-                          <Select
-                            value={draft.savings_fund_id_fk || NO_FUND}
-                            onValueChange={(value) => updateDraft(i, { savings_fund_id_fk: value === NO_FUND ? '' : value })}
-                          >
-                            <SelectTrigger id={`fund-${i}`}>
-                              <SelectValue placeholder={t('pages.transactions.selectFund')} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value={NO_FUND}>{t('common.none')}</SelectItem>
-                              {activeFunds.map((fund) => (
-                                <SelectItem key={fund.savings_funds_id_pk} value={fund.savings_funds_id_pk}>
-                                  {fund.fund_name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </Field>
-
-                        <Field htmlFor={`tags-${i}`} label={t('pages.transactions.tags')}>
-                          <TagMultiSelect
-                            id={`tags-${i}`}
-                            tags={tags}
-                            value={draft.tags}
-                            onChange={(ids) => updateDraft(i, { tags: ids })}
-                            pendingNames={draft.new_tag_names}
-                            onPendingNamesChange={(names) => updateDraft(i, { new_tag_names: names })}
-                            pendingLabel={t('pages.screenshotImport.newTag')}
-                          />
-                        </Field>
-                      </div>
-                    </li>
-                  );
-                })}
+                {drafts.map((draft, i) => (
+                  <DraftRow
+                    key={i}
+                    index={i}
+                    draft={draft}
+                    accounts={accounts}
+                    categories={categories}
+                    funds={activeFunds}
+                    tags={tags}
+                    onChange={(patch) => updateDraft(i, patch)}
+                    onRemove={() => removeDraft(i)}
+                  />
+                ))}
               </ol>
             </>
           )}

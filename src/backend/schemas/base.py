@@ -16,6 +16,31 @@ class TagData(BaseModel):
     tag_name: str = Field(..., description="Tag name")
 
 
+class SharedPart(BaseModel):
+    """What one person owes the user for one transaction."""
+    person_id: str = Field(..., description="Person ID")
+    person_name: str = Field(..., description="Person's name")
+    amount: Decimal = Field(..., description="Their part, positive, in the transaction's currency")
+    open_amount: Decimal = Field(..., description="What of it isn't paid back yet")
+
+    model_config = ConfigDict(json_encoders={Decimal: float})
+
+
+class MerchantData(BaseModel):
+    """One merchant (GET /merchants/)."""
+    name: str = Field(..., description="Merchant name")
+    count: int = Field(..., description="Transactions with this merchant")
+    aliases: list[str] = Field(default_factory=list, description="Other spellings that mean this merchant")
+
+
+class NoteSuggestionData(BaseModel):
+    """What one distinct old note could become."""
+    note: str = Field(..., description="The note as it is")
+    merchant: str | None = Field(None, description="Suggested merchant, null when the note is only a description")
+    new_note: str | None = Field(None, description="What would stay as the note")
+    count: int = Field(..., description="Transactions with exactly this note and no merchant")
+
+
 class TransactionData(BaseModel):
     """Schema for individual transaction data"""
     id_pk: str | None = Field(None, description="Transaction ID")
@@ -28,6 +53,14 @@ class TransactionData(BaseModel):
     created_at: datetime | None = Field(None, description="Record creation timestamp")
     savings_fund_id_fk: str | None = Field(None, description="Savings fund ID associated with the transaction")
     tags: list[TagData] | None = Field(None, description="Tags associated with this transaction")
+    merchant: str | None = Field(None, description="Who was paid, apart from the note")
+    linked_transaction_id_fk: str | None = Field(None, description="On a fund withdrawal: the purchase it paid for")
+    linked_purchase: str | None = Field(None, description="On a fund withdrawal: that purchase's merchant, or its note")
+    paid_from_fund_id: str | None = Field(None, description="On a purchase: the savings fund a linked withdrawal took the money from")
+    counted_amount: Decimal | None = Field(
+        None, description="The user's own part: amount without what others owe or paid back. Budgets and analytics use it"
+    )
+    shared_parts: list[SharedPart] | None = Field(None, description="Who owes the user a part of this transaction")
 
     model_config = ConfigDict(
         # Allow Decimal to be serialized as float in JSON
@@ -250,7 +283,7 @@ class RecurringData(BaseModel):
     amount_mode: Literal["exact", "approximate"] = Field("exact", description="approximate: the amount is an estimate")
     date_mode: Literal["exact", "window", "month"] = Field("exact", description="How precise next_date is")
     date_window_days: int | None = Field(None, description="± days around next_date when date_mode is 'window'")
-    match_keyword: str | None = Field(None, description="Text looked for in a transaction's notes when matching")
+    match_keyword: str | None = Field(None, description="Text looked for in a transaction's merchant and notes when matching")
     created_at: datetime | None = Field(None, description="Created at")
     updated_at: datetime | None = Field(None, description="Updated at")
 
@@ -277,7 +310,7 @@ class RecurringCandidate(BaseModel):
     transaction: TransactionData = Field(..., description="The candidate transaction")
     score: int = Field(..., description="Number of signals matched (0-4)")
     category_match: bool = Field(..., description="Same category as the template")
-    keyword_match: bool = Field(..., description="The template's keyword appears in the notes")
+    keyword_match: bool = Field(..., description="The template's keyword appears in the merchant or notes")
     amount_match: bool = Field(..., description="Amount within tolerance of the template's")
     account_match: bool = Field(..., description="Same account as the template")
 
@@ -377,6 +410,64 @@ class RunRateForecast(BaseModel):
     projected_month_end_expenses: float = Field(..., description="Projected total expenses for the month")
     days_elapsed: int = Field(..., description="Number of days elapsed in the month")
     days_remaining: int = Field(..., description="Number of days remaining in the month")
+
+
+class ForecastCategory(BaseModel):
+    """Expected spending of one expense category at the end of the month"""
+    category: str = Field(..., description="Category name")
+    spent: float = Field(..., description="Spent so far this month")
+    expected: float = Field(..., description="Expected total at the end of the month")
+    low: float = Field(..., description="Lower edge of the likely range (80 %)")
+    high: float = Field(..., description="Upper edge of the likely range (80 %)")
+    usual: float = Field(..., description="Average of the last six full months")
+    kind: Literal["done", "fixed", "range", "average"] = Field(
+        ...,
+        description="done: nothing more to come; fixed: a known amount is still to come; "
+        "range: an estimate; average: too little history, so the plain average",
+    )
+
+
+class SpendingForecast(BaseModel):
+    """
+    Expected spending by the end of the month. The daily series are running totals: spent for
+    days 1..today, expected/low/high from today to the last day, usual for every day.
+    """
+    spent: float = Field(..., description="Spent so far this month")
+    expected: float = Field(..., description="Expected total at the end of the month")
+    low: float = Field(..., description="Lower edge of the likely range (80 %)")
+    high: float = Field(..., description="Upper edge of the likely range (80 %)")
+    usual: float = Field(..., description="Average of the last six full months")
+    daily_spent: list[float]
+    daily_expected: list[float]
+    daily_low: list[float]
+    daily_high: list[float]
+    daily_usual: list[float]
+    categories: list[ForecastCategory]
+
+
+class ForecastBacktestDay(BaseModel):
+    """Average misses of past months' totals when forecasting on this day of the month"""
+    day: int
+    miss: float = Field(..., description="Average miss of the forecast")
+    average_miss: float = Field(..., description="Average miss of the plain six-month average")
+    run_rate_miss: float = Field(..., description="Average miss of spending so far continued in a straight line")
+    in_range: float = Field(..., description="Share of months whose real total was inside the likely range")
+
+
+class ForecastBacktest(BaseModel):
+    """How the forecast would have done in past months"""
+    months: int = Field(..., description="Number of past months checked")
+    days: list[ForecastBacktestDay]
+
+
+class SpendingForecastData(BaseModel):
+    """Spending forecast for the current month, with proof of how good it is"""
+    year: int
+    month: int
+    day: int = Field(..., description="Day of the month the forecast was made on")
+    beats_average: bool = Field(..., description="The forecast missed past months by less than the plain average did")
+    backtest: ForecastBacktest
+    forecast: SpendingForecast | None = Field(None, description="Only present when beats_average is true")
 
 
 class DaySplit(BaseModel):
@@ -508,6 +599,7 @@ class TrendDirectionMetrics(BaseModel):
 class YearlySpendingBalance(BaseModel):
     """Schema for yearly spending balance"""
     core_share_pct: float = Field(..., description="Share of Core expenses (%)")
+    necessary_share_pct: float = Field(0.0, description="Share of Necessary expenses (%)")
     fun_share_pct: float = Field(..., description="Share of Fun expenses (%)")
     future_share_pct: float = Field(..., description="Share of Future expenses (%)")
 
@@ -519,6 +611,7 @@ class YearlyAnalyticsData(BaseModel):
     total_saving: float = Field(..., description="Total savings for the year")
     total_investment: float = Field(..., description="Total investments for the year")
     total_core_expense: float = Field(..., description="Total core expenses for the year")
+    total_necessary_expense: float = Field(0.0, description="Total necessary expenses for the year")
     total_fun_expense: float = Field(..., description="Total fun expenses for the year")
     total_future_expense: float = Field(..., description="Total future expenses for the year")
     profit: float = Field(..., description="Profit (income - expenses)")
@@ -537,6 +630,9 @@ class YearlyAnalyticsData(BaseModel):
     monthly_saving: list[float] = Field(..., description="Monthly saving amounts")
     monthly_investment: list[float] = Field(..., description="Monthly investment amounts")
     monthly_core_expense: list[float] = Field(..., description="Monthly core expense amounts")
+    monthly_necessary_expense: list[float] = Field(
+        default_factory=list, description="Monthly necessary expense amounts"
+    )
     monthly_fun_expense: list[float] = Field(..., description="Monthly fun expense amounts")
     monthly_future_expense: list[float] = Field(..., description="Monthly future expense amounts")
     monthly_savings_rate: list[float] = Field(..., description="Monthly savings rate percentages")
@@ -767,7 +863,12 @@ class BudgetSummaryResponse(BaseModel):
     actual_expense: Decimal | None = Field(None, description="Expenses actually spent this month")
     actual_savings: Decimal | None = Field(None, description="Amount actually saved this month")
     actual_investments: Decimal | None = Field(None, description="Amount actually invested this month")
-    actual_remaining: Decimal | None = Field(None, description="Actual income minus expenses, savings and investments")
+    actual_from_funds: Decimal | None = Field(
+        None, description="Withdrawn from savings funds this month; not part of actual_income"
+    )
+    actual_remaining: Decimal | None = Field(
+        None, description="Actual income plus fund withdrawals, minus expenses, savings and investments"
+    )
 
 
 class FixedRowResponse(BaseModel):
@@ -912,15 +1013,15 @@ class DraftTransactionData(BaseModel):
     One proposed transaction extracted from a screenshot.
 
     Nothing here is final. Amounts and dates should be right nearly always, the category is a
-    best guess. There is no separate merchant field -- the app doesn't store one on a real
-    transaction, so the merchant name (when read) is prefilled straight into `notes` instead.
+    best guess.
     """
     amount: Decimal | None = Field(None, description="Transaction amount")
     currency: str | None = Field(None, description="Currency code as read from the screenshot")
     date: Date | None = Field(None, description="Transaction date")
     account_id_fk: str | None = Field(None, description="Resolved account ID, if one could be determined")
     category_id_fk: int | None = Field(None, description="Best-guess category ID")
-    notes: str | None = Field(None, description="Prefilled with the merchant name when read; freely editable")
+    merchant: str | None = Field(None, description="Merchant name when read, spelled the way the user already writes it")
+    notes: str | None = Field(None, description="Only when the user's instructions asked for a label")
     savings_fund_id_fk: str | None = Field(None, description="Savings fund, when the user's instructions asked for one")
     tags: list[int] = Field(default_factory=list, description="IDs of the user's existing tags to attach")
     new_tag_names: list[str] = Field(
@@ -1052,33 +1153,6 @@ class T212PositionData(BaseModel):
     )
 
 
-class T212PositionsData(BaseModel):
-    """GET /trading212/positions."""
-    positions: list[T212PositionData] = Field(default_factory=list, description="Latest synced positions")
-    synced_at: str | None = Field(None, description="ISO timestamp of the snapshot these positions came from")
-    currency: str | None = Field(None, description="Currency all values above are converted to (the caller's base currency)")
-
-
-class T212ValueHistoryPoint(BaseModel):
-    """One row from fct_t212_value_history."""
-    snapshot_at: str = Field(..., description="ISO timestamp of this snapshot")
-    total_value: float = Field(..., description="Portfolio total value at this snapshot")
-    cash_value: float | None = Field(None, description="Uninvested cash at this snapshot")
-    net_deposits: float | None = Field(
-        None,
-        description="Deposits minus withdrawals up to this snapshot; null until the deposit history is fully read",
-    )
-
-
-class T212HistoryData(BaseModel):
-    """GET /trading212/history."""
-    points: list[T212ValueHistoryPoint] = Field(default_factory=list, description="Value-history series")
-    currency: str | None = Field(None, description="Currency total_value is converted to (the caller's base currency)")
-    net_deposits_total: float | None = Field(
-        None, description="Deposits minus withdrawals to date; null until the deposit history is fully read"
-    )
-
-
 class T212MetricsPoint(BaseModel):
     """One day of the Performance chart."""
     date: str = Field(..., description="Local calendar day (ISO)")
@@ -1108,6 +1182,26 @@ class T212BenchmarkOption(BaseModel):
     key: str
     name: str
     symbol: str
+
+
+class IndexFall(BaseModel):
+    """One index in one crash."""
+    fall: float = Field(..., description="Fraction lost from the peak to the bottom (0.34 = 34 %)")
+    months_to_recover: float | None = Field(None, description="Months from the peak back to it; null = not there yet")
+
+
+class IndexCrash(BaseModel):
+    key: str = Field(..., description="'2008', '2020' or '2022'")
+    currency: str = Field(..., description="Currency the falls are in; 2008 is always USD")
+    falls: dict[str, IndexFall | None] = Field(..., description="By benchmark key; null = prices don't reach back")
+
+
+class IndexHistoryData(BaseModel):
+    """GET /investments/index-history"""
+    currency: str
+    months: list[str] = Field(..., description="YYYY-MM without gaps; the last one may still be running")
+    levels: dict[str, list[float | None]] = Field(..., description="By benchmark key: month-end level, dividends included")
+    crashes: list[IndexCrash]
 
 
 class T212MetricsData(BaseModel):
@@ -1179,6 +1273,67 @@ class StatementMapping(BaseModel):
         return [c for c in cols if c]
 
 
+# ================================================================================================
+#                                   Investments: tax
+# ================================================================================================
+
+PurchasesKnown = Literal["none", "incomplete", "complete"]
+
+
+class TaxLotData(BaseModel):
+    """What is left of one purchase, oldest first within a holding."""
+    bought_on: Date = Field(..., description="Day of the purchase order")
+    tax_free_from: Date = Field(..., description="First day it can be sold tax-free whatever the amount")
+    tax_free: bool = Field(..., description="That day has come")
+    quantity: float = Field(..., description="Pieces left")
+    unit_cost: float = Field(..., description="Price paid per piece in CZK, at the rate of the purchase day")
+
+
+class TaxHoldingData(BaseModel):
+    key: str = Field(..., description='"t212:<ticker>" or "manual:<holding id>"')
+    ticker: str = Field(..., description="Short code to show; the name when there is none")
+    name: str
+    price: float = Field(..., description="Price of one piece now, in CZK")
+    value: float = Field(..., description="Value now, in CZK")
+    purchases: PurchasesKnown = Field(..., description="Whether the known purchases add up to what is owned")
+    lots: list[TaxLotData] = Field(default_factory=list)
+
+
+class TaxFreeSoonData(BaseModel):
+    date: Date
+    ticker: str
+    quantity: float
+    value: float = Field(..., description="Value now, in CZK")
+
+
+class TaxT212Data(BaseModel):
+    available: bool = Field(..., description="The Trading 212 integration is on for this user")
+    connected: bool
+    orders_error: Literal["no_permission"] | None = Field(None, description="The key may not read past orders")
+    reading: bool = Field(..., description="Part of the order history is still to be read by the next syncs")
+
+
+class TaxOverviewData(BaseModel):
+    """GET /investments/tax/overview. All money is in CZK."""
+    year: int = Field(..., description="Year a sale made today belongs to (by its settlement day)")
+    limit: float = Field(..., description="Sales up to this amount a year are not taxed")
+    tax_rate: float
+    sold: float = Field(..., description="Received for everything sold this year")
+    gain: float = Field(..., description="Gain on this year's sales of pieces held up to three years")
+    taxed_gain: float = Field(..., description="The part of gain that is taxed already: all of it over the limit, else 0")
+    purchases: PurchasesKnown
+    next_tax_free: list[TaxFreeSoonData] = Field(default_factory=list)
+    holdings: list[TaxHoldingData] = Field(default_factory=list, description="Largest first")
+    t212: TaxT212Data
+
+
+class TaxUploadData(BaseModel):
+    """POST /investments/tax/orders/upload"""
+    found: int = Field(..., description="Orders in the files")
+    added: int = Field(..., description="Orders that weren't known yet")
+
+
+
 class StatementPresetData(BaseModel):
     """A recognised export format."""
     key: str = Field(..., description="Stable preset key, e.g. 'raiffeisenbank'")
@@ -1192,6 +1347,9 @@ class StatementDraftRow(BaseModel):
     amount: Decimal | None = Field(None, description="Signed amount in the account currency (money out negative)")
     merchant: str = Field("", description="What the row is grouped by on the review screen")
     merchant_key: str = Field("", description="normalize_merchant(merchant); the frontend groups by this plus the sign")
+    merchant_to_save: str | None = Field(
+        None, description="Proposed merchant to store; null when the row names no merchant (own transfer, message only)"
+    )
     notes: str = Field("", description="Proposed note to store on the transaction")
     category_id_fk: int | None = Field(None, description="Suggested category, if any")
     category_source: FieldSource = Field(FieldSource.NONE, description="rule (user history), model, or none")

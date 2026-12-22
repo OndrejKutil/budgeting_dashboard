@@ -3,7 +3,6 @@ import {
   Calendar,
   CircleDollarSign,
   GitFork,
-  Landmark,
   LayoutDashboard,
   LineChart,
   ListChecks,
@@ -14,6 +13,7 @@ import {
   ShieldCheck,
   Tags,
   TrendingUp,
+  Users,
   Wallet,
 } from 'lucide-react';
 import type { DashboardTranslationKey } from '@/lib/i18n';
@@ -33,7 +33,11 @@ export interface NavGroup {
 }
 
 export const TRANSACTIONS_PATH = '/dashboard/transactions';
+// Pages reached from the transactions list; they keep Transactions lit in the menu.
+export const MERCHANTS_PATH = '/dashboard/merchants';
 export const RECURRING_PATH = '/dashboard/recurring';
+export const SHARED_COSTS_PATH = '/dashboard/shared-costs';
+export const INVESTMENTS_PATH = '/dashboard/investments';
 export const PROFILE_PATH = '/dashboard/profile';
 // Import: one entry point (reached from Profile and the empty Accounts / Transactions pages, not
 // the menu), the AI and do-it-yourself paths, and the list of past imports.
@@ -73,6 +77,7 @@ export const navGroups: readonly NavGroup[] = [
     items: [
       { labelKey: 'nav.budgetMaker', href: '/dashboard/budget-maker', icon: ListChecks },
       { labelKey: 'nav.recurring', href: RECURRING_PATH, icon: Repeat },
+      { labelKey: 'nav.sharedCosts', href: SHARED_COSTS_PATH, icon: Users },
       { labelKey: 'nav.categories', href: '/dashboard/categories', icon: Tags },
     ],
   },
@@ -80,10 +85,9 @@ export const navGroups: readonly NavGroup[] = [
     id: 'tools',
     labelKey: 'nav.tools',
     items: [
+      { labelKey: 'nav.investments', href: INVESTMENTS_PATH, icon: LineChart },
       // Gated items only appear when their feature flag is on for this user.
       { labelKey: 'nav.screenshotImport', href: SCREENSHOT_IMPORT_PATH, icon: ScanLine, flag: 'screenshot_import' },
-      { labelKey: 'nav.trading212', href: '/dashboard/trading212', icon: LineChart, flag: 't212_integration' },
-      { labelKey: 'nav.investingCalculator', href: '/dashboard/investing-calculator', icon: Landmark },
       { labelKey: 'nav.dividendCalculator', href: '/dashboard/dividend-calculator', icon: CircleDollarSign },
     ],
   },
@@ -91,5 +95,6 @@ export const navGroups: readonly NavGroup[] = [
 
 export function isPathActive(pathname: string, href: string): boolean {
   if (href === '/dashboard') return pathname === href;
+  if (href === TRANSACTIONS_PATH && pathname.startsWith(MERCHANTS_PATH)) return true;
   return pathname.startsWith(href);
 }

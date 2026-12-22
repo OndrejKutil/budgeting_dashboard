@@ -1,7 +1,7 @@
 """
-GET /trading212/metrics, /trading212/history and POST /market-data/refresh through the real
+GET /investments/performance and POST /market-data/refresh through the real
 FastAPI app, with auth and the database faked. Checks the wiring the unit tests can't: query
-parameters, schemas, and that a database without this PR's migration still answers.
+parameters, schemas, and that missing index prices hide only the comparison.
 """
 
 import os
@@ -18,8 +18,8 @@ from backend import backend_server  # noqa: E402
 from backend.auth import auth  # noqa: E402
 from backend.helper import market_data  # noqa: E402
 from backend.helper.rate_limiter import limiter  # noqa: E402
+from backend.routers import investments  # noqa: E402
 from backend.routers import market_data as market_data_router  # noqa: E402
-from backend.routers import trading212  # noqa: E402
 from backend.tests.fake_postgrest import FakeDb  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -60,9 +60,9 @@ def _db() -> FakeDb:
 def client(monkeypatch):
     db = _db()
     monkeypatch.setattr(auth, "API_KEY", API_KEY)
-    monkeypatch.setattr(trading212, "get_db_client", lambda token: db)
-    monkeypatch.setattr(trading212, "_require_feature", lambda token: None)
-    monkeypatch.setattr(trading212, "get_rate", lambda a, b: 1.0 if a == b else 25.0)
+    monkeypatch.setattr(investments, "get_db_client", lambda token: db)
+    monkeypatch.setattr(investments, "is_feature_enabled", lambda *args: True)
+    monkeypatch.setattr(investments, "get_rate", lambda a, b: 1.0 if a == b else 25.0)
     monkeypatch.setattr(market_data, "_fx_cache", {})
     monkeypatch.setattr(market_data, "_fx_cache_loaded_at", {})
     backend_server.app.dependency_overrides[auth.get_current_user] = lambda: {
@@ -77,7 +77,7 @@ def client(monkeypatch):
 
 
 def test_metrics_endpoint(client):
-    response = client.get("/trading212/metrics?span=all&base_currency=CZK&tz=Europe/Prague", headers=HEADERS)
+    response = client.get("/investments/performance?span=all&currency=CZK&tz=Europe/Prague", headers=HEADERS)
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["value"] == 15_400.0
@@ -91,23 +91,22 @@ def test_metrics_endpoint(client):
 
 
 def test_metrics_endpoint_validates_parameters(client):
-    assert client.get("/trading212/metrics?span=5y", headers=HEADERS).status_code == 400
-    assert client.get("/trading212/metrics?benchmark=nope", headers=HEADERS).status_code == 400
-    assert client.get("/trading212/metrics?tz=Mars/Base", headers=HEADERS).status_code == 400
-    assert client.get("/trading212/metrics?risk_free_rate=3", headers=HEADERS).status_code == 422
-    ok = client.get("/trading212/metrics?risk_free_rate=0.01", headers=HEADERS)
+    assert client.get("/investments/performance?span=5y", headers=HEADERS).status_code == 400
+    assert client.get("/investments/performance?benchmark=nope", headers=HEADERS).status_code == 400
+    assert client.get("/investments/performance?tz=Mars/Base", headers=HEADERS).status_code == 400
+    assert client.get("/investments/performance?risk_free_rate=3", headers=HEADERS).status_code == 422
+    ok = client.get("/investments/performance?risk_free_rate=0.01", headers=HEADERS)
     assert ok.status_code == 200 and ok.json()["data"]["risk_free_rate"] == 0.01
 
 
-def test_metrics_endpoint_works_before_the_migration_is_pushed(client):
+def test_metrics_endpoint_works_without_prices_and_rates(client):
     client.db.missing = {"dim_benchmark_prices", "dim_exchange_rates_history"}
     for row in client.db.tables["fct_t212_positions"]:
         del row["total_cost"], row["fx_impact"]
-    response = client.get("/trading212/metrics?span=all&tz=Europe/Prague", headers=HEADERS)
+    response = client.get("/investments/performance?span=all&tz=Europe/Prague", headers=HEADERS)
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["benchmark_return"] is None and data["gain_split"]["fx"] is None
-    assert client.get("/trading212/history?span=all&tz=Europe/Prague", headers=HEADERS).status_code == 200
 
 
 def test_metrics_endpoint_converts_with_daily_rates(client):
@@ -115,21 +114,9 @@ def test_metrics_endpoint_converts_with_daily_rates(client):
         {"rate_date": "2026-12-14", "currency": "CZK", "per_eur": 25.0},
         {"rate_date": "2026-12-16", "currency": "CZK", "per_eur": 24.0},
     ]
-    data = client.get("/trading212/metrics?span=all&base_currency=EUR&tz=Europe/Prague", headers=HEADERS).json()["data"]
+    data = client.get("/investments/performance?span=all&currency=EUR&tz=Europe/Prague", headers=HEADERS).json()["data"]
     assert data["series"][0]["value"] == pytest.approx(400.0)  # 10 000 CZK at 25
     assert data["series"][-1]["value"] == pytest.approx(15_400 / 24)
-    history = client.get("/trading212/history?span=all&base_currency=EUR&tz=Europe/Prague", headers=HEADERS).json()["data"]
-    assert history["points"][0]["total_value"] == pytest.approx(400.0)
-    assert history["points"][-1]["total_value"] == pytest.approx(15_400 / 24)
-
-
-def test_positions_endpoint_reports_cost_and_contribution(client):
-    data = client.get("/trading212/positions?base_currency=CZK", headers=HEADERS).json()["data"]
-    position = data["positions"][0]
-    assert position["cost_basis"] == 25_000.0
-    assert position["fx_impact"] == -300.0
-    assert position["unrealised_pnl_pct"] == pytest.approx(16.0)
-    assert position["contribution_pct"] == pytest.approx(16.0)
 
 
 def test_market_data_refresh_needs_the_job_secret(client, monkeypatch):

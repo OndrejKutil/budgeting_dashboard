@@ -23,6 +23,7 @@ from ..helper.exchange_rates import get_rate
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.transaction_filters import fetch_all_pages
 from ..schemas.base import AccountData
 from ..schemas.requests import AccountRequest, AccountUpdateRequest
 from ..schemas.responses import AccountsResponse, AccountSuccessResponse
@@ -78,12 +79,16 @@ async def get_all_accounts(
         response = query.execute()
 
         # Fetch transactions for metrics calculation
-        transactions_query = user_supabase_client.table("fct_transactions").select(f"{TRANSACTIONS_COLUMNS.ACCOUNT_ID.value},{TRANSACTIONS_COLUMNS.AMOUNT.value},{TRANSACTIONS_COLUMNS.DATE.value}")
-        transactions_response = transactions_query.execute()
-        
+        # Paged: over 1000 transactions, one request returns only some of them and balances come out wrong.
+        transactions = fetch_all_pages(
+            user_supabase_client.table("fct_transactions")
+            .select(f"{TRANSACTIONS_COLUMNS.ACCOUNT_ID.value},{TRANSACTIONS_COLUMNS.AMOUNT.value},{TRANSACTIONS_COLUMNS.DATE.value}")
+            .order(TRANSACTIONS_COLUMNS.ID.value)
+        )
+
         metrics = {}
-        if transactions_response.data:
-            transactions_df = pl.from_dicts(transactions_response.data)
+        if transactions:
+            transactions_df = pl.from_dicts(transactions, infer_schema_length=None)
             metrics = accounts_calc.calculate_account_metrics(transactions_df)
 
         # Merge metrics

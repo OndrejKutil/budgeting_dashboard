@@ -35,6 +35,7 @@ import {
     type LocalBudgetRow,
     type UnplannedRow,
 } from './budget-rows';
+import { pluralKey } from '@/lib/i18n/plural';
 
 export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags' | 'fund_ids'>>;
 
@@ -47,6 +48,8 @@ interface SectionProps {
     /** This month's recurring occurrences in this group (empty with recurring matching off). */
     fixed: FixedRow[];
     totalIncome: number;
+    /** Withdrawn from savings funds this month; shown under income but never added to it. */
+    fromFunds?: number;
     categories: Category[];
     tags: Tag[];
     funds: SavingsFund[];
@@ -100,7 +103,7 @@ export function BudgetColumnHeader() {
 }
 
 export function BudgetSection(props: SectionProps) {
-    const { title, group, rows, unplanned, fixed, totalIncome, open, onOpenChange, onAdd, onReorder, onAddUnplanned } = props;
+    const { title, group, rows, unplanned, fixed, totalIncome, fromFunds = 0, open, onOpenChange, onAdd, onReorder, onAddUnplanned } = props;
     const { formatNumber, currency, t } = useUser();
     const [focusId, setFocusId] = useState<string | null>(null);
 
@@ -206,6 +209,14 @@ export function BudgetSection(props: SectionProps) {
                     </>
                 )}
                 {unplanned.length > 0 && <UnplannedList items={unplanned} onAdd={onAddUnplanned} />}
+                {fromFunds > 0.005 && (
+                    <div className={cn('mt-2 items-baseline py-2 text-[0.9375rem] text-muted-foreground', GRID, 'max-lg:flex max-lg:justify-between max-lg:gap-3')}>
+                        <span className="min-w-0 lg:col-span-4 lg:pl-8">{t('pages.budgetMaker.fromFunds')}</span>
+                        <span className="text-right tabular-nums">
+                            <SensitiveValue>{budgetMoney(fromFunds, currency)}</SensitiveValue>
+                        </span>
+                    </div>
+                )}
             </CollapsibleContent>
         </Collapsible>
     );
@@ -456,13 +467,7 @@ function UnplannedList({ items, onAdd }: { items: UnplannedRow[]; onAdd: (item: 
     const { currency, locale, t } = useUser();
     const isDesktop = useIsDesktop();
 
-    const countText = (n: number) => {
-        const category = new Intl.PluralRules(locale).select(n);
-        const key = category === 'one' ? 'pages.budgetMaker.txCountOne'
-            : category === 'few' ? 'pages.budgetMaker.txCountFew'
-            : 'pages.budgetMaker.txCountMany';
-        return t(key, { count: n });
-    };
+    const countText = (n: number) => t(pluralKey(locale, n, 'pages.budgetMaker.txCount'), { count: n });
 
     return (
         <div className="mt-3">

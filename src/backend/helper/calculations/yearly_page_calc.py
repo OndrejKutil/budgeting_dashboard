@@ -3,7 +3,7 @@
 import calendar
 import logging
 from datetime import date
-from typing import Any, cast
+from typing import cast
 
 import polars as pl
 from pydantic import BaseModel, Field
@@ -20,7 +20,9 @@ from ...schemas.base import (
     YearlyHighlights,
     YearlySpendingBalance,
 )
-from ..columns import TRANSACTIONS_COLUMNS
+from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
+from ..transaction_filters import fetch_all_pages
+from .summary_calc import _fetch_summary_transactions
 
 # Create logger for this module
 logger = logging.getLogger(__name__)
@@ -37,6 +39,7 @@ class YearlyTotals(BaseModel):
     saving: float = Field(default=0.0)
     investment: float = Field(default=0.0)
     core_expense: float = Field(default=0.0)
+    necessary_expense: float = Field(default=0.0)
     fun_expense: float = Field(default=0.0)
     future_expense: float = Field(default=0.0)
     profit: float = Field(default=0.0)
@@ -53,6 +56,7 @@ class MonthlyDataPoint(BaseModel):
     savings_w_withdrawals: float = Field(default=0.0)
     investment: float = Field(default=0.0)
     core_expense: float = Field(default=0.0)
+    necessary_expense: float = Field(default=0.0)
     fun_expense: float = Field(default=0.0)
     future_expense: float = Field(default=0.0)
     
@@ -78,31 +82,8 @@ def _get_year_date_range(year: int) -> tuple[date, date]:
 
 
 def _fetch_yearly_transactions(access_token: str, start_date: date, end_date: date) -> list[dict]:
-    """Fetch transactions from the database for a specific date range."""
-    try:
-        user_supabase_client = get_db_client(access_token)
-        yearly_fields = ",".join([
-            TRANSACTIONS_COLUMNS.ID.value,
-            TRANSACTIONS_COLUMNS.USER_ID.value,
-            TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
-            TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
-            TRANSACTIONS_COLUMNS.AMOUNT.value,
-            TRANSACTIONS_COLUMNS.DATE.value,
-            TRANSACTIONS_COLUMNS.NOTES.value,
-            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value
-        ])
-        query = user_supabase_client.table('fct_transactions').select(
-            f"{yearly_fields}, dim_categories_users(type, category_name, spending_type), dim_accounts(currency)"
-        )
-        query = query.gte(TRANSACTIONS_COLUMNS.DATE.value, start_date.isoformat())
-        query = query.lte(TRANSACTIONS_COLUMNS.DATE.value, end_date.isoformat())
-        query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False)
-        response = query.execute()
-        return cast(list[dict[Any, Any]], response.data)
-    except Exception as e:
-        logger.error(f'Database query failed for yearly transactions: {str(e)}')
-        logger.info(f'Query parameters - start_date: {start_date}, end_date: {end_date}')
-        raise ConnectionError('Failed to fetch transactions from database.')
+    """Every transaction of a date range, paged: a busy year passes PostgREST's 1000-row cap."""
+    return _fetch_summary_transactions(access_token, start_date, end_date)
 
 
 def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
@@ -242,7 +223,7 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
           .group_by('month_name')
           .agg([
               (pl.col('amount').sum() - 
-               pl.col('amount').filter(pl.col('category_name') == 'Savings Funds Withdrawal').sum().fill_null(0.0)
+               pl.col('amount').filter(pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY).sum().fill_null(0.0)
               ).alias('income_wo_savings_funds')
           ])
     )
@@ -264,7 +245,7 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
             
     # 5. Withdrawals
     savings_withdrawals = (
-        df.filter((pl.col('category_type') == 'income') & (pl.col('category_name') == 'Savings Funds Withdrawal'))
+        df.filter((pl.col('category_type') == 'income') & (pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY))
           .group_by('month_name')
           .agg(pl.col('amount').sum().alias('amount'))
     )
@@ -278,7 +259,7 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
         if row['month_name'] in monthly_data:
             monthly_data[row['month_name']].investment = row['abs_amount']
             
-    # 7. Core/Fun
+    # 7. Core/Necessary/Fun
     expense_details = (
         df.filter(pl.col('category_type') == 'expense')
           .group_by(['month_name', 'spending_type'])
@@ -289,6 +270,8 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
         if m in monthly_data:
             if row['spending_type'] == 'Core':
                 monthly_data[m].core_expense = row['abs_amount']
+            elif row['spending_type'] == 'Necessary':
+                monthly_data[m].necessary_expense = row['abs_amount']
             elif row['spending_type'] == 'Fun':
                 monthly_data[m].fun_expense = row['abs_amount']
                 
@@ -315,7 +298,7 @@ def _calculate_yearly_totals(df: pl.DataFrame) -> YearlyTotals:
         return res if res else 0.0
 
     total_income = get_sum(pl.col('category_type') == 'income', 'abs_amount') # Using abs since income is positive
-    savings_fund_income = get_sum((pl.col('category_type') == 'income') & (pl.col('category_name') == 'Savings Funds Withdrawal'), 'abs_amount')
+    savings_fund_income = get_sum((pl.col('category_type') == 'income') & (pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY), 'abs_amount')
     total_income_wo_savings_funds = total_income - savings_fund_income
     
     total_expense = get_sum(pl.col('category_type') == 'expense')
@@ -324,6 +307,7 @@ def _calculate_yearly_totals(df: pl.DataFrame) -> YearlyTotals:
     total_investment = get_sum(pl.col('category_type') == 'investment')
     
     total_core_expense = get_sum((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Core'))
+    total_necessary_expense = get_sum((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Necessary'))
     total_fun_expense = get_sum((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Fun'))
     total_future_expense = get_sum(pl.col('spending_type') == 'Future')
 
@@ -345,6 +329,7 @@ def _calculate_yearly_totals(df: pl.DataFrame) -> YearlyTotals:
         saving=round(total_savings_w_withdrawals, 2),
         investment=round(total_investment, 2),
         core_expense=round(total_core_expense, 2),
+        necessary_expense=round(total_necessary_expense, 2),
         fun_expense=round(total_fun_expense, 2),
         future_expense=round(total_future_expense, 2),
         profit=round(profit, 2),
@@ -389,6 +374,7 @@ def _prepare_monthly_arrays(monthly_data: dict[str, MonthlyDataPoint]) -> dict:
         'monthly_saving': [round(monthly_data[month].savings_w_withdrawals, 2) for month in months],
         'monthly_investment': [round(monthly_data[month].investment, 2) for month in months],
         'monthly_core_expense': [round(monthly_data[month].core_expense, 2) for month in months],
+        'monthly_necessary_expense': [round(monthly_data[month].necessary_expense, 2) for month in months],
         'monthly_fun_expense': [round(monthly_data[month].fun_expense, 2) for month in months],
         'monthly_future_expense': [round(monthly_data[month].future_expense, 2) for month in months],
         'monthly_savings_rate': [
@@ -495,15 +481,15 @@ def _calculate_trend_directions(monthly_metrics: dict) -> TrendDirectionMetrics:
     )
 
 def _calculate_spending_balance(totals: YearlyTotals) -> YearlySpendingBalance:
-    """Calculate share of Core, Fun, Future spending."""
-    # Total managed spend = Core + Fun + Future
-    total = totals.core_expense + totals.fun_expense + totals.future_expense
+    """Calculate share of Core, Necessary, Fun, Future spending."""
+    total = totals.core_expense + totals.necessary_expense + totals.fun_expense + totals.future_expense
     
     if total == 0:
-        return YearlySpendingBalance(core_share_pct=0.0, fun_share_pct=0.0, future_share_pct=0.0)
+        return YearlySpendingBalance(core_share_pct=0.0, necessary_share_pct=0.0, fun_share_pct=0.0, future_share_pct=0.0)
         
     return YearlySpendingBalance(
         core_share_pct=round((totals.core_expense / total) * 100, 1),
+        necessary_share_pct=round((totals.necessary_expense / total) * 100, 1),
         fun_share_pct=round((totals.fun_expense / total) * 100, 1),
         future_share_pct=round((totals.future_expense / total) * 100, 1)
     )
@@ -538,6 +524,7 @@ def _yearly_analytics(access_token: str, year: int, base_currency: str = 'CZK') 
         total_saving=totals.saving,
         total_investment=totals.investment,
         total_core_expense=totals.core_expense,
+        total_necessary_expense=totals.necessary_expense,
         total_fun_expense=totals.fun_expense,
         total_future_expense=totals.future_expense,
         profit=totals.profit,
@@ -556,6 +543,7 @@ def _yearly_analytics(access_token: str, year: int, base_currency: str = 'CZK') 
         monthly_saving=monthly_arrays['monthly_saving'],
         monthly_investment=monthly_arrays['monthly_investment'],
         monthly_core_expense=monthly_arrays['monthly_core_expense'],
+        monthly_necessary_expense=monthly_arrays['monthly_necessary_expense'],
         monthly_fun_expense=monthly_arrays['monthly_fun_expense'],
         monthly_future_expense=monthly_arrays['monthly_future_expense'],
         monthly_savings_rate=monthly_arrays['monthly_savings_rate'],
@@ -582,7 +570,7 @@ def _fetch_emergency_fund_transactions(access_token: str, start_date: date, end_
             TRANSACTIONS_COLUMNS.USER_ID.value,
             TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
             TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
-            TRANSACTIONS_COLUMNS.AMOUNT.value,
+            COUNTED_AMOUNT_AS_AMOUNT,
             TRANSACTIONS_COLUMNS.DATE.value,
             TRANSACTIONS_COLUMNS.NOTES.value,
             TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value
@@ -592,9 +580,8 @@ def _fetch_emergency_fund_transactions(access_token: str, start_date: date, end_
         )
         query = query.gte(TRANSACTIONS_COLUMNS.DATE.value, start_date.isoformat())
         query = query.lte(TRANSACTIONS_COLUMNS.DATE.value, end_date.isoformat())
-        query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False)
-        response = query.execute()
-        return cast(list[dict[Any, Any]], response.data)
+        query = query.order(TRANSACTIONS_COLUMNS.DATE.value, desc=False).order(TRANSACTIONS_COLUMNS.ID.value)
+        return fetch_all_pages(query)
     except Exception as e:
         logger.error(f'Database query failed for emergency fund analysis: {str(e)}')
         logger.info(f'Query parameters - start_date: {start_date}, end_date: {end_date}')

@@ -10,8 +10,8 @@ import {
 import { useUser } from '@/contexts/user-context';
 import type { AccountGroup } from '@/lib/api/types';
 import { FlowText } from './FlowText';
-import { pluralKey } from './helpers';
 import { MoneyFigure } from './MoneyFigure';
+import { pluralKey } from '@/lib/i18n/plural';
 
 interface AccountGroupSectionProps {
   title: string;

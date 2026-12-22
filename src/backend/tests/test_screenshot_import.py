@@ -87,7 +87,8 @@ def test_happy_path_expense_is_negative_and_model_sourced():
     assert draft.date == datetime.date(2026, 10, 30)
     assert draft.category_id_fk == GROCERIES
     assert draft.field_sources["category_id_fk"] == FieldSource.MODEL
-    assert draft.notes == "Bageterie Boulevard"
+    assert draft.merchant == "Bageterie Boulevard"
+    assert draft.notes is None
 
 
 def test_income_category_makes_amount_positive():
@@ -128,11 +129,11 @@ def test_new_tag_names_matching_existing_tags_become_ids():
     assert draft.new_tag_names == ["Japan 2026"]
 
 
-def test_notes_falls_back_to_merchant():
-    item = _item()
-    del item["notes"]
-    draft, _ = _build_draft(item, _ctx())
-    assert draft.notes == "Bageterie Boulevard"
+def test_merchant_uses_the_name_the_user_already_has():
+    item = _item(merchant="BAGETERIE  BOULEVARD PRAHA 6", notes=None)
+    draft, _ = _build_draft(item, _ctx(), canonical=lambda _: "Bageterie Boulevard")
+    assert draft.merchant == "Bageterie Boulevard"
+    assert draft.notes is None
 
 
 def test_notes_follows_instruction_label():

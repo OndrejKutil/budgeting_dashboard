@@ -141,11 +141,18 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 | `summary`            | `/summary`     | Dashboard summary data                     |
 | `yearly_analytics`   | `/yearly`      | Year-over-year analytics                   |
 | `monthly_analytics`  | `/monthly`     | Month-by-month analytics                   |
+| `merchants`          | `/merchants`   | Merchant list and page, rename/merge, sorting old notes |
 | `savings_funds`      | `/funds`       | Savings fund tracking                      |
 | `budgets`            | `/budgets`     | Monthly budget plans (`plan_json`)         |
 | `dividends`          | `/dividends`   | Dividend portfolio calculator              |
 | `recurring`          | `/recurring`   | Recurring-transaction templates + auto-post notifications (`/recurring/notifications`) |
+| `shared_costs`       | `/shared-costs` | Who owes the user a part of an expense and whom the user owes, payments that settle it, and QR payment requests (rules in `helper/shared_costs.py`). An expense's own parts are saved with the transaction (`shared_parts`) |
 | `net_worth`          | `/net-worth`   | Net-worth chart data                       |
+| `investments`        | `/investments` | Holdings (typed in or synced), value history, performance, targets and what to buy next |
+| `investment_scenarios` | `/investments` | Index history behind the Forecast and What if tabs |
+| `investment_taxes`   | `/investments/tax` | Czech tax helper: purchases, yearly limit, order import (rules in `docs/specs/tax-helper.md`) |
+| `trading212`         | `/trading212`  | Trading 212 connection and sync            |
+| `market_data`        | `/market-data` | Daily refresh of exchange rates and index prices (Pi job) |
 | `features`           | `/features`    | Per-user feature flags (read-only)         |
 | `screenshot_import`  | `/screenshot-import` | Screenshot → draft transactions (flag-gated) |
 | `statement_import`   | `/statement-import` | Bank statement CSV/XLSX → reviewed transactions (open to all; the flag gates only AI category suggestions; rules in `helper/statement_import/`) |
@@ -155,6 +162,15 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 > up-to-date endpoint reference — there is no hand-maintained endpoint list.
 
 ---
+
+### Spending forecast
+
+`GET /monthly/forecast` (current month only, `data: null` otherwise) expects each expense category to
+spend what it spent after this day of the month in past months, plus the recurring templates still due.
+The model and its reasons are in `helper/calculations/spending_forecast.py`. Every request also replays
+up to twelve past months; `forecast` is only filled in when that beat the plain six-month average
+(`beats_average`), which takes at least four full months of data. Templates aren't part of that replay,
+because they only describe the present.
 
 ### Statement import
 
@@ -169,6 +185,18 @@ account numbers. Its failure never fails the preview (`suggestions_available: fa
 switch the model off per import (`use_ai=false`), and transfers to the account holder's own name are
 never sent. Commit can also book savings-fund opening balances (`fund_balances`). Spec:
 [`docs/specs/statement-import.md`](../specs/statement-import.md).
+
+### Merchants
+
+`fct_transactions.merchant` holds the shop, `notes` anything the user wrote. Rows from before the
+column existed can have the shop only in `notes`, so search, form suggestions and recurring
+matching read both. `dim_merchant_aliases` maps other spellings to the user's name for the shop;
+imports look names up there first (`helper/merchants.py`), and renaming or merging adds the old
+name to it. `/merchants/old-notes` suggests merchants for old notes (`helper/merchant_notes.py`) and
+writes nothing until the user posts the ones they want.
+
+A purchase paid from a savings fund is two rows saved in one insert: the purchase, and a withdrawal
+that points to it. Deleting the purchase leaves the withdrawal in place.
 
 ### AI import over MCP
 
@@ -249,7 +277,6 @@ pytest                                  # tests + coverage
 | `SERVICE_ROLE_KEY`    | Supabase service role key for account deletion |
 | `MCP_SERVER_URL`      | Public URL of the MCP endpoint (`https://<api-host>/mcp`). Set in production: turns on OAuth (Supabase Auth as authorization server) and allows that host past the MCP Host check. Empty locally. |
 | `SUPABASE_JWT_SECRET` | JWT verification secret                    |
-| `DEVELOPMENT_MODE`    | Flag for dev-specific behavior             |
 | `INFERENCE_API_KEY`   | Vision-model API key for `/screenshot-import` |
 | `INFERENCE_MODEL`     | Vision-model identifier for `/screenshot-import` (stage one), e.g. `qwen/qwen3.8-27b` |
 | `REASONING_MODEL`     | Text-only reasoning-model identifier for `/screenshot-import` (stage two) and the category-suggestion call of `/statement-import/preview`, e.g. `openai/gpt-oss-120b` |

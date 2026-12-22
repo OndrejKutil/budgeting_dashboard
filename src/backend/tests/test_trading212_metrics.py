@@ -13,7 +13,7 @@ if src_path not in sys.path:
 
 from backend.helper.market_data import BENCHMARKS, FxHistory  # noqa: E402
 from backend.helper.trading212_metrics import compute_metrics, default_risk_free  # noqa: E402
-from backend.routers.trading212 import SPAN_DAYS  # noqa: E402
+from backend.routers.investments import SPAN_DAYS  # noqa: E402
 
 D = datetime.date
 TODAY = D(2026, 12, 18)  # a Friday
