@@ -8,6 +8,7 @@ import type { QueryClient } from '@tanstack/react-query';
 const TRANSACTION_DERIVED_KEYS = [
   'transactions',
   'transactions-summary',
+  'merchants',
   'summary',
   'accounts',
   'net-worth',

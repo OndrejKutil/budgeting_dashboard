@@ -35,6 +35,8 @@ const ChangelogPage = lazy(() => import("./pages/ChangelogPage"));
 
 // Dashboard
 const DashboardOverview = lazy(() => import("./pages/dashboard/DashboardOverview"));
+const MerchantPage = lazy(() => import("./pages/dashboard/MerchantPage"));
+const SortNotesPage = lazy(() => import("./pages/dashboard/SortNotesPage"));
 const TransactionsPage = lazy(() => import("./pages/dashboard/TransactionsPage"));
 const AccountsPage = lazy(() => import("./pages/dashboard/AccountsPage"));
 const CategoriesPage = lazy(() => import("./pages/dashboard/CategoriesPage"));
@@ -138,6 +140,8 @@ const AppContent = () => {
                 {/* Routes living under the /dashboard/{...} */}
                 <Route index element={withSuspense(<DashboardOverview />, <OverviewSkeleton />)} />
                 <Route path="transactions" element={withSuspense(<TransactionsPage />, <DashboardSkeleton />)} />
+                <Route path="merchants/sort" element={withSuspense(<SortNotesPage />, <DashboardSkeleton />)} />
+                <Route path="merchants/:name" element={withSuspense(<MerchantPage />, <DashboardSkeleton />)} />
                 <Route path="recurring" element={withSuspense(<RecurringPage />, <DashboardSkeleton />)} />
                 <Route path="accounts" element={withSuspense(<AccountsPage />, <DashboardSkeleton />)} />
                 <Route path="categories" element={withSuspense(<CategoriesPage />, <DashboardSkeleton />)} />

@@ -28,6 +28,8 @@ export const PAGES = [
   { name: "What's new", path: '/changelog' },
   { name: 'Overview', path: '/dashboard', auth: true },
   { name: 'Transactions', path: '/dashboard/transactions', auth: true },
+  { name: 'Merchant', path: '/dashboard/merchants/Billa', auth: true },
+  { name: 'Sort old notes', path: '/dashboard/merchants/sort', auth: true },
   { name: 'Recurring', path: '/dashboard/recurring', auth: true },
   { name: 'Accounts', path: '/dashboard/accounts', auth: true },
   { name: 'Categories', path: '/dashboard/categories', auth: true },

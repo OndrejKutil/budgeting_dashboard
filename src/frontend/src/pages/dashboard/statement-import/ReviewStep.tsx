@@ -205,6 +205,7 @@ export function ReviewStep({ preview, account, fileName, categories, onBack, onC
         rows: included.map((index) => ({
           date: rows[index].date as string,
           amount: rows[index].amount as number,
+          merchant: states[index].merchant?.trim() || null,
           notes: states[index].notes.trim() || null,
           category_id_fk: Number(states[index].category),
         })),

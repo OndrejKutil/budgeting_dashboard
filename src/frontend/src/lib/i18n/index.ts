@@ -12,6 +12,7 @@ import { emergencyFund } from './emergencyFund';
 import { funds } from './funds';
 import { imports } from './imports';
 import { investingCalculator } from './investingCalculator';
+import { merchants } from './merchants';
 import { monthlyAnalytics } from './monthlyAnalytics';
 import { netWorth } from './netWorth';
 import { overview } from './overview';
@@ -41,6 +42,7 @@ const dashboardTranslations = {
     pages: {
       funds: funds.en,
       transactions: transactions.en,
+      merchants: merchants.en,
       screenshotImport: screenshotImport.en,
       imports: imports.en,
       statementImport: statementImport.en,
@@ -64,6 +66,7 @@ const dashboardTranslations = {
     pages: {
       funds: funds.cs,
       transactions: transactions.cs,
+      merchants: merchants.cs,
       screenshotImport: screenshotImport.cs,
       imports: imports.cs,
       statementImport: statementImport.cs,

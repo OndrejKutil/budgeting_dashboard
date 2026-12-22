@@ -112,6 +112,10 @@ export interface Transaction {
     merchant?: string | null;
     /** On a fund withdrawal: the purchase it paid for. */
     linked_transaction_id_fk?: string | null;
+    /** On a fund withdrawal: the merchant (or note) of the purchase it paid for. */
+    linked_purchase?: string | null;
+    /** On a purchase: the fund whose withdrawal paid for it. */
+    paid_from_fund_id?: string | null;
     /** The user's own part (amount without what others owe or paid back). */
     counted_amount?: number | null;
     shared_parts?: SharedPart[] | null;
@@ -677,9 +681,8 @@ export type FieldSource = 'rule' | 'model' | 'default' | 'none';
 
 /**
  * One proposed transaction extracted from a screenshot.
- * Nothing here is final: the category is a best guess. There is no separate merchant field --
- * the app doesn't store one on a real transaction, so the merchant name is prefilled into
- * `notes` instead.
+ * Nothing here is final: the category is a best guess. `notes` is only filled when the user's
+ * instruction asked for a label.
  * Matches backend DraftTransactionData schema
  */
 export interface DraftTransaction {
@@ -688,6 +691,7 @@ export interface DraftTransaction {
     date: string | null;
     account_id_fk: string | null;
     category_id_fk: number | null;
+    merchant: string | null;
     notes: string | null;
     savings_fund_id_fk: string | null;
     /** IDs of the user's existing tags */
@@ -916,6 +920,8 @@ export interface StatementDraftRow {
     amount: number | null;
     merchant: string;
     merchant_key: string;
+    /** The name to store; null when the text doesn't name a shop (a transfer, a cash withdrawal). */
+    merchant_to_save: string | null;
     notes: string;
     category_id_fk: number | null;
     category_source: FieldSource;
@@ -972,12 +978,16 @@ export interface StatementCommitData {
     fund_adjustments: Record<string, number>;
 }
 
-/** One normalized description from the user's history. Matches backend DescriptionIndexEntry. */
+/** One merchant (or old note) from the user's history. Matches backend DescriptionIndexEntry. */
 export interface DescriptionIndexEntry {
     /** normalize_merchant() form; the client matches typed text against it. */
     key: string;
     /** Most used spelling, shown in the list and filled in. */
     text: string;
+    /** False for a note from before the merchant field. */
+    is_merchant: boolean;
+    /** Other spellings of this merchant. */
+    aliases: string[];
     count: number;
     /** YYYY-MM-DD */
     last_used: string;
@@ -985,4 +995,43 @@ export interface DescriptionIndexEntry {
     categories: Record<string, number>;
     /** Account id -> recency-weighted count. */
     accounts: Record<string, number>;
+}
+
+// ================================================================================================
+//                                   Merchants
+// ================================================================================================
+
+/** One of the user's merchants. Matches backend MerchantData. */
+export interface Merchant {
+    name: string;
+    count: number;
+    aliases: string[];
+}
+
+/** One merchant's page; amounts in the response's base_currency. Matches backend MerchantDetailData. */
+export interface MerchantDetail {
+    name: string;
+    /** The year all figures are for: this one, or the last one with a purchase. */
+    year: number;
+    usual_category: string | null;
+    spent: number;
+    /** Percent of all expenses in `year`; null when there is nothing to compare with. */
+    share_of_spending: number | null;
+    purchases: number;
+    purchases_per_month: number;
+    average_purchase: number | null;
+    average_purchase_last_year: number | null;
+    /** January up to the current month (all twelve for an earlier year). */
+    months: { month: number; amount: number }[];
+    latest: Transaction[];
+    aliases: string[];
+}
+
+/** An old note and what it would become. Matches backend NoteSuggestionData. */
+export interface NoteSuggestion {
+    note: string;
+    /** Null when the note doesn't name a merchant. */
+    merchant: string | null;
+    new_note: string | null;
+    count: number;
 }

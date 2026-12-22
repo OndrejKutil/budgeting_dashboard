@@ -3,7 +3,7 @@ import { area } from './area';
 export const screenshotImport = area({
   title: 'Screenshot Import',
   description: 'Turn a screenshot of bank notifications or a transaction list into draft transactions.',
-  dataNotice: "Your screenshot, the names of your categories, accounts, funds and tags, and a few matching past transaction notes are sent to Groq, where third-party AI models (which may change over time) process them. We don't store the image, and Groq says it doesn't train on API data. Crop or blur anything you'd rather not share, such as account numbers or names.",
+  dataNotice: "Your screenshot, the names of your categories, accounts, funds and tags, and a few matching past merchants and transaction notes are sent to Groq, where third-party AI models (which may change over time) process them. We don't store the image, and Groq says it doesn't train on API data. Crop or blur anything you'd rather not share, such as account numbers or names.",
   dataNoticeButton: 'Read by AI · your data',
   dataNoticeLink: 'How your data is handled',
   providerPolicyLink: "Groq's data policy",
@@ -64,7 +64,7 @@ export const screenshotImport = area({
 }, {
   title: 'Import ze snímku',
   description: 'Proměňte snímek bankovních notifikací nebo seznamu transakcí v návrhy transakcí.',
-  dataNotice: 'Snímek, názvy vašich kategorií, účtů, fondů a štítků a několik podobných dřívějších poznámek k transakcím se odesílají společnosti Groq, kde je zpracují AI modely třetích stran (které se mohou časem měnit). Obrázek neukládáme a Groq uvádí, že na datech z API modely netrénuje. Ořízněte nebo rozmažte vše, co sdílet nechcete, například čísla účtů nebo jména.',
+  dataNotice: 'Snímek, názvy vašich kategorií, účtů, fondů a štítků a několik podobných dřívějších obchodů a poznámek k transakcím se odesílají společnosti Groq, kde je zpracují AI modely třetích stran (které se mohou časem měnit). Obrázek neukládáme a Groq uvádí, že na datech z API modely netrénuje. Ořízněte nebo rozmažte vše, co sdílet nechcete, například čísla účtů nebo jména.',
   dataNoticeButton: 'Čte AI · vaše data',
   dataNoticeLink: 'Jak nakládáme s daty',
   providerPolicyLink: 'Zásady Groq k datům',

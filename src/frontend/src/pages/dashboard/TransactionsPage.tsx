@@ -10,25 +10,32 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { Button } from '@/components/ui/button';
 import { useFormErrors } from '@/hooks/use-form-errors';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
-import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurringApi } from '@/lib/api/endpoints';
-import { Transaction, Category, Account, SavingsFund, CreateTransactionRequest, UpdateTransactionRequest } from '@/lib/api/types';
+import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurringApi, merchantsApi } from '@/lib/api/endpoints';
+import { Transaction, Category, Account, SavingsFund, DescriptionIndexEntry, CreateTransactionRequest, UpdateTransactionRequest } from '@/lib/api/types';
 import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { useDebounce } from '@/hooks/use-debounce';
+import { canonicalMerchant } from '@/lib/merchant';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { TransactionFilters } from './transactions/TransactionFilters';
 import { TransactionList, type FilterKey } from './transactions/TransactionList';
+import { SortNotesLink } from './merchants/SortNotesLink';
+import { MERCHANTS_KEY } from './merchants/helpers';
 import { useUndoableDelete } from './transactions/use-undoable-delete';
 import { TransactionDialog } from './transactions/TransactionDialog';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
+  DESCRIPTION_INDEX_KEY,
   ITEMS_PER_PAGE,
+  NO_FUND_PAYMENT,
   PartialTransferError,
   forgetTransactionFilters,
   parseDecimalInput,
   parseMonths,
   transactionCountKey,
+  withdrawalAmount,
+  type FundPayment,
   type TransactionField,
   type TransactionFormData,
   type TransactionMode,
@@ -49,6 +56,7 @@ export default function TransactionsPage() {
   const [searchQuery, setSearchQuery] = useUrlState<string>('q', '');
   const [categoryFilter, setCategoryFilter] = useUrlState<string>('category', 'all');
   const [accountFilter, setAccountFilter] = useUrlState<string>('account', 'all');
+  const [merchantFilter, setMerchantFilter] = useUrlState<string>('merchant', 'all');
   const [fundFilter, setFundFilter] = useUrlState<string>('fund', 'all');
   const [typeFilter, setTypeFilter] = useUrlState<string>('type', 'all');
   const [minAmount, setMinAmount] = useUrlState<string>('min', '');
@@ -104,6 +112,11 @@ export default function TransactionsPage() {
     },
   });
 
+  const { data: merchants = [] } = useQuery({
+    queryKey: MERCHANTS_KEY,
+    queryFn: merchantsApi.getAll,
+  });
+
   // Years with data, plus one ahead because transactions can be dated into the future.
   const availableYears = useAvailableYears({ future: 1 });
   const years = useMemo(() => availableYears.map(String), [availableYears]);
@@ -117,6 +130,7 @@ export default function TransactionsPage() {
     search: debouncedSearch || undefined,
     category_id: categoryFilter === 'all' ? undefined : categoryFilter,
     account_id: accountFilter === 'all' ? undefined : accountFilter,
+    merchant: merchantFilter === 'all' ? undefined : merchantFilter,
     savings_fund_id: fundFilter === 'all' ? undefined : fundFilter,
     category_type: typeFilter === 'all' ? undefined : typeFilter,
     min_amount: parseDecimalInput(debouncedMin) ?? undefined,
@@ -135,7 +149,7 @@ export default function TransactionsPage() {
   // The year counts as a filter once it leaves its default: it now lives behind "More", so a
   // changed year has to be visible (and resettable) from the bar.
   const anyFilterActive = Boolean(
-    categoryFilter !== 'all' || accountFilter !== 'all' || fundFilter !== 'all' || typeFilter !== 'all' ||
+    categoryFilter !== 'all' || accountFilter !== 'all' || merchantFilter !== 'all' || fundFilter !== 'all' || typeFilter !== 'all' ||
     tagFilter !== 'all' || monthFilter !== 'all' || minAmount || maxAmount || searchQuery || importBatchId ||
     yearFilter !== new Date().getFullYear().toString(),
   );
@@ -160,6 +174,7 @@ export default function TransactionsPage() {
       search: debouncedSearch,
       category: categoryFilter,
       account: accountFilter,
+      merchant: merchantFilter,
       fund: fundFilter,
       type: typeFilter,
       min: debouncedMin,
@@ -238,12 +253,15 @@ export default function TransactionsPage() {
   const [formData, setFormData] = useState<TransactionFormData>({
     amount: '',
     date: new Date().toISOString().split('T')[0],
+    merchant: '',
     notes: '',
     category_id_fk: '',
     account_id_fk: '',
     savings_fund_id_fk: '',
     tags: [],
   });
+
+  const [fundPayment, setFundPayment] = useState<FundPayment>(NO_FUND_PAYMENT);
 
   const { errors: formErrors, show: showFormErrors, clear: clearFormError, reset: resetFormErrors } = useFormErrors<TransactionField>();
   // A failed save keeps the modal open, so the reason is shown inside it rather than in a
@@ -272,11 +290,6 @@ export default function TransactionsPage() {
     }, {} as Record<string, SavingsFund>);
   }, [funds]);
 
-
-
-
-
-
   // Reset page when filters change. Every filter belongs here, not just a few: narrowing
   // the set while on page 5 otherwise leaves you staring at an empty list with no hint
   // that the results are one page back — and multi-select makes narrowing a lot easier.
@@ -285,7 +298,7 @@ export default function TransactionsPage() {
       setPage(1);
     }
   }, [ // eslint-disable-line react-hooks/exhaustive-deps
-    categoryFilter, accountFilter, fundFilter, typeFilter, tagFilter, importBatchId,
+    categoryFilter, accountFilter, merchantFilter, fundFilter, typeFilter, tagFilter, importBatchId,
     yearFilter, monthFilter, debouncedSearch, debouncedMin, debouncedMax,
   ]);
 
@@ -418,13 +431,27 @@ export default function TransactionsPage() {
     if (!formData.category_id_fk) fieldErrors.category = t('pages.transactions.categoryRequired');
     if (!formData.account_id_fk) fieldErrors.account = t('pages.transactions.accountRequired');
     if (isWithdrawal && !formData.savings_fund_id_fk) fieldErrors.fund = t('pages.transactions.fundRequired');
+
+    const payingFund = canPayFromFund && fundPayment.on ? fundMap[fundPayment.fundId] : undefined;
+    const withdrawn = payingFund ? withdrawalAmount(fundPayment, amount ?? 0, payingFund.current_amount ?? 0) : null;
+    if (canPayFromFund && fundPayment.on) {
+      if (!payingFund) fieldErrors.payFund = t('pages.transactions.payFundRequired');
+      else if (!withdrawn || withdrawn < 0) fieldErrors.payAmount = t('pages.transactions.amountRequired');
+      else if (withdrawn > (payingFund.current_amount ?? 0)) fieldErrors.payAmount = t('pages.transactions.fundHoldsLess');
+    }
     if (!showFormErrors(fieldErrors) || amount === null) return;
 
+    const merchant = canonicalMerchant(
+      queryClient.getQueryData<DescriptionIndexEntry[]>(DESCRIPTION_INDEX_KEY) ?? [],
+      formData.merchant,
+    );
     const payload = {
       account_id_fk: formData.account_id_fk,
       category_id_fk: parseInt(formData.category_id_fk),
       amount,
       date: formData.date,
+      // A withdrawal has no merchant field; one it already has is kept.
+      merchant: isWithdrawal ? selectedTransaction?.merchant ?? null : merchant || null,
       notes: formData.notes || null,
       savings_fund_id_fk: formData.savings_fund_id_fk || null,
       tags: formData.tags,
@@ -433,7 +460,18 @@ export default function TransactionsPage() {
     if (selectedTransaction) {
       updateMutation.mutate({ id: selectedTransaction.id_pk, payload });
     } else {
-      createMutation.mutate(payload);
+      createMutation.mutate({
+        ...payload,
+        ...(payingFund && withdrawn && {
+          fund_withdrawal: {
+            savings_fund_id_fk: payingFund.savings_funds_id_pk,
+            amount: withdrawn,
+            notes: merchant || formData.notes
+              ? t('pages.transactions.withdrawalFor', { purchase: merchant || formData.notes })
+              : null,
+          },
+        }),
+      });
     }
   };
 
@@ -451,6 +489,7 @@ export default function TransactionsPage() {
     setFormData({
       amount: transaction.amount.toString(),
       date: transaction.date,
+      merchant: transaction.merchant || '',
       notes: transaction.notes || '',
       category_id_fk: transaction.category_id_fk.toString(),
       account_id_fk: transaction.account_id_fk,
@@ -493,6 +532,7 @@ export default function TransactionsPage() {
     setFormData({
       amount: transaction.amount.toString(),
       date: transaction.date,
+      merchant: transaction.merchant || '',
       notes: transaction.notes || '',
       category_id_fk: transaction.category_id_fk.toString(),
       account_id_fk: transaction.account_id_fk,
@@ -512,11 +552,13 @@ export default function TransactionsPage() {
     setIsTransfer(false);
     setTransferToAccountId('');
     setTransferDestAmount('');
+    setFundPayment(NO_FUND_PAYMENT);
     resetFormErrors();
     setSubmitError(null);
     setFormData({
       amount: '',
       date: new Date().toISOString().split('T')[0],
+      merchant: '',
       notes: '',
       category_id_fk: '',
       account_id_fk: '',
@@ -526,6 +568,15 @@ export default function TransactionsPage() {
   };
 
   const mode: TransactionMode = isTransfer ? 'transfer' : isWithdrawal ? 'withdrawal' : 'standard';
+
+  // The switch is for a purchase being added: money out in an expense category (or none chosen yet).
+  const chosenCategory = categoryMap[Number(formData.category_id_fk)];
+  const canPayFromFund = mode === 'standard'
+    && !selectedTransaction
+    && !formData.savings_fund_id_fk
+    && (parseDecimalInput(formData.amount) ?? 0) <= 0
+    && (!chosenCategory || chosenCategory.type === 'expense')
+    && funds.some(f => f.fund_is_active !== false);
 
   const changeMode = (next: TransactionMode) => {
     if (next === mode) return;
@@ -607,6 +658,9 @@ export default function TransactionsPage() {
         setCategoryFilter={setCategoryFilter}
         accountFilter={accountFilter}
         setAccountFilter={setAccountFilter}
+        merchants={merchants}
+        merchantFilter={merchantFilter}
+        setMerchantFilter={setMerchantFilter}
         fundFilter={fundFilter}
         setFundFilter={setFundFilter}
         typeFilter={typeFilter}
@@ -625,6 +679,8 @@ export default function TransactionsPage() {
         anyFilterActive={anyFilterActive}
         onReset={clearFilters}
       />
+
+      <SortNotesLink />
 
       {importBatchId && (
         <p className="flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-muted-foreground">
@@ -677,6 +733,9 @@ export default function TransactionsPage() {
         changeMode={changeMode}
         formData={formData}
         setFormData={setFormData}
+        fundPayment={fundPayment}
+        setFundPayment={setFundPayment}
+        canPayFromFund={canPayFromFund}
         transferToAccountId={transferToAccountId}
         setTransferToAccountId={setTransferToAccountId}
         transferDestAmount={transferDestAmount}

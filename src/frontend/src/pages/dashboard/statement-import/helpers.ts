@@ -17,6 +17,8 @@ export interface RowState {
   category: string;
   /** The user chose this row's category individually; line pickers no longer overwrite it. */
   manual: boolean;
+  /** Null on rows that don't name a merchant: only their note is edited. */
+  merchant: string | null;
   notes: string;
   included: boolean;
 }
@@ -132,6 +134,7 @@ export function initialRowStates(
   const states: RowState[] = rows.map((row) => ({
     category: row.category_id_fk !== null ? String(row.category_id_fk) : '',
     manual: false,
+    merchant: row.merchant_to_save,
     notes: row.notes,
     included: !row.duplicate && !row.error,
   }));

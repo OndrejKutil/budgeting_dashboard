@@ -8,6 +8,7 @@ import { formatMoney } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { useUser } from '@/contexts/user-context';
 import { useRecurringNotifications } from '@/hooks/use-recurring-notifications';
+import { transactionTitle } from '@/pages/dashboard/transactions/helpers';
 
 interface AutoPostedListProps {
   /** Called after an action that leaves the current view (Edit navigates away). */
@@ -44,9 +45,10 @@ export function AutoPostedList({ onNavigate, className }: AutoPostedListProps) {
     const account = accounts.find((a) => a.accounts_id_pk === tx.account_id_fk);
     const category = categories.find((c) => c.categories_id_pk === tx.category_id_fk)?.category_name;
     const amount = Number(tx.amount);
+    const title = transactionTitle(tx);
     return {
-      title: tx.notes || category || '—',
-      category: tx.notes ? category : null,
+      title: title || category || '—',
+      category: title ? category : null,
       account: account?.account_name,
       date: formatDate(new Date(`${tx.date}T12:00:00`), { day: 'numeric', month: 'short' }),
       money: `${amount > 0 ? '+' : ''}${formatMoney(amount, account?.currency || userCurrency)}`,

@@ -33,6 +33,8 @@ export interface NavGroup {
 }
 
 export const TRANSACTIONS_PATH = '/dashboard/transactions';
+// Pages reached from the transactions list; they keep Transactions lit in the menu.
+export const MERCHANTS_PATH = '/dashboard/merchants';
 export const RECURRING_PATH = '/dashboard/recurring';
 export const PROFILE_PATH = '/dashboard/profile';
 // Import: one entry point (reached from Profile and the empty Accounts / Transactions pages, not
@@ -91,5 +93,6 @@ export const navGroups: readonly NavGroup[] = [
 
 export function isPathActive(pathname: string, href: string): boolean {
   if (href === '/dashboard') return pathname === href;
+  if (href === TRANSACTIONS_PATH && pathname.startsWith(MERCHANTS_PATH)) return true;
   return pathname.startsWith(href);
 }

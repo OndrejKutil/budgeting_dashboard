@@ -98,14 +98,13 @@ function parseDecimalInput(value: string): number | null {
 
 // The fields the review UI lets a user fix. Matches the backend's DraftTransactionData minus
 // currency -- a transaction is always in its account's currency, so that isn't editable here.
-// There is no separate merchant field, `notes` carries it instead (see DraftTransactionData docstring).
-const REVIEW_FIELDS = ['amount', 'date', 'notes', 'account_id_fk', 'category_id_fk'] as const;
+const REVIEW_FIELDS = ['amount', 'date', 'merchant', 'account_id_fk', 'category_id_fk'] as const;
 
 // "Keep as is" in the apply-to-all selects.
 const KEEP = '';
 
 // What actually has to be filled in to save a draft as a real transaction. Narrower than
-// REVIEW_FIELDS -- notes is optional.
+// REVIEW_FIELDS -- the merchant is optional.
 const REQUIRED_FOR_IMPORT = ['amount', 'date', 'account_id_fk', 'category_id_fk'] as const;
 
 /**
@@ -122,7 +121,9 @@ interface EditableDraft {
   date: string;
   account_id_fk: string;
   category_id_fk: string;
-  notes: string;
+  merchant: string;
+  /** Null unless the instructions asked for a label; then it is editable. */
+  notes: string | null;
   savings_fund_id_fk: string;
   tags: number[];
   /** Tag names to create at import time (asked for in the instructions, or typed in review). */
@@ -155,7 +156,8 @@ function toEditableDraft(draft: DraftTransaction): EditableDraft {
     date: draft.date ?? '',
     account_id_fk: draft.account_id_fk ?? '',
     category_id_fk: draft.category_id_fk !== null ? String(draft.category_id_fk) : '',
-    notes: draft.notes ?? '',
+    merchant: draft.merchant ?? '',
+    notes: draft.notes,
     savings_fund_id_fk: draft.savings_fund_id_fk ?? '',
     tags: draft.tags ?? [],
     new_tag_names: draft.new_tag_names ?? [],
@@ -198,7 +200,8 @@ function buildImportPayload(drafts: EditableDraft[], newTagIds: Map<string, numb
       category_id_fk: Number(draft.category_id_fk),
       amount: parseDecimalInput(draft.amount) ?? 0,
       date: draft.date,
-      notes: draft.notes.trim() || null,
+      merchant: draft.merchant.trim() || null,
+      notes: draft.notes?.trim() || null,
       savings_fund_id_fk: draft.savings_fund_id_fk || null,
       tags,
     };
@@ -794,19 +797,30 @@ export default function ScreenshotImportPage() {
 
                       <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
                         <Field
-                          htmlFor={`notes-${i}`}
-                          label={t('common.notes')}
-                          error={needsInput(draft.field_sources.notes)}
-                          labelAction={<FieldStatus source={draft.field_sources.notes} defaultedLabel={t('pages.screenshotImport.defaulted')} />}
+                          htmlFor={`merchant-${i}`}
+                          label={t('pages.transactions.merchant')}
+                          error={needsInput(draft.field_sources.merchant)}
+                          labelAction={<FieldStatus source={draft.field_sources.merchant} defaultedLabel={t('pages.screenshotImport.defaulted')} />}
                         >
                           <Input
-                            id={`notes-${i}`}
-                            value={draft.notes}
-                            onChange={(e) => updateDraft(i, { notes: e.target.value })}
+                            id={`merchant-${i}`}
+                            value={draft.merchant}
+                            onChange={(e) => updateDraft(i, { merchant: e.target.value })}
                             placeholder={t('pages.transactions.notesPlaceholder')}
-                            className={cn(fieldRingClass(draft.field_sources.notes))}
+                            maxLength={200}
+                            className={cn(fieldRingClass(draft.field_sources.merchant))}
                           />
                         </Field>
+
+                        {draft.notes !== null && (
+                          <Field htmlFor={`notes-${i}`} label={t('common.notes')}>
+                            <Input
+                              id={`notes-${i}`}
+                              value={draft.notes}
+                              onChange={(e) => updateDraft(i, { notes: e.target.value })}
+                            />
+                          </Field>
+                        )}
 
                         <Field
                           htmlFor={`amount-${i}`}

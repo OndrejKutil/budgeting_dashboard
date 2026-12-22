@@ -85,7 +85,7 @@ export default function PrivacyPage() {
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm">
                   <li>The screenshot you upload, and then the transactions read from it (merchants, amounts, dates) as text for a second matching step</li>
                   <li>The names of your categories, accounts, savings funds and tags, with basic details such as category type and account type and currency, so the result can be matched to them</li>
-                  <li>A few of your past transaction notes that resemble the merchants found, so they are categorised the way you did before</li>
+                  <li>A few of your past merchants and transaction notes that resemble the merchants found, so they are categorised the way you did before</li>
                   <li>Any instructions you type into the import form</li>
                 </ul>
                 <p className="mt-2">

@@ -10,7 +10,7 @@ import { MultiSelect, type MultiSelectGroup } from '@/components/MultiSelect';
 import { accountLabel, useAccountSections } from '@/hooks/use-account-sections';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useUser } from '@/contexts/user-context';
-import type { Account, Category, SavingsFund, Tag } from '@/lib/api/types';
+import type { Account, Category, Merchant, SavingsFund, Tag } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
 import {
   CATEGORY_TYPE_LABEL_KEY,
@@ -18,13 +18,16 @@ import {
   DECIMAL_INPUT_PATTERN,
   monthsAgo,
   parseFilter,
+  parseMerchantFilter,
   serializeFilter,
+  serializeMerchantFilter,
 } from './helpers';
 
 interface TransactionFiltersProps {
   categories: Category[];
   accounts: Account[];
   funds: SavingsFund[];
+  merchants: Merchant[];
   tags: Tag[];
   years: string[];
   searchQuery: string;
@@ -33,6 +36,8 @@ interface TransactionFiltersProps {
   setCategoryFilter: (value: string) => void;
   accountFilter: string;
   setAccountFilter: (value: string) => void;
+  merchantFilter: string;
+  setMerchantFilter: (value: string) => void;
   fundFilter: string;
   setFundFilter: (value: string) => void;
   typeFilter: string;
@@ -53,16 +58,17 @@ interface TransactionFiltersProps {
 }
 
 /**
- * The filter row: search, the four always-visible filters as quiet text triggers, and a
+ * The filter row: search, the five always-visible filters as quiet text triggers, and a
  * "More" control for the rest (category, fund, amount range, year). Every control reads and
  * writes the same URL-backed state the page queries with, so nothing here owns a filter.
  */
 export function TransactionFilters(props: TransactionFiltersProps) {
   const {
-    categories, accounts, funds, tags, years,
+    categories, accounts, funds, merchants, tags, years,
     searchQuery, setSearchQuery,
     categoryFilter, setCategoryFilter,
     accountFilter, setAccountFilter,
+    merchantFilter, setMerchantFilter,
     fundFilter, setFundFilter,
     typeFilter, setTypeFilter,
     tagFilter, setTagFilter,
@@ -100,6 +106,11 @@ export function TransactionFilters(props: TransactionFiltersProps) {
         .map(c => ({ value: c.categories_id_pk.toString(), label: c.category_name })),
     }))
     .filter(group => group.options.length > 0);
+
+  const merchantOptionGroups: MultiSelectGroup[] = [{
+    key: 'merchant',
+    options: merchants.map(merchant => ({ value: merchant.name, label: merchant.name })),
+  }];
 
   const typeOptionGroups: MultiSelectGroup[] = [{
     key: 'type',
@@ -260,7 +271,7 @@ export function TransactionFilters(props: TransactionFiltersProps) {
 
   // Every control has a fixed width (its label truncates), and nothing appears or disappears
   // when a filter changes: the bar keeps its shape whatever is picked.
-  const filterTrigger = 'w-full justify-between lg:w-[9.5rem]';
+  const filterTrigger = 'w-full justify-between lg:w-[7.25rem]';
 
   return (
     <div>
@@ -300,6 +311,15 @@ export function TransactionFilters(props: TransactionFiltersProps) {
             selected={parseFilter(accountFilter)}
             onChange={values => setAccountFilter(serializeFilter(values))}
             allLabel={t('pages.transactions.allAccounts')}
+          />
+          <MultiSelect
+            variant="quiet"
+            className={filterTrigger}
+            ariaLabel={t('pages.transactions.merchant')}
+            groups={merchantOptionGroups}
+            selected={parseMerchantFilter(merchantFilter)}
+            onChange={values => setMerchantFilter(serializeMerchantFilter(values))}
+            allLabel={t('pages.transactions.allMerchants')}
           />
           <MultiSelect
             variant="quiet"
@@ -348,7 +368,7 @@ export function TransactionFilters(props: TransactionFiltersProps) {
             type="button"
             onClick={onReset}
             disabled={!anyFilterActive}
-            className="justify-self-end whitespace-nowrap rounded-sm py-2 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+            className="justify-self-start whitespace-nowrap lg:justify-self-end rounded-sm py-2 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
           >
             {t('pages.transactions.resetFilters')}
           </button>

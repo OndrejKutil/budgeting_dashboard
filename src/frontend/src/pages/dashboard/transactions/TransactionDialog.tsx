@@ -25,9 +25,11 @@ import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
 import type { Account, Category, SavingsFund, Tag, Transaction } from '@/lib/api/types';
 import { transactionsApi } from '@/lib/api/endpoints/transactions';
+import { formatMoneyShort } from '@/lib/currency';
 import { suggestFor } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
 import { DescriptionField } from './DescriptionField';
+import { PayFromFund } from './PayFromFund';
 import {
   CATEGORY_TYPE_LABEL_KEY,
   CATEGORY_TYPE_ORDER,
@@ -38,6 +40,8 @@ import {
   isNegativeAmountInput,
   parseDecimalInput,
   toggleAmountSign,
+  withdrawalAmount,
+  type FundPayment,
   type TransactionField,
   type TransactionFormData,
   type TransactionMode,
@@ -53,6 +57,10 @@ interface TransactionDialogProps {
   changeMode: (mode: TransactionMode) => void;
   formData: TransactionFormData;
   setFormData: Dispatch<SetStateAction<TransactionFormData>>;
+  fundPayment: FundPayment;
+  setFundPayment: Dispatch<SetStateAction<FundPayment>>;
+  /** Whether "Pay from a fund" fits what is being entered. */
+  canPayFromFund: boolean;
   transferToAccountId: string;
   setTransferToAccountId: (id: string) => void;
   transferDestAmount: string;
@@ -79,6 +87,9 @@ export function TransactionDialog({
   changeMode,
   formData,
   setFormData,
+  fundPayment,
+  setFundPayment,
+  canPayFromFund,
   transferToAccountId,
   setTransferToAccountId,
   transferDestAmount,
@@ -100,7 +111,7 @@ export function TransactionDialog({
   const isWithdrawal = mode === 'withdrawal';
   const modeRefs = useRef<Partial<Record<TransactionMode, HTMLButtonElement | null>>>({});
 
-  // Past descriptions, fetched once and kept for the session; matching happens on the device.
+  // Past merchants and notes, fetched once and kept for the session; matching happens on the device.
   const { data: descriptionIndex = [] } = useQuery({
     queryKey: DESCRIPTION_INDEX_KEY,
     queryFn: async () => (await transactionsApi.getDescriptionIndex()).data,
@@ -110,15 +121,16 @@ export function TransactionDialog({
 
   // What the suggestion put in each field. A field is only (re)filled while it is empty or still
   // holds the suggestion's own value -- anything you chose yourself is never overwritten.
-  const [filled, setFilled] = useState<{ category?: string; account?: string; from?: string; count?: number }>({});
+  const [filled, setFilled] = useState<{ category?: string; account?: string; from?: string }>({});
   useEffect(() => {
     if (open) setFilled({});
   }, [open]);
 
-  const applyDescription = (notes: string) => {
+  // The merchant suggests the category and account; a withdrawal has no merchant, so its note does.
+  const applyDescription = (field: 'merchant' | 'notes', text: string) => {
     const prev = formData;
-    const next = { ...prev, notes };
-    const suggestion = isTransfer ? null : suggestFor(descriptionIndex, notes);
+    const next = { ...prev, [field]: text };
+    const suggestion = isTransfer ? null : suggestFor(descriptionIndex, text);
     const nextFilled: typeof filled = {};
 
     const categoryId = suggestion?.categoryId;
@@ -129,7 +141,7 @@ export function TransactionDialog({
       next.category_id_fk = categoryId;
       nextFilled.category = categoryId;
     } else if (prev.category_id_fk && prev.category_id_fk === filled.category) {
-      next.category_id_fk = '';  // the description no longer backs it: take it back out
+      next.category_id_fk = '';  // the merchant no longer backs it: take it back out
     }
 
     const accountId = suggestion?.accountId;
@@ -143,7 +155,6 @@ export function TransactionDialog({
 
     if (suggestion && (nextFilled.category || nextFilled.account)) {
       nextFilled.from = suggestion.entry.text;
-      nextFilled.count = suggestion.entry.count;
     }
     setFormData(next);
     setFilled(nextFilled);
@@ -199,6 +210,31 @@ export function TransactionDialog({
   const sourceCurrency = accountMap[formData.account_id_fk]?.currency;
   const destCurrency = accountMap[transferToAccountId]?.currency;
   const isCrossCurrency = isTransfer && !!transferToAccountId && !!sourceCurrency && !!destCurrency && sourceCurrency !== destCurrency;
+
+  const amount = parseDecimalInput(formData.amount);
+  const account = accountMap[formData.account_id_fk];
+  const activeFunds = funds
+    .filter(f => f.fund_is_active !== false)
+    .sort((a, b) => a.fund_name.localeCompare(b.fund_name));
+  const needsFund = isWithdrawal
+    || !!formData.savings_fund_id_fk
+    || ['saving', 'investment'].includes(
+      categories.find(c => c.categories_id_pk.toString() === formData.category_id_fk)?.type ?? '',
+    );
+
+  // What saving will do, in one sentence.
+  const summary = (() => {
+    if (mode !== 'standard' || selectedTransaction || !amount || !account) return null;
+    const signed = (value: number) => `${value < 0 ? '−' : '+'}${formatMoneyShort(Math.abs(value), account.currency)}`;
+    const values = { amount: signed(amount), account: account.account_name };
+    const fund = canPayFromFund && fundPayment.on ? funds.find(f => f.savings_funds_id_pk === fundPayment.fundId) : undefined;
+    const held = fund?.current_amount ?? 0;
+    const withdrawn = fund ? withdrawalAmount(fundPayment, amount, held) : null;
+    if (withdrawn && withdrawn > held) return null; // it can't be saved like this
+    return fund && withdrawn
+      ? t('pages.transactions.savesWithFund', { ...values, withdrawal: signed(withdrawn), fund: fund.fund_name })
+      : t('pages.transactions.saves', values);
+  })();
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
@@ -314,6 +350,8 @@ export function TransactionDialog({
                   value={formData.amount}
                   onChange={e => {
                     setFormData(prev => ({ ...prev, amount: e.target.value }));
+                    // Another purchase amount means another suggested withdrawal.
+                    setFundPayment(prev => ({ ...prev, amount: null }));
                     clearError('amount');
                   }}
                   className={cn(
@@ -330,15 +368,37 @@ export function TransactionDialog({
               </div>
             </Field>
 
-            <Field htmlFor="notes" label={t('common.notes')}>
-              <DescriptionField
-                id="notes"
-                placeholder={t('pages.transactions.notesPlaceholder')}
-                value={formData.notes}
-                onChange={applyDescription}
-                index={descriptionIndex}
-              />
-            </Field>
+            {mode === 'standard' ? (
+              <div className="grid grid-cols-1 gap-5 min-[420px]:grid-cols-2">
+                <Field htmlFor="merchant" label={t('pages.transactions.merchant')}>
+                  <DescriptionField
+                    id="merchant"
+                    value={formData.merchant}
+                    onChange={text => applyDescription('merchant', text)}
+                    index={descriptionIndex}
+                    maxLength={200}
+                  />
+                </Field>
+                <Field htmlFor="notes" label={t('pages.transactions.notesOptional')}>
+                  <Input
+                    id="notes"
+                    autoComplete="off"
+                    value={formData.notes}
+                    onChange={e => setFormData(prev => ({ ...prev, notes: e.target.value }))}
+                  />
+                </Field>
+              </div>
+            ) : (
+              <Field htmlFor="notes" label={t('common.notes')}>
+                <DescriptionField
+                  id="notes"
+                  placeholder={t('pages.transactions.notesPlaceholder')}
+                  value={formData.notes}
+                  onChange={text => applyDescription('notes', text)}
+                  index={descriptionIndex}
+                />
+              </Field>
+            )}
 
             <div className="grid grid-cols-1 gap-5 min-[420px]:grid-cols-2">
               <Field htmlFor="date" label={t('common.date')}>
@@ -466,7 +526,7 @@ export function TransactionDialog({
                 label={t('common.category')}
                 error={errors.category}
                 hint={filled.category && filled.category === formData.category_id_fk && filled.from
-                  ? t('pages.transactions.suggestedFrom', { count: formatNumber(filled.count ?? 0), text: filled.from })
+                  ? t('pages.transactions.suggestedFrom', { merchant: filled.from })
                   : undefined}
               >
                 <Select
@@ -511,7 +571,7 @@ export function TransactionDialog({
               </Field>
             )}
 
-            {!isTransfer && (
+            {needsFund && !isTransfer && (
               <Field
                 htmlFor="fund"
                 label={isWithdrawal ? t('pages.transactions.savingsFund') : t('pages.transactions.savingsFundOptional')}
@@ -530,17 +590,28 @@ export function TransactionDialog({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">{t('common.none')}</SelectItem>
-                    {funds
-                      .filter(f => f.fund_is_active !== false)
-                      .sort((a, b) => a.fund_name.localeCompare(b.fund_name))
-                      .map(fund => (
-                        <SelectItem key={fund.savings_funds_id_pk} value={fund.savings_funds_id_pk}>
-                          {fund.fund_name}
-                        </SelectItem>
-                      ))}
+                    {activeFunds.map(fund => (
+                      <SelectItem key={fund.savings_funds_id_pk} value={fund.savings_funds_id_pk}>
+                        {fund.fund_name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </Field>
+            )}
+
+            {canPayFromFund && (
+              <div className="border-b border-foreground/15">
+                <PayFromFund
+                  payment={fundPayment}
+                  onChange={setFundPayment}
+                  funds={activeFunds}
+                  purchase={Math.abs(amount ?? 0)}
+                  account={account}
+                  errors={errors}
+                  clearError={clearError}
+                />
+              </div>
             )}
 
             {!isTransfer && (
@@ -569,18 +640,21 @@ export function TransactionDialog({
             )}
           </div>
 
-          <DialogFooter className="mt-6 sm:space-x-0 sm:gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={isSaving}>
-              {isSaving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-              {selectedTransaction
-                ? t('common.save')
-                : isTransfer
-                  ? t('pages.transactions.addTransfer')
-                  : t('pages.transactions.add')}
-            </Button>
+          <DialogFooter className="mt-6 flex-col gap-3.5 border-t border-border bg-background/90 pt-4 sm:flex-col sm:gap-3.5 sm:space-x-0">
+            {summary && <p className="text-xs leading-normal text-muted-foreground">{summary}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                {selectedTransaction
+                  ? t('common.save')
+                  : isTransfer
+                    ? t('pages.transactions.addTransfer')
+                    : t('pages.transactions.add')}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -1,4 +1,5 @@
 import type { DashboardTranslationKey } from '@/lib/i18n';
+import { MERCHANTS_PATH } from '@/components/layout/nav-config';
 
 export const ITEMS_PER_PAGE: number = 20;
 export const DECIMAL_INPUT_PATTERN = "-?[0-9]*([.,][0-9]*)?";
@@ -32,6 +33,30 @@ export function parseFilter(value: string): string[] {
 
 export function serializeFilter(values: string[]): string {
   return values.length ? values.join(',') : 'all';
+}
+
+/** The merchant filter holds names instead of ids; each is encoded, because a name may contain a comma. */
+export function parseMerchantFilter(value: string): string[] {
+  return parseFilter(value).map((name) => {
+    try {
+      return decodeURIComponent(name);
+    } catch {
+      return name; // typed into the URL by hand
+    }
+  });
+}
+
+export function serializeMerchantFilter(names: string[]): string {
+  return serializeFilter(names.map(encodeURIComponent));
+}
+
+export function merchantUrl(name: string): string {
+  return `${MERCHANTS_PATH}/${encodeURIComponent(name)}`;
+}
+
+/** What a transaction is called in lists: who was paid, or the note when there is no merchant. */
+export function transactionTitle(transaction: { merchant?: string | null; notes?: string | null }): string | null {
+  return transaction.merchant || transaction.notes || null;
 }
 
 /** `YYYY-MM` — how a picked month is stored, sent, and compared. */
@@ -133,12 +158,14 @@ export function currencySymbol(currency: string): string {
   }
 }
 
-export type TransactionField = 'amount' | 'category' | 'account' | 'toAccount' | 'destAmount' | 'fund';
+export type TransactionField = 'amount' | 'category' | 'account' | 'toAccount' | 'destAmount' | 'fund'
+  | 'payFund' | 'payAmount';
 export type TransactionMode = 'standard' | 'transfer' | 'withdrawal';
 
 export interface TransactionFormData {
   amount: string;
   date: string;
+  merchant: string;
   notes: string;
   category_id_fk: string;
   account_id_fk: string;
@@ -146,8 +173,36 @@ export interface TransactionFormData {
   tags: number[];
 }
 
+/** "2 500": grouped for reading, and still what parseDecimalInput reads back in any language. */
+export function groupThousands(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/** "Pay from a fund" in the add form. */
+export interface FundPayment {
+  on: boolean;
+  fundId: string;
+  /** What was typed; null while the amount is the suggested one. */
+  amount: string | null;
+}
+
+export const NO_FUND_PAYMENT: FundPayment = { on: false, fundId: '', amount: null };
+
+/**
+ * How much to take out of a fund for a purchase: whole hundreds, never more than the purchase or
+ * than the fund holds. Under 100 there is nothing to round to, so it is the full amount.
+ */
+export function suggestedWithdrawal(purchase: number, held: number): number {
+  const most = Math.max(0, Math.min(Math.abs(purchase), held));
+  return most < 100 ? most : Math.floor(most / 100) * 100;
+}
+
+export function withdrawalAmount(payment: FundPayment, purchase: number, held: number): number | null {
+  return payment.amount === null ? suggestedWithdrawal(purchase, held) : parseDecimalInput(payment.amount);
+}
+
 /** Every filter the Transactions page keeps in the URL (and remembers in sessionStorage). */
-export const TRANSACTION_FILTER_KEYS = ['q', 'category', 'account', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag'] as const;
+export const TRANSACTION_FILTER_KEYS = ['q', 'category', 'account', 'merchant', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag'] as const;
 
 /**
  * Forget the Transactions page's remembered filters. `useUrlState` restores a remembered value

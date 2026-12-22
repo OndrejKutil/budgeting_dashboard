@@ -32,6 +32,7 @@ const CATEGORIES = [
   [13, 'Travel fund', 'saving', 'Future'],
   [14, 'ETF investing', 'investment', 'Future'],
   [15, 'Transfer', 'transfer', null],
+  [16, 'Savings Funds Withdrawal', 'income', 'Income'],
 ].map(([id, name, type, spending]) => ({
   categories_id_pk: id, category_name: name, type, is_active: true, spending_type: spending, created_at: CREATED,
 }));
@@ -70,6 +71,9 @@ const NOTES = {
   10: ['Running shoes', 'IKEA', 'Books', 'Birthday gift'],
 };
 
+// Notes above that name a shop become the merchant of the transaction.
+const MERCHANTS = new Set(['Albert', 'Lidl', 'Billa', 'Tesco', 'Bolt', 'Pho Saigon', 'IKEA', 'Spotify', 'Netflix']);
+
 // ---------------------------------------------------------------- generated transactions
 
 function rng(seed) {
@@ -97,10 +101,13 @@ const TX = (() => {
     const date = iso(y, m, Math.min(d, daysIn(y, m)));
     if (date > TODAY_ISO) return;
     n += 1;
+    const isMerchant = MERCHANTS.has(extra.notes);
     out.push({
       id_pk: `t-${String(n).padStart(4, '0')}`, user_id_fk: USER_ID, account_id_fk: account, category_id_fk: cat,
       amount: Math.round(amount), date, notes: null, created_at: `${date}T12:00:00Z`, savings_fund_id_fk: null,
-      import_batch_id_fk: null, tags: [], ...extra,
+      import_batch_id_fk: null, tags: [], linked_transaction_id_fk: null, linked_purchase: null, paid_from_fund_id: null,
+      counted_amount: Math.round(amount), shared_parts: null, merchant: null,
+      ...extra, ...(isMerchant && { merchant: extra.notes, notes: null }),
     });
   };
   for (let y = TY - 1; y <= TY; y++) {
@@ -128,6 +135,15 @@ const TX = (() => {
       add(y, m, 11, 14, -8000, 'a-broker', { notes: 'ETF purchase' });
     }
   }
+  // A purchase paid from a fund with its withdrawal, and one that somebody owes half of.
+  add(TY, TM, TD, 10, -2506, 'a-main', { merchant: 'Nandej.cz', notes: 'Ski goggles', paid_from_fund_id: 'f-travel' });
+  add(TY, TM, TD, 16, 2500, 'a-main', {
+    notes: 'Withdrawal for Nandej.cz', savings_fund_id_fk: 'f-travel', linked_transaction_id_fk: out.at(-1).id_pk, linked_purchase: 'Nandej.cz',
+  });
+  add(TY, TM, TD - 1, 8, -900, 'a-main', {
+    merchant: 'Pho Saigon', notes: 'Dinner with Tomáš', counted_amount: -450,
+    shared_parts: [{ person_id: 'p-1', person_name: 'Tomáš', amount: 450, open_amount: 450 }],
+  });
   return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id_pk < b.id_pk ? 1 : -1));
 })();
 
@@ -400,11 +416,43 @@ function transactions(params) {
   if (f('category_id')) txs = txs.filter((t) => f('category_id').split(',').map(Number).includes(t.category_id_fk));
   if (f('savings_fund_id')) txs = txs.filter((t) => t.savings_fund_id_fk === f('savings_fund_id'));
   if (f('category_type')) txs = txs.filter((t) => f('category_type').split(',').includes(typeOf(t)));
-  if (f('search')) txs = txs.filter((t) => (t.notes ?? '').toLowerCase().includes(f('search').toLowerCase()));
+  if (f('search')) txs = txs.filter((t) => `${t.merchant ?? ''} ${t.notes ?? ''}`.toLowerCase().includes(f('search').toLowerCase()));
+  if (f('merchant')) txs = txs.filter((t) => f('merchant').split(',').map(decodeURIComponent).includes(t.merchant));
   const offset = Number(f('offset') ?? 0);
   const limit = Number(f('limit') ?? 100);
   return { txs, page: txs.slice(offset, offset + limit) };
 }
+
+function merchant(params) {
+  const name = params.get('name');
+  const rows = TX.filter((t) => t.merchant === name && t.amount < 0);
+  const of = (y) => rows.filter((t) => t.date.startsWith(`${y}-`));
+  const spent = (txs) => -sum(txs.map((t) => t.counted_amount));
+  const average = (txs) => (txs.length ? round(spent(txs) / txs.length, 2) : null);
+  const year = of(TY);
+  const expenses = sum(TX.filter((t) => t.date.startsWith(`${TY}-`) && typeOf(t) === 'expense').map((t) => -t.counted_amount));
+  return ok({
+    data: {
+      name, year: TY, usual_category: catById.get(rows[0]?.category_id_fk)?.category_name ?? null,
+      spent: spent(year), share_of_spending: round((spent(year) / expenses) * 100, 1),
+      purchases: year.length, purchases_per_month: round(year.length / TM, 2),
+      average_purchase: average(year), average_purchase_last_year: average(of(TY - 1)),
+      months: Array.from({ length: TM }, (_, i) => ({ month: i + 1, amount: spent(year.filter((t) => inMonth(t, TY, i + 1))) })),
+      latest: rows.slice(0, 4),
+      aliases: name === 'Billa' ? ['BILLA PRAHA 6', 'Billa Prague 6, Prague'] : [],
+    },
+    base_currency: 'CZK',
+  });
+}
+
+const OLD_NOTES = [
+  ['Billa Prague 6, Prague', 'Billa', null, 14],
+  ['Alza - phone case', 'Alza', 'phone case', 1],
+  ['Alza - keyboard + cables', 'Alza', 'keyboard + cables', 1],
+  ['Nandej.cz Ski goggles', 'Nandej.cz', 'Ski goggles', 1],
+  ['Costa Cafe Hradcanska', 'Costa Coffee', 'Hradcanska', 3],
+  ['gift for grandma', null, 'gift for grandma', 1],
+].map(([note, merchantName, newNote, count]) => ({ note, merchant: merchantName, new_note: newNote, count }));
 
 const RECURRING = [
   ['r-salary', 'a-main', 1, null, 62000, 'monthly', 10, 'Salary', true],
@@ -522,9 +570,10 @@ export function respond(method, path, params) {
       // Plain lowercase stands in for normalize_merchant: the fixture notes have no diacritics or noise.
       const byKey = new Map();
       for (const tx of TX) {
-        if (!tx.notes) continue;
-        const key = tx.notes.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
-        const e = byKey.get(key) ?? { key, text: tx.notes, count: 0, last_used: tx.date, categories: {}, accounts: {} };
+        const text = tx.merchant ?? tx.notes;
+        if (!text) continue;
+        const key = text.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+        const e = byKey.get(key) ?? { key, text, is_merchant: tx.merchant !== null, aliases: [], count: 0, last_used: tx.date, categories: {}, accounts: {} };
         e.count += 1;
         if (tx.date > e.last_used) e.last_used = tx.date;
         e.categories[tx.category_id_fk] = (e.categories[tx.category_id_fk] ?? 0) + 1;
@@ -543,6 +592,13 @@ export function respond(method, path, params) {
       }
       return ok({ count: txs.length, total_amount: round(sum(txs.map((t) => t.amount)), 2), base_currency: 'CZK', day_totals });
     }
+    case '/merchants': {
+      const counts = new Map();
+      for (const tx of TX) if (tx.merchant) counts.set(tx.merchant, (counts.get(tx.merchant) ?? 0) + 1);
+      return ok({ data: [...counts].sort().map(([name, count]) => ({ name, count, aliases: [] })), count: counts.size });
+    }
+    case '/merchants/detail': return merchant(params);
+    case '/merchants/old-notes': return ok({ data: OLD_NOTES, count: OLD_NOTES.length });
     case '/recurring': {
       const monthlyIncome = sum(RECURRING.filter((r) => r.amount > 0 && r.cadence === 'monthly').map((r) => r.amount));
       const monthlyExpense = sum(RECURRING.filter((r) => r.amount < 0 && r.cadence === 'monthly').map((r) => -r.amount)) + 400;

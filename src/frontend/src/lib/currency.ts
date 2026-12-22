@@ -93,6 +93,11 @@ export function formatMoneyWhole(amount: number, currency: string): string {
   return formatMoneyParts(amount, currency, 0).map((part) => part.value).join('');
 }
 
+/** formatMoney with decimals only when there are any, for amounts inside a sentence. */
+export function formatMoneyShort(amount: number, currency: string): string {
+  return Number.isInteger(amount) ? formatMoneyWhole(amount, currency) : formatMoney(amount, currency);
+}
+
 /**
  * formatMoney for an amount whose currency comes from outside the app's own set — a broker
  * position's quote currency, which is whatever its listing venue uses.

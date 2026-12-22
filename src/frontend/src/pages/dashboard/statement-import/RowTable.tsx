@@ -23,7 +23,7 @@ interface RowTableProps {
 }
 
 /**
- * The transactions of one expanded line: include / exclude, an editable note and a category
+ * The transactions of one expanded line: include / exclude, an editable merchant (or note) and a category
  * override per row. Paginated, so a merchant with hundreds of payments stays responsive.
  */
 export function RowTable({ indexes, rows, states, categories, currency, onChange }: RowTableProps) {
@@ -42,7 +42,7 @@ export function RowTable({ indexes, rows, states, categories, currency, onChange
               <span className="sr-only">{t('pages.statementImport.rowInclude')}</span>
             </TableHead>
             <TableHead className="whitespace-nowrap">{t('common.date')}</TableHead>
-            <TableHead className="min-w-[12rem]">{t('common.notes')}</TableHead>
+            <TableHead className="min-w-[12rem]">{t('pages.transactions.merchantAndNote')}</TableHead>
             <TableHead className="text-right">{t('common.amount')}</TableHead>
             <TableHead className="min-w-[11rem]">{t('common.category')}</TableHead>
           </TableRow>
@@ -65,12 +65,25 @@ export function RowTable({ indexes, rows, states, categories, currency, onChange
                   {row.date ? formatDate(row.date) : ''}
                 </TableCell>
                 <TableCell className="align-top">
-                  <Input
-                    value={state.notes}
-                    onChange={(e) => onChange(index, { notes: e.target.value })}
-                    aria-label={t('common.notes')}
-                    className="h-8 text-sm"
-                  />
+                  {state.merchant === null ? (
+                    <Input
+                      value={state.notes}
+                      onChange={(e) => onChange(index, { notes: e.target.value })}
+                      aria-label={t('common.notes')}
+                      className="h-8 text-sm"
+                    />
+                  ) : (
+                    <>
+                      <Input
+                        value={state.merchant}
+                        onChange={(e) => onChange(index, { merchant: e.target.value })}
+                        aria-label={t('pages.transactions.merchant')}
+                        maxLength={200}
+                        className="h-8 text-sm"
+                      />
+                      {state.notes && <p className="mt-1 text-xs text-muted-foreground">{state.notes}</p>}
+                    </>
+                  )}
                   {row.warning && (
                     <p className="mt-1 flex items-start gap-1.5 text-xs text-warning">
                       <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
