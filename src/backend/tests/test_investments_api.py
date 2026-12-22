@@ -15,7 +15,7 @@ from backend import backend_server  # noqa: E402
 from backend.auth import auth  # noqa: E402
 from backend.helper import market_data  # noqa: E402
 from backend.helper.rate_limiter import limiter  # noqa: E402
-from backend.routers import investments, trading212  # noqa: E402
+from backend.routers import investments  # noqa: E402
 from backend.tests.fake_postgrest import FakeDb  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -72,7 +72,7 @@ def client(monkeypatch, db, flag):
     monkeypatch.setattr(auth, "API_KEY", API_KEY)
     monkeypatch.setattr(investments, "get_db_client", lambda token: db)
     monkeypatch.setattr(investments, "is_feature_enabled", lambda token, key: flag["on"])
-    monkeypatch.setattr(trading212, "get_rate", lambda a, b: 1.0)
+    monkeypatch.setattr(investments, "get_rate", lambda a, b: 1.0)
     monkeypatch.setattr(market_data, "_fx_cache", {})
     monkeypatch.setattr(market_data, "_fx_cache_loaded_at", {})
     backend_server.app.dependency_overrides[auth.get_current_user] = lambda: {"user_id": "u1", "access_token": "t"}

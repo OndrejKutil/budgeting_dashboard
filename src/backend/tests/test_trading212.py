@@ -223,8 +223,13 @@ def test_to_major_currency(code, expected):
 
 
 # ================================================================================================
-#                                   get_instrument_currencies
+#                                   get_instrument_catalogue
 # ================================================================================================
+
+
+def _currencies(instruments):
+    """{ticker: quote currency} of the instruments whose currency is known."""
+    return {ticker: info["currency"] for ticker, info in instruments.items() if info["currency"]}
 
 
 def test_instrument_currencies_parses_catalogue(monkeypatch):
@@ -237,7 +242,7 @@ def test_instrument_currencies_parses_catalogue(monkeypatch):
         ],
     )
 
-    assert trading212_client.get_instrument_currencies("k", "s") == {
+    assert _currencies(trading212_client.get_instrument_catalogue("k", "s")) == {
         "VWCEd_EQ": "EUR",
         "AAPL_US_EQ": "USD",
     }
@@ -257,16 +262,16 @@ def test_instrument_currencies_skips_unusable_entries(monkeypatch):
         ],
     )
 
-    assert trading212_client.get_instrument_currencies("k", "s") == {"GOOD_EQ": "EUR"}
+    assert _currencies(trading212_client.get_instrument_catalogue("k", "s")) == {"GOOD_EQ": "EUR"}
 
 
 def test_instrument_currencies_empty_on_unexpected_shape(monkeypatch):
     monkeypatch.setattr(trading212_client, "_get", lambda path, key, secret: {"error": "nope"})
-    assert trading212_client.get_instrument_currencies("k", "s") == {}
+    assert _currencies(trading212_client.get_instrument_catalogue("k", "s")) == {}
 
 
 # ================================================================================================
-#                                   _resolve_instrument_currencies
+#                                   _resolve_instruments
 # ================================================================================================
 
 
@@ -296,10 +301,10 @@ def test_resolve_uses_stored_currencies_without_fetching(cold_catalogue_cache, m
 
     monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", explode)
 
-    resolved = trading212_sync._resolve_instrument_currencies(
+    resolved = _currencies(trading212_sync._resolve_instruments(
         "k", "s", {"VWCEd_EQ"},
         [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR", "instrument_name": "Vanguard FTSE All-World (Acc)"}],
-    )
+    ))
 
     assert resolved == {"VWCEd_EQ": "EUR"}
 
@@ -313,9 +318,9 @@ def test_resolve_fetches_catalogue_for_a_new_ticker(cold_catalogue_cache, monkey
 
     monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
 
-    resolved = trading212_sync._resolve_instrument_currencies(
+    resolved = _currencies(trading212_sync._resolve_instruments(
         "k", "s", {"VWCEd_EQ", "MWEQd_EQ"}, [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR"}]
-    )
+    ))
 
     assert len(calls) == 1
     # Only held tickers come back, even though the catalogue covers everything tradable.
@@ -329,9 +334,9 @@ def test_resolve_tolerates_failed_catalogue_fetch(cold_catalogue_cache, monkeypa
 
     monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
 
-    resolved = trading212_sync._resolve_instrument_currencies(
+    resolved = _currencies(trading212_sync._resolve_instruments(
         "k", "s", {"VWCEd_EQ", "NEW_EQ"}, [{"ticker": "VWCEd_EQ", "instrument_currency": "EUR"}]
-    )
+    ))
 
     # The previously-resolved holding keeps its currency; the unresolved one is simply absent,
     # which the caller stores as null rather than guessing.
@@ -348,7 +353,7 @@ def test_resolve_does_not_refetch_for_a_permanently_unknown_ticker(cold_catalogu
     monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
 
     for _ in range(3):
-        resolved = trading212_sync._resolve_instrument_currencies("k", "s", {"MYSTERY_EQ"}, [])
+        resolved = _currencies(trading212_sync._resolve_instruments("k", "s", {"MYSTERY_EQ"}, []))
 
     assert resolved == {}
     assert len(calls) == 1  # throttled by _CATALOGUE_MIN_INTERVAL_SECONDS, not retried every sync
@@ -370,7 +375,7 @@ def test_resolve_fetches_on_a_freshly_booted_host(cold_catalogue_cache, monkeypa
     monkeypatch.setattr(trading212_sync.t212, "get_instrument_catalogue", _as_catalogue(fake_fetch))
     monkeypatch.setattr(trading212_sync.time, "monotonic", lambda: 12.0)  # host up 12 seconds
 
-    resolved = trading212_sync._resolve_instrument_currencies("k", "s", {"VWCEd_EQ"}, [])
+    resolved = _currencies(trading212_sync._resolve_instruments("k", "s", {"VWCEd_EQ"}, []))
 
     assert len(calls) == 1
     assert resolved == {"VWCEd_EQ": "EUR"}
@@ -581,7 +586,7 @@ def test_convert_positions_carries_names(monkeypatch):
 def test_history_keeps_newest_snapshot_per_local_day():
     from zoneinfo import ZoneInfo
 
-    from backend.routers.trading212 import last_snapshot_per_day
+    from backend.helper.trading212_metrics import last_snapshot_per_day
 
     # Syncs every few hours; 23:00 UTC is already the next day in Prague (UTC+1).
     stamps = [
@@ -594,10 +599,10 @@ def test_history_keeps_newest_snapshot_per_local_day():
     ]
     rows = [{"snapshot_at": stamp} for stamp in stamps]
 
-    prague = [row["snapshot_at"] for row in last_snapshot_per_day(rows, ZoneInfo("Europe/Prague"))]
+    prague = [row["snapshot_at"] for _, _, row in last_snapshot_per_day(rows, ZoneInfo("Europe/Prague"))]
     assert prague == ["2026-12-08T20:00:35+00:00", "2026-12-09T20:00:35+00:00", "2026-12-10T14:00:35+00:00"]
 
-    utc = [row["snapshot_at"] for row in last_snapshot_per_day(rows, datetime.UTC)]
+    utc = [row["snapshot_at"] for _, _, row in last_snapshot_per_day(rows, datetime.UTC)]
     assert utc == ["2026-12-08T23:00:35+00:00", "2026-12-09T23:00:35+00:00", "2026-12-10T14:00:35+00:00"]
 
 

@@ -272,7 +272,6 @@ pytest                                  # tests + coverage
 | `SERVICE_ROLE_KEY`    | Supabase service role key for account deletion |
 | `MCP_SERVER_URL`      | Public URL of the MCP endpoint (`https://<api-host>/mcp`). Set in production: turns on OAuth (Supabase Auth as authorization server) and allows that host past the MCP Host check. Empty locally. |
 | `SUPABASE_JWT_SECRET` | JWT verification secret                    |
-| `DEVELOPMENT_MODE`    | Flag for dev-specific behavior             |
 | `INFERENCE_API_KEY`   | Vision-model API key for `/screenshot-import` |
 | `INFERENCE_MODEL`     | Vision-model identifier for `/screenshot-import` (stage one), e.g. `qwen/qwen3.8-27b` |
 | `REASONING_MODEL`     | Text-only reasoning-model identifier for `/screenshot-import` (stage two) and the category-suggestion call of `/statement-import/preview`, e.g. `openai/gpt-oss-120b` |

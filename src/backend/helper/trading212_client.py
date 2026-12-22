@@ -205,15 +205,6 @@ def get_instrument_catalogue(api_key: str, api_secret: str) -> dict[str, dict[st
     return catalogue
 
 
-def get_instrument_currencies(api_key: str, api_secret: str) -> dict[str, str]:
-    """{ticker: quote currency} -- get_instrument_catalogue() narrowed to the currency."""
-    return {
-        ticker: info["currency"]
-        for ticker, info in get_instrument_catalogue(api_key, api_secret).items()
-        if info["currency"]
-    }
-
-
 # T212 quotes some venues in a currency's *minor* unit -- LSE lines come back as "GBX" (pence),
 # not GBP. There is no FX pair for a minor unit, so a GBX price looked up directly in
 # dim_exchange_rates misses, falls back to 1.0 (see exchange_rates.get_rate) and renders 100x

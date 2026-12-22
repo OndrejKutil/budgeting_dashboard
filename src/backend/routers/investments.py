@@ -1,6 +1,7 @@
 import datetime
 import logging
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fastapi
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -17,6 +18,7 @@ from ..helper.columns import (
     HOLDING_PURCHASES_COLUMNS,
     HOLDING_SETTINGS_COLUMNS,
     HOLDINGS_COLUMNS,
+    T212_CASH_FLOWS_COLUMNS,
     T212_CONNECTION_COLUMNS,
     T212_POSITIONS_COLUMNS,
     T212_VALUE_HISTORY_COLUMNS,
@@ -25,9 +27,11 @@ from ..helper.exchange_rates import get_rate
 from ..helper.features import is_feature_enabled
 from ..helper.investments import build_overview, merge_settings, targets_add_up
 from ..helper.manual_holdings import ManualHolding, ManualPortfolio, build_holdings
-from ..helper.market_data import DEFAULT_BENCHMARK, load_fx_history
+from ..helper.market_data import DEFAULT_BENCHMARK, get_benchmark, load_benchmark_prices, load_fx_history
 from ..helper.moves_like import guess_moves_like
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.trading212_cash_flows import load_cash_flows
+from ..helper.trading212_metrics import compute_metrics, is_valid_span, span_start
 from ..helper.trading212_positions import convert_positions
 from ..helper.transaction_filters import fetch_all_pages
 
@@ -54,7 +58,6 @@ from .trading212 import (
     FEATURE_KEY,
     POSITIONS_TABLE,
     VALUE_HISTORY_TABLE,
-    load_portfolio_metrics,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,6 +70,15 @@ HOLDINGS_TABLE = "dim_holdings"
 PURCHASES_TABLE = "fct_holding_purchases"
 PRICES_TABLE = "fct_holding_prices"
 SETTINGS_TABLE = "dim_holding_settings"
+
+SPAN_DAYS: dict[str, int | None] = {
+    "7d": 7,
+    "1m": 30,
+    "3m": 90,
+    "1y": 365,
+    "all": None,
+    # "ytd" handled separately -- start of the current calendar year, not a fixed day count.
+}
 
 
 # ================================================================================================
@@ -172,6 +184,104 @@ def _load_overview(db, access_token: str, user_id: str, currency: str) -> Invest
         ),
         today=datetime.datetime.now(datetime.UTC).date(),
     )
+
+
+def _load_performance(
+    db,
+    user_id: str,
+    *,
+    span: str,
+    base_currency: str,
+    tz: str,
+    benchmark: str,
+    risk_free_rate: float | None,
+    connection: dict | None,
+) -> dict:
+    """Loads what compute_metrics needs and runs it; 400 for a bad span, timezone or benchmark."""
+    if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
+        )
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid timezone.")
+    chosen = get_benchmark(benchmark)
+    if chosen is None:
+        raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown benchmark.")
+
+    history_rows: list[dict] = []
+    cash_flow_rows: list[dict] = []
+    position_rows: list[dict] = []
+    cash_flows_complete = True
+    if connection:
+        cash_flows_complete = bool(connection.get(T212_CONNECTION_COLUMNS.CASH_FLOWS_BACKFILLED_AT.value))
+        # All of the value history: the span is cut in compute_metrics, which also needs the
+        # newest snapshot whatever the span. A few thousand narrow rows a year.
+        history_rows = fetch_all_pages(
+            db.table(VALUE_HISTORY_TABLE)
+            .select(
+                f"{T212_VALUE_HISTORY_COLUMNS.ID_PK.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.CURRENCY.value}"
+            )
+            .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user_id)
+            .order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value)
+            .order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
+        )
+        cash_flow_rows = load_cash_flows(db, user_id)
+        position_rows = (
+            db.table(POSITIONS_TABLE).select("*").eq(T212_POSITIONS_COLUMNS.USER_ID_FK.value, user_id).execute().data
+            or []
+        )
+    holdings = build_holdings(*_manual_rows(db, user_id), zone=zone)
+
+    currencies = {base_currency, chosen.currency}
+    currencies |= {r.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value) for r in history_rows}
+    currencies |= {r.get(T212_CASH_FLOWS_COLUMNS.CURRENCY.value) for r in cash_flow_rows}
+    currencies |= {r.get(T212_POSITIONS_COLUMNS.CURRENCY.value) for r in position_rows}
+    currencies |= {holding.currency for holding in holdings}
+    fx = load_fx_history(db, {c for c in currencies if c}, get_rate)
+    manual = ManualPortfolio(holdings, fx, base_currency) if holdings else None
+
+    today = datetime.datetime.now(zone).date()
+    start = span_start(span, today, SPAN_DAYS)
+    if start is None:
+        first_days = [holding.added_on for holding in holdings]
+        if history_rows:
+            first = datetime.datetime.fromisoformat(
+                str(history_rows[0][T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
+            )
+            first_days.append(first.date())
+        start = min(first_days, default=None)
+    try:
+        prices = load_benchmark_prices(db, chosen.symbol, start or today)
+    except Exception as e:
+        # A read error hides the benchmark only.
+        logger.warning(f"Investments: benchmark prices unavailable: {e}")
+        prices = []
+
+    data: dict = compute_metrics(
+        history_rows=history_rows,
+        cash_flow_rows=cash_flow_rows,
+        cash_flows_complete=cash_flows_complete,
+        position_rows=position_rows,
+        fx=fx,
+        currency=base_currency,
+        span=span,
+        span_days=SPAN_DAYS,
+        tz=tz,
+        risk_free=risk_free_rate,
+        benchmark=chosen,
+        benchmark_prices=prices,
+        today=today,
+        manual=manual,
+    )
+    return data
 
 
 def _load_holding(db, user_id: str, holding_id: str) -> ManualHolding:
@@ -288,13 +398,12 @@ async def get_performance(
     user: dict[str, str] = Depends(get_current_user),
 ) -> PerformanceResponse:
     """
-    Value, money paid in and return over the span, for both sources together. With nothing typed in,
-    the figures are those of /trading212/metrics.
+    Value, money paid in and return over the span, for Trading 212 and typed-in holdings together.
     """
     try:
         db = get_db_client(user["access_token"])
         _, connection = _connection(db, user["access_token"], user["user_id"])
-        data = load_portfolio_metrics(
+        data = _load_performance(
             db,
             user["user_id"],
             span=span,
@@ -302,8 +411,7 @@ async def get_performance(
             tz=tz,
             benchmark=benchmark,
             risk_free_rate=risk_free_rate,
-            include_t212=connection is not None,
-            manual_rows=_manual_rows(db, user["user_id"]),
+            connection=connection,
         )
         return PerformanceResponse(
             data=PerformanceData(**data), success=True, message="Performance retrieved successfully."

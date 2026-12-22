@@ -39,9 +39,6 @@ from .base import (
     StatementPreviewData,
     SummaryData,
     T212ConnectionData,
-    T212HistoryData,
-    T212MetricsData,
-    T212PositionsData,
     TagData,
     TaxOverviewData,
     TaxUploadData,
@@ -564,9 +561,6 @@ class BudgetResponse(BaseModel):
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
 
-    model_config = ConfigDict(
-        # TODO: Add example if needed
-    )
 
 class BudgetSuccessResponse(BaseModel):
     """Response schema for budget create/update/delete operations"""
@@ -816,30 +810,9 @@ class T212ConnectionSuccessResponse(BaseModel):
     data: T212ConnectionData | None = Field(None, description="Resulting connection state, if applicable")
 
 
-class T212PositionsResponse(BaseModel):
-    """Response schema for GET /trading212/positions"""
-    data: T212PositionsData = Field(..., description="Latest synced positions snapshot")
-    success: bool = Field(..., description="Indicates if the request was successful")
-    message: str = Field(..., description="Response message")
-
-
 class IndexHistoryResponse(BaseModel):
     """Response schema for GET /investments/index-history"""
     data: IndexHistoryData = Field(..., description="Past index levels and crashes")
-    success: bool = Field(..., description="Indicates if the request was successful")
-    message: str = Field(..., description="Response message")
-
-
-class T212MetricsResponse(BaseModel):
-    """Response schema for GET /trading212/metrics"""
-    data: T212MetricsData = Field(..., description="Return and risk metrics for the span")
-    success: bool = Field(..., description="Indicates if the request was successful")
-    message: str = Field(..., description="Response message")
-
-
-class T212HistoryResponse(BaseModel):
-    """Response schema for GET /trading212/history"""
-    data: T212HistoryData = Field(..., description="Portfolio value-history series")
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
 

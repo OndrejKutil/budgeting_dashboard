@@ -146,14 +146,6 @@ def _resolve_instruments(
     }
 
 
-def _resolve_instrument_currencies(
-    api_key: str, api_secret: str, tickers: set[str], existing_rows: list[dict]
-) -> dict[str, str]:
-    """{ticker: quote currency} for the held tickers whose currency is known."""
-    resolved = _resolve_instruments(api_key, api_secret, tickers, existing_rows)
-    return {ticker: info["currency"] for ticker, info in resolved.items() if info["currency"]}
-
-
 # Columns only GET /equity/positions provides (migration 20261219092115).
 _METRICS_COLUMNS = (
     T212_POSITIONS_COLUMNS.TOTAL_COST.value,

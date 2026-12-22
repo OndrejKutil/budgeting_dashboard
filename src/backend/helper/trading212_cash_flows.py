@@ -20,7 +20,6 @@ must never turn a good sync into a failed one.
 
 import datetime
 import logging
-from collections.abc import Callable
 
 from . import trading212_client as t212
 from .columns import T212_CASH_FLOWS_COLUMNS, T212_CONNECTION_COLUMNS
@@ -253,40 +252,3 @@ def load_cash_flows(db_client, user_id: str) -> list[dict]:
 def _parse_ts(value: str) -> datetime.datetime:
     parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=datetime.UTC)
-
-
-def net_deposits_by_time(
-    rows: list[dict],
-    base_currency: str,
-    get_rate: Callable[[str | None, str | None], float],
-    rate_on: Callable[[str | None, str | None, datetime.date], float] | None = None,
-) -> list[tuple[datetime.datetime, float]]:
-    """
-    [(time, net deposited up to and including that time)] in base_currency, oldest first, one
-    entry per item that moves money. Converted the same way the value history is -- at each
-    day's own rate when `rate_on` is given, else at the current rate -- so the gap between the
-    two lines is never an FX artefact of converting them differently.
-    """
-    running = 0.0
-    series: list[tuple[datetime.datetime, float]] = []
-    for row in rows:
-        amount = net_amount(row.get(T212_CASH_FLOWS_COLUMNS.TYPE.value), float(row[T212_CASH_FLOWS_COLUMNS.AMOUNT.value]))
-        if amount == 0.0:
-            continue
-        occurred_at = _parse_ts(row[T212_CASH_FLOWS_COLUMNS.OCCURRED_AT.value])
-        currency = row.get(T212_CASH_FLOWS_COLUMNS.CURRENCY.value)
-        rate = rate_on(currency, base_currency, occurred_at.date()) if rate_on else get_rate(currency, base_currency)
-        running += amount * rate
-        series.append((occurred_at, running))
-    return series
-
-
-def net_deposits_at(series: list[tuple[datetime.datetime, float]], at: str) -> float:
-    """Net deposited as of an ISO timestamp (0 before the first deposit)."""
-    moment = _parse_ts(at)
-    value = 0.0
-    for occurred_at, running in series:
-        if occurred_at > moment:
-            break
-        value = running
-    return value

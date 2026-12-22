@@ -1,7 +1,5 @@
 # fastapi
-import datetime
 import logging
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fastapi
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -21,40 +19,24 @@ from ..helper.columns import (
     T212_POSITIONS_COLUMNS,
     T212_VALUE_HISTORY_COLUMNS,
 )
-from ..helper.exchange_rates import get_rate
 from ..helper.features import is_feature_enabled
-from ..helper.manual_holdings import ManualPortfolio, build_holdings
-from ..helper.market_data import DEFAULT_BENCHMARK, get_benchmark, load_benchmark_prices, load_fx_history
 from ..helper.rate_limiter import RATE_LIMITS, limiter
 from ..helper.trading212_cash_flows import (
     CASH_FLOWS_TABLE,
-    load_cash_flows,
-    net_deposits_at,
-    net_deposits_by_time,
 )
 from ..helper.trading212_crypto import encrypt_credentials
-from ..helper.trading212_metrics import compute_metrics, is_valid_span, span_start, span_year
 from ..helper.trading212_orders import ORDERS_TABLE
-from ..helper.trading212_positions import convert_positions
 from ..helper.trading212_sync import sync_all_connections, sync_one_connection
-from ..helper.transaction_filters import fetch_all_pages
 
 # schemas
 from ..schemas.base import (
     T212ConnectionData,
-    T212HistoryData,
-    T212MetricsData,
-    T212PositionsData,
     T212SyncStatus,
-    T212ValueHistoryPoint,
 )
 from ..schemas.requests import T212ConnectionRequest
 from ..schemas.responses import (
     T212ConnectionResponse,
     T212ConnectionSuccessResponse,
-    T212HistoryResponse,
-    T212MetricsResponse,
-    T212PositionsResponse,
 )
 
 # ================================================================================================
@@ -75,15 +57,6 @@ FEATURE_KEY = "t212_integration"
 CONNECTION_TABLE = "fct_t212_connection"
 POSITIONS_TABLE = "fct_t212_positions"
 VALUE_HISTORY_TABLE = "fct_t212_value_history"
-
-SPAN_DAYS: dict[str, int | None] = {
-    "7d": 7,
-    "1m": 30,
-    "3m": 90,
-    "1y": 365,
-    "all": None,
-    # "ytd" handled separately -- start of the current calendar year, not a fixed day count.
-}
 
 
 def _require_feature(access_token: str) -> None:
@@ -287,372 +260,6 @@ async def delete_connection(
         raise fastapi.HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to disconnect Trading212.",
-        )
-
-
-# ================================================================================================
-#                                   Read Endpoints
-# ================================================================================================
-
-@router.get("/positions", response_model=T212PositionsResponse)
-@limiter.limit(RATE_LIMITS["read_only"])
-async def get_positions(
-    request: Request,
-    base_currency: str = Query("CZK", description="Currency to convert position values into"),
-    api_key: str = Depends(api_key_auth),
-    user: dict[str, str] = Depends(get_current_user),
-) -> T212PositionsResponse:
-    """
-    Latest synced positions snapshot. Converting at read time (rather than at sync time) means
-    a stored figure never has to be rewritten when FX rates refresh.
-
-    Mixed denominations in the response, by design:
-      * market_value, unrealised_pnl -> base_currency (reported as data.currency)
-      * average_price, current_price -> the instrument's own quote currency, reported per
-        position as instrument_currency (null when it couldn't be resolved)
-    """
-    try:
-        _require_feature(user["access_token"])
-        db = get_db_client(user["access_token"])
-
-        connection = _get_connection_row(db, user["user_id"])
-        if connection is None:
-            return T212PositionsResponse(
-                data=T212PositionsData(positions=[], synced_at=None, currency=None),
-                success=True,
-                message="No Trading212 connection found.",
-            )
-
-        response = (
-            db.table(POSITIONS_TABLE)
-            .select("*")
-            .eq(T212_POSITIONS_COLUMNS.USER_ID_FK.value, user["user_id"])
-            .order(T212_POSITIONS_COLUMNS.MARKET_VALUE.value, desc=True)
-            .execute()
-        )
-
-        rows = response.data or []
-        positions = convert_positions(rows, base_currency)
-
-        synced_at = rows[0][T212_POSITIONS_COLUMNS.SYNCED_AT.value] if rows else None
-
-        return T212PositionsResponse(
-            data=T212PositionsData(
-                positions=positions,
-                synced_at=synced_at,
-                currency=base_currency,
-            ),
-            success=True,
-            message="Trading212 positions retrieved successfully.",
-        )
-
-    except fastapi.HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to fetch Trading212 positions")
-        logger.info(f"Error: {str(e)}")
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to fetch Trading212 positions.",
-        )
-
-
-def last_snapshot_per_day(rows: list[dict], zone: datetime.tzinfo) -> list[dict]:
-    """
-    Collapse value-history rows (ascending by snapshot_at) to each calendar day's last row,
-    in chronological order. The day is taken in `zone`, the user's timezone: keyed on the UTC
-    date, a sync shortly before UTC midnight belongs to the next local day, so that day would
-    plot twice and every other day would show its earliest snapshot instead of its newest.
-    """
-    rows_by_day: dict[datetime.date, dict] = {}
-    for row in rows:
-        snapshot = datetime.datetime.fromisoformat(row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value])
-        if snapshot.tzinfo is None:
-            snapshot = snapshot.replace(tzinfo=datetime.UTC)
-        # Overwriting keeps each day's latest row; dicts keep the first insertion's position.
-        rows_by_day[snapshot.astimezone(zone).date()] = row
-    return list(rows_by_day.values())
-
-
-@router.get("/history", response_model=T212HistoryResponse)
-@limiter.limit(RATE_LIMITS["read_only"])
-async def get_history(
-    request: Request,
-    span: str = Query("3m", description="7d | 1m | 3m | ytd | 1y | all | a year (2025)"),
-    base_currency: str = Query("CZK", description="Currency to convert value-history figures into"),
-    tz: str = Query("UTC", description="IANA timezone whose calendar days the series is collapsed to"),
-    api_key: str = Depends(api_key_auth),
-    user: dict[str, str] = Depends(get_current_user),
-) -> T212HistoryResponse:
-    """
-    Portfolio value-history series for the requested span, converted to base_currency at read
-    time rather than at sync time, so a historical point doesn't drift when FX rates are
-    refreshed later.
-    """
-    try:
-        _require_feature(user["access_token"])
-        if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
-            raise fastapi.HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
-            )
-        try:
-            zone = ZoneInfo(tz)
-        except (ZoneInfoNotFoundError, ValueError):
-            raise fastapi.HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid timezone.",
-            )
-
-        db = get_db_client(user["access_token"])
-
-        query = (
-            db.table(VALUE_HISTORY_TABLE)
-            .select(
-                f"{T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.CURRENCY.value}"
-            )
-            .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user["user_id"])
-        )
-
-        if (year := span_year(span)) is not None:
-            # A day of slack on both sides: the series is cut to local days below, in `tz`.
-            start = datetime.datetime(year, 1, 1, tzinfo=datetime.UTC) - datetime.timedelta(days=1)
-            end = datetime.datetime(year + 1, 1, 1, tzinfo=datetime.UTC) + datetime.timedelta(days=1)
-            query = query.gte(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, start.isoformat())
-            query = query.lt(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, end.isoformat())
-        elif span == "ytd":
-            start = datetime.datetime(datetime.date.today().year, 1, 1, tzinfo=datetime.UTC)
-            query = query.gte(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, start.isoformat())
-        else:
-            span_days = SPAN_DAYS.get(span)
-            if span_days is not None:
-                start = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=span_days)
-                query = query.gte(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value, start.isoformat())
-
-        # Paged: several syncs a day pass PostgREST's 1000-row cap within a year, and "all" would
-        # then silently stop at the oldest 1000 snapshots.
-        history_rows = fetch_all_pages(
-            query.order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value).order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
-        )
-
-        # Syncs run several times a day (cron plus manual runs): one point per local day.
-        daily_rows = last_snapshot_per_day(history_rows, zone)
-        if (year := span_year(span)) is not None:
-            daily_rows = [
-                row for row in daily_rows
-                if datetime.datetime.fromisoformat(
-                    str(row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
-                ).astimezone(zone).year == year
-            ]
-
-        # Deposits only once the whole list has been read: a half-read history would put the
-        # line too low and the gain too high, which is worse than not showing it yet.
-        # Each day at its own FX rate (dim_exchange_rates_history), so switching the display
-        # currency shows that currency's experience. Falls back to the current rate for any day
-        # the history doesn't cover yet -- which is exactly the old behaviour.
-        fx = load_fx_history(
-            db,
-            {base_currency} | {r.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value) for r in daily_rows},
-            get_rate,
-        )
-
-        deposits = None
-        connection = _get_connection_row(db, user["user_id"])
-        if connection and connection.get(T212_CONNECTION_COLUMNS.CASH_FLOWS_BACKFILLED_AT.value):
-            deposits = net_deposits_by_time(
-                load_cash_flows(db, user["user_id"]), base_currency, get_rate, rate_on=fx.rate
-            )
-
-        points = []
-        for row in daily_rows:
-            local_day = datetime.datetime.fromisoformat(
-                str(row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
-            ).astimezone(zone).date()
-            rate = fx.rate(row.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value), base_currency, local_day)
-            cash = row.get(T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value)
-            snapshot_at = row[T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]
-            points.append(T212ValueHistoryPoint(
-                snapshot_at=snapshot_at,
-                total_value=float(row[T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value]) * rate,
-                cash_value=float(cash) * rate if cash is not None else None,
-                net_deposits=net_deposits_at(deposits, snapshot_at) if deposits is not None else None,
-            ))
-
-        net_deposits_total = None
-        if deposits is not None:
-            net_deposits_total = deposits[-1][1] if deposits else 0.0
-
-        return T212HistoryResponse(
-            data=T212HistoryData(points=points, currency=base_currency, net_deposits_total=net_deposits_total),
-            success=True,
-            message="Trading212 value history retrieved successfully.",
-        )
-
-    except fastapi.HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to fetch Trading212 value history")
-        logger.info(f"Error: {str(e)}")
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to fetch Trading212 value history.",
-        )
-
-
-def load_portfolio_metrics(
-    db,
-    user_id: str,
-    *,
-    span: str,
-    base_currency: str,
-    tz: str,
-    benchmark: str,
-    risk_free_rate: float | None,
-    include_t212: bool = True,
-    manual_rows: tuple[list[dict], list[dict], list[dict]] | None = None,
-) -> dict:
-    """
-    Loads what compute_metrics needs and runs it; 400 for a bad span, timezone or benchmark.
-
-    `manual_rows` are the rows of dim_holdings, fct_holding_purchases and fct_holding_prices to
-    count in. With include_t212=False they are all there is.
-    """
-    if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
-        )
-    try:
-        zone = ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid timezone.")
-    chosen = get_benchmark(benchmark)
-    if chosen is None:
-        raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown benchmark.")
-
-    history_rows: list[dict] = []
-    cash_flow_rows: list[dict] = []
-    position_rows: list[dict] = []
-    cash_flows_complete = True
-    if include_t212:
-        connection = _get_connection_row(db, user_id)
-        cash_flows_complete = bool(
-            connection and connection.get(T212_CONNECTION_COLUMNS.CASH_FLOWS_BACKFILLED_AT.value)
-        )
-        # All of the value history: the span is cut in compute_metrics, which also needs the
-        # newest snapshot whatever the span. A few thousand narrow rows a year.
-        history_rows = fetch_all_pages(
-            db.table(VALUE_HISTORY_TABLE)
-            .select(
-                f"{T212_VALUE_HISTORY_COLUMNS.ID_PK.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.CURRENCY.value}"
-            )
-            .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user_id)
-            .order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value)
-            .order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
-        )
-        cash_flow_rows = load_cash_flows(db, user_id) if connection else []
-        position_rows = (
-            db.table(POSITIONS_TABLE).select("*").eq(T212_POSITIONS_COLUMNS.USER_ID_FK.value, user_id).execute().data
-            or []
-        )
-    holdings = build_holdings(*manual_rows, zone=zone) if manual_rows else []
-
-    currencies = {base_currency, chosen.currency}
-    currencies |= {r.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value) for r in history_rows}
-    currencies |= {r.get(T212_CASH_FLOWS_COLUMNS.CURRENCY.value) for r in cash_flow_rows}
-    currencies |= {r.get(T212_POSITIONS_COLUMNS.CURRENCY.value) for r in position_rows}
-    currencies |= {holding.currency for holding in holdings}
-    fx = load_fx_history(db, {c for c in currencies if c}, get_rate)
-    manual = ManualPortfolio(holdings, fx, base_currency) if holdings else None
-
-    today = datetime.datetime.now(zone).date()
-    start = span_start(span, today, SPAN_DAYS)
-    if start is None:
-        first_days = [holding.added_on for holding in holdings]
-        if history_rows:
-            first = datetime.datetime.fromisoformat(
-                str(history_rows[0][T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
-            )
-            first_days.append(first.date())
-        start = min(first_days, default=None)
-    try:
-        prices = load_benchmark_prices(db, chosen.symbol, start or today)
-    except Exception as e:
-        # A missing table (migration not pushed yet) or a read error hides the benchmark only.
-        logger.warning(f"Trading212 metrics: benchmark prices unavailable: {e}")
-        prices = []
-
-    data: dict = compute_metrics(
-        history_rows=history_rows,
-        cash_flow_rows=cash_flow_rows,
-        cash_flows_complete=cash_flows_complete,
-        position_rows=position_rows,
-        fx=fx,
-        currency=base_currency,
-        span=span,
-        span_days=SPAN_DAYS,
-        tz=tz,
-        risk_free=risk_free_rate,
-        benchmark=chosen,
-        benchmark_prices=prices,
-        today=today,
-        manual=manual,
-    )
-    return data
-
-
-@router.get("/metrics", response_model=T212MetricsResponse)
-@limiter.limit(RATE_LIMITS["read_only"])
-async def get_metrics(
-    request: Request,
-    span: str = Query("1y", description="7d | 1m | 3m | ytd | 1y | all"),
-    base_currency: str = Query("CZK", description="Display currency"),
-    tz: str = Query("UTC", description="IANA timezone whose calendar days the series uses"),
-    benchmark: str = Query(DEFAULT_BENCHMARK, description="Benchmark key"),
-    risk_free_rate: float | None = Query(
-        None, ge=-0.05, le=0.5, description="Yearly risk-free rate as a fraction; default depends on the currency"
-    ),
-    api_key: str = Depends(api_key_auth),
-    user: dict[str, str] = Depends(get_current_user),
-) -> T212MetricsResponse:
-    """
-    Return and risk metrics: all-time XIRR and gain split, plus the span's time-weighted return,
-    max drawdown, volatility, Sharpe ratio and a benchmark comparison, with the daily series
-    behind them. The arithmetic lives in helper/trading212_metrics.py and helper/portfolio_metrics.py.
-    """
-    try:
-        _require_feature(user["access_token"])
-        data = load_portfolio_metrics(
-            get_db_client(user["access_token"]),
-            user["user_id"],
-            span=span,
-            base_currency=base_currency,
-            tz=tz,
-            benchmark=benchmark,
-            risk_free_rate=risk_free_rate,
-        )
-        return T212MetricsResponse(
-            data=T212MetricsData(**data),
-            success=True,
-            message="Trading212 metrics retrieved successfully.",
-        )
-
-    except fastapi.HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to compute Trading212 metrics")
-        logger.info(f"Error: {str(e)}")
-        raise fastapi.HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to compute Trading212 metrics.",
         )
 
 

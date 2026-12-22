@@ -116,7 +116,6 @@ docker run -d \
   -e ANON_KEY="your_anon_key" \
   -e SERVICE_ROLE_KEY="your_service_role_key" \
   -e SUPABASE_JWT_SECRET="your_jwt_secret" \
-  -e DEVELOPMENT_MODE="False" \
   --name budgeting-backend \
   budgeting-backend:latest
 
@@ -192,11 +191,9 @@ docker-compose up -d
   Deliberately separate from `ADMIN_KEY` (see QUESTIONS.md §5).
 
 **Optional:**
-- `DEVELOPMENT_MODE` - Set to `False` for production (default: `False`)
 
 ### Security Checklist
 
-- [ ] Set `DEVELOPMENT_MODE=False`
 - [ ] Use HTTPS for `FRONTEND_URL` and `PROJECT_URL`
 - [ ] Generate strong random keys for `API_KEY` and `ADMIN_KEY`
 - [ ] If using Trading212: generate `T212_ENCRYPTION_KEY` and `T212_SYNC_JOB_SECRET`, keep both out of version control
@@ -334,9 +331,6 @@ export PYTHONPATH=/app:$PYTHONPATH
 ```bash
 uvicorn backend_server:app --reload
 ```
-
-### Debug Mode
-Set `DEVELOPMENT_MODE=True` in `.env` for verbose logging
 
 ### API Documentation
 - Swagger UI: http://localhost:8000/docs
