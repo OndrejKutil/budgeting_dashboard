@@ -414,6 +414,12 @@ export default function TransactionsPage() {
   // a double-click posted the transaction twice.
   const isSaving = createMutation.isPending || updateMutation.isPending || transferMutation.isPending || linkMutation.isPending;
 
+  /** The typed merchant in its usual spelling. */
+  const merchantToSave = () => canonicalMerchant(
+    queryClient.getQueryData<DescriptionIndexEntry[]>(DESCRIPTION_INDEX_KEY) ?? [],
+    formData.merchant,
+  ) || null;
+
   const handleSubmit = async () => {
     setSubmitError(null);
 
@@ -497,17 +503,14 @@ export default function TransactionsPage() {
     if (payback.suggestion) payback.dismiss();
     if (!showFormErrors(fieldErrors) || amount === null) return;
 
-    const merchant = canonicalMerchant(
-      queryClient.getQueryData<DescriptionIndexEntry[]>(DESCRIPTION_INDEX_KEY) ?? [],
-      formData.merchant,
-    );
+    const merchant = merchantToSave();
     const payload = {
       account_id_fk: formData.account_id_fk,
       category_id_fk: parseInt(formData.category_id_fk),
       amount,
       date: formData.date,
       // A withdrawal has no merchant field; one it already has is kept.
-      merchant: isWithdrawal ? selectedTransaction?.merchant ?? null : merchant || null,
+      merchant: isWithdrawal ? selectedTransaction?.merchant ?? null : merchant,
       notes: formData.notes || null,
       savings_fund_id_fk: formData.savings_fund_id_fk || null,
       tags: formData.tags,
@@ -549,6 +552,7 @@ export default function TransactionsPage() {
         category_id_fk: categoryId,
         amount,
         date: formData.date,
+        merchant: merchantToSave(),
         notes: formData.notes || null,
         savings_fund_id_fk: null,
         tags: formData.tags,

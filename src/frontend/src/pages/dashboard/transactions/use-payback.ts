@@ -25,9 +25,9 @@ export function usePayback(active: boolean, formData: TransactionFormData, curre
     enabled,
   });
 
-  const notes = formData.notes.toLocaleLowerCase();
+  const written = `${formData.merchant} ${formData.notes}`.toLocaleLowerCase();
   const suggestion: PaybackSuggestion | null = enabled
-    ? data.find((entry) => notes.includes(entry.person_name.toLocaleLowerCase())) ?? data[0] ?? null
+    ? data.find((entry) => written.includes(entry.person_name.toLocaleLowerCase())) ?? data[0] ?? null
     : null;
   return { suggestion, dismiss: () => setDismissed(true) };
 }
