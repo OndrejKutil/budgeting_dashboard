@@ -291,6 +291,8 @@ export interface BudgetSummaryResponse {
     actual_expense?: number | null;
     actual_savings?: number | null;
     actual_investments?: number | null;
+    /** Withdrawn from savings funds; kept out of actual_income. */
+    actual_from_funds?: number | null;
     actual_remaining?: number | null;
 }
 

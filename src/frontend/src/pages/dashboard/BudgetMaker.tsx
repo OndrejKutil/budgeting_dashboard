@@ -514,6 +514,7 @@ export default function BudgetMaker() {
                                 unplanned={unplanned[group]}
                                 fixed={fixed[group]}
                                 totalIncome={totalIncome}
+                                fromFunds={group === 'income' ? num(s?.actual_from_funds) : 0}
                                 categories={categories}
                                 tags={tags}
                                 funds={funds}

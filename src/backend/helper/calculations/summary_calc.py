@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 # schemas
 from ...schemas.base import CategoryInsight, PeriodComparison, SixMonthAverage, SummaryData
-from ..columns import TRANSACTIONS_COLUMNS
+from ..columns import FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
 
 # Create logger for this module
 logger = logging.getLogger(__name__)
@@ -285,7 +285,7 @@ def _calculate_summary_totals(df: pl.DataFrame) -> SummaryTotals:
     income_df = df.filter(pl.col('category_type') == 'income')
     total_income = income_df.select(pl.col('amount').sum()).item() or 0.0
     
-    savings_fund_income = income_df.filter(pl.col('category_name') == 'Savings Funds Withdrawal').select(pl.col('amount').sum()).item() or 0.0
+    savings_fund_income = income_df.filter(pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY).select(pl.col('amount').sum()).item() or 0.0
     total_income_wo_savings_funds = total_income - savings_fund_income
 
     # Expenses, savings, investments (absolute)

@@ -413,6 +413,32 @@ def test_month_actuals_and_unplanned_rows():
     assert expense == [4, 3]
 
 
+def test_fund_withdrawals_are_not_income():
+    txs = [
+        _tx("a", 1, 62000, "income", "Salary"),
+        _tx("b", 9, 2500, "income", "Savings Funds Withdrawal"),
+        _tx("c", 2, -2500, "expense", "Bike service"),
+    ]
+    view = _calculate_budget_view([], {}, 12, 2026)
+    _apply_month_actuals(view, [], txs, {})
+
+    assert view.summary.actual_income == Decimal("62000")
+    assert view.summary.actual_from_funds == Decimal("2500")
+    # The withdrawal paid for the expense, so it still counts in what is left.
+    assert view.summary.actual_remaining == Decimal("62000")
+    assert {r.category_id for r in view.unplanned_rows} == {1, 2}
+
+
+def test_yearly_split_counts_necessary():
+    from backend.helper.calculations.yearly_page_calc import YearlyTotals, _calculate_spending_balance
+
+    balance = _calculate_spending_balance(
+        YearlyTotals(core_expense=400, necessary_expense=200, fun_expense=100, future_expense=300)
+    )
+    assert (balance.core_share_pct, balance.necessary_share_pct) == (40.0, 20.0)
+    assert (balance.fun_share_pct, balance.future_share_pct) == (10.0, 30.0)
+
+
 def test_month_actuals_without_plan_lists_everything():
     view = _calculate_budget_view([], {}, 1, 2027)
     _apply_month_actuals(view, [], [_tx("a", 2, -100, "expense", "Groceries")], {})

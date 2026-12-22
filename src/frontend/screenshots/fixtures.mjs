@@ -324,19 +324,20 @@ function yearly(params) {
   const per = months.map((m) => ({ m, t: totals(monthTx(y, m)), txs: monthTx(y, m) }));
   const all = totals(TX.filter((t) => t.date.startsWith(`${y}-`)));
   const spend = (txs, s) => sum(txs.filter((t) => typeOf(t) === 'expense' && catById.get(t.category_id_fk).spending_type === s).map((t) => Math.abs(t.amount)));
-  const core = per.map((p) => round(spend(p.txs, 'Core') + spend(p.txs, 'Necessary'), 2));
+  const core = per.map((p) => round(spend(p.txs, 'Core'), 2));
+  const necessary = per.map((p) => round(spend(p.txs, 'Necessary'), 2));
   const fun = per.map((p) => round(spend(p.txs, 'Fun'), 2));
   const future = per.map((p) => round(p.t.saving + p.t.investment, 2));
   const best = (arr) => { const i = arr.indexOf(Math.max(...arr)); return { month: SHORT[months[i] - 1], value: arr[i] }; };
   const yearTx = TX.filter((t) => t.date.startsWith(`${y}-`));
   const rec = (type) => Object.fromEntries(breakdown(yearTx, type).map((c) => [c.category, c.total]));
   const coreCats = Object.fromEntries(breakdown(yearTx.filter((t) => ['Core', 'Necessary'].includes(catById.get(t.category_id_fk).spending_type)), 'expense').map((c) => [c.category, c.total]));
-  const totalCore = sum(core); const totalFun = sum(fun); const totalFuture = sum(future);
-  const all3 = totalCore + totalFun + totalFuture || 1;
+  const totalCore = sum(core); const totalNec = sum(necessary); const totalFun = sum(fun); const totalFuture = sum(future);
+  const all3 = totalCore + totalNec + totalFun + totalFuture || 1;
   return ok({
     data: {
       year: y, total_income: all.income, total_expense: all.expense, total_saving: all.saving, total_investment: all.investment,
-      total_core_expense: totalCore, total_fun_expense: totalFun, total_future_expense: totalFuture,
+      total_core_expense: totalCore, total_necessary_expense: totalNec, total_fun_expense: totalFun, total_future_expense: totalFuture,
       profit: all.profit, net_cash_flow: all.cashflow, savings_rate: all.savingsRate, investment_rate: all.investmentRate,
       highlights: {
         highest_cashflow_month: best(per.map((p) => p.t.cashflow)),
@@ -348,11 +349,11 @@ function yearly(params) {
         savings_rate_trend: { direction: 'growing', avg_monthly_change_pct: 2.8 },
         core_expense_trend: { direction: 'declining', avg_monthly_change_pct: -1.4 },
       },
-      spending_balance: { core_share_pct: round((totalCore / all3) * 100, 1), fun_share_pct: round((totalFun / all3) * 100, 1), future_share_pct: round((totalFuture / all3) * 100, 1) },
+      spending_balance: { core_share_pct: round((totalCore / all3) * 100, 1), necessary_share_pct: round((totalNec / all3) * 100, 1), fun_share_pct: round((totalFun / all3) * 100, 1), future_share_pct: round((totalFuture / all3) * 100, 1) },
       months: months.map((m) => SHORT[m - 1]),
       monthly_income: per.map((p) => p.t.income), monthly_expense: per.map((p) => p.t.expense),
       monthly_saving: per.map((p) => p.t.saving), monthly_investment: per.map((p) => p.t.investment),
-      monthly_core_expense: core, monthly_fun_expense: fun, monthly_future_expense: future,
+      monthly_core_expense: core, monthly_necessary_expense: necessary, monthly_fun_expense: fun, monthly_future_expense: future,
       monthly_savings_rate: per.map((p) => p.t.savingsRate), monthly_investment_rate: per.map((p) => p.t.investmentRate),
       by_category: rec('expense'), core_categories: coreCats, income_by_category: rec('income'),
       expense_by_category: rec('expense'), saving_by_category: rec('saving'), investment_by_category: rec('investment'),
@@ -443,7 +444,8 @@ function budget(params) {
   return ok({
     summary: {
       total_income: ti, total_expense: te, total_savings: ts, total_investments: tv, remaining_budget: ti - te - ts - tv,
-      actual_income: ai, actual_expense: ae, actual_savings: as, actual_investments: av, actual_remaining: round(ai - ae - as - av, 2),
+      actual_income: ai, actual_expense: ae, actual_savings: as, actual_investments: av,
+      actual_from_funds: 2500, actual_remaining: round(ai + 2500 - ae - as - av, 2),
     },
     income_rows: income, expense_rows: expense, savings_rows: savings, investment_rows: invest,
     unplanned_rows: [{ category_id: 7, name: 'Health', group: 'expense', actual_amount: actual([7]), transaction_count: txs.filter((t) => t.category_id_fk === 7).length }].filter((r) => r.actual_amount > 0),

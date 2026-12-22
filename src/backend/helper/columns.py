@@ -1,8 +1,12 @@
 from enum import Enum
 
-""" 
+"""
 Definition of columns used in the database.
 """
+
+# The income category a savings-fund withdrawal is recorded under. It is found by name: money taken
+# out of a fund counts as income for the account, but never as money earned.
+FUND_WITHDRAWAL_CATEGORY = "Savings Funds Withdrawal"
 
 class TRANSACTIONS_COLUMNS(Enum):
     

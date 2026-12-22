@@ -508,6 +508,7 @@ class TrendDirectionMetrics(BaseModel):
 class YearlySpendingBalance(BaseModel):
     """Schema for yearly spending balance"""
     core_share_pct: float = Field(..., description="Share of Core expenses (%)")
+    necessary_share_pct: float = Field(0.0, description="Share of Necessary expenses (%)")
     fun_share_pct: float = Field(..., description="Share of Fun expenses (%)")
     future_share_pct: float = Field(..., description="Share of Future expenses (%)")
 
@@ -519,6 +520,7 @@ class YearlyAnalyticsData(BaseModel):
     total_saving: float = Field(..., description="Total savings for the year")
     total_investment: float = Field(..., description="Total investments for the year")
     total_core_expense: float = Field(..., description="Total core expenses for the year")
+    total_necessary_expense: float = Field(0.0, description="Total necessary expenses for the year")
     total_fun_expense: float = Field(..., description="Total fun expenses for the year")
     total_future_expense: float = Field(..., description="Total future expenses for the year")
     profit: float = Field(..., description="Profit (income - expenses)")
@@ -537,6 +539,9 @@ class YearlyAnalyticsData(BaseModel):
     monthly_saving: list[float] = Field(..., description="Monthly saving amounts")
     monthly_investment: list[float] = Field(..., description="Monthly investment amounts")
     monthly_core_expense: list[float] = Field(..., description="Monthly core expense amounts")
+    monthly_necessary_expense: list[float] = Field(
+        default_factory=list, description="Monthly necessary expense amounts"
+    )
     monthly_fun_expense: list[float] = Field(..., description="Monthly fun expense amounts")
     monthly_future_expense: list[float] = Field(..., description="Monthly future expense amounts")
     monthly_savings_rate: list[float] = Field(..., description="Monthly savings rate percentages")
@@ -767,7 +772,12 @@ class BudgetSummaryResponse(BaseModel):
     actual_expense: Decimal | None = Field(None, description="Expenses actually spent this month")
     actual_savings: Decimal | None = Field(None, description="Amount actually saved this month")
     actual_investments: Decimal | None = Field(None, description="Amount actually invested this month")
-    actual_remaining: Decimal | None = Field(None, description="Actual income minus expenses, savings and investments")
+    actual_from_funds: Decimal | None = Field(
+        None, description="Withdrawn from savings funds this month; not part of actual_income"
+    )
+    actual_remaining: Decimal | None = Field(
+        None, description="Actual income plus fund withdrawals, minus expenses, savings and investments"
+    )
 
 
 class FixedRowResponse(BaseModel):

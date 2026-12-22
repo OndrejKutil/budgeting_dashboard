@@ -414,6 +414,7 @@ export interface TrendDirectionMetrics {
  */
 export interface YearlySpendingBalance {
     core_share_pct: number;
+    necessary_share_pct: number;
     fun_share_pct: number;
     future_share_pct: number;
 }
@@ -429,6 +430,7 @@ export interface YearlyAnalyticsData {
     total_saving: number;
     total_investment: number;
     total_core_expense: number;
+    total_necessary_expense: number;
     total_fun_expense: number;
     total_future_expense: number;
     profit: number;
@@ -444,6 +446,7 @@ export interface YearlyAnalyticsData {
     monthly_saving: number[];
     monthly_investment: number[];
     monthly_core_expense: number[];
+    monthly_necessary_expense: number[];
     monthly_fun_expense: number[];
     monthly_future_expense: number[];
     monthly_savings_rate: number[];

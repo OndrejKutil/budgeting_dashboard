@@ -3,7 +3,12 @@ import logging
 from collections.abc import Callable
 from decimal import Decimal
 
-from ...helper.columns import BUDGET_COLUMNS, TRANSACTION_TAGS_COLUMNS, TRANSACTIONS_COLUMNS
+from ...helper.columns import (
+    BUDGET_COLUMNS,
+    FUND_WITHDRAWAL_CATEGORY,
+    TRANSACTION_TAGS_COLUMNS,
+    TRANSACTIONS_COLUMNS,
+)
 from ...schemas.base import BudgetPlan, BudgetPlanRow, FixedRowResponse, UnplannedRowResponse
 from ...schemas.responses import (
     BudgetResponse,
@@ -167,7 +172,12 @@ def _apply_month_actuals(
     transaction, so a tag row only claims the transactions that carry its tag. Transactions in
     linked_ids belong to a recurring occurrence (the Fixed group): they count in the totals but
     are never "not in plan".
+
+    Money taken out of a savings fund is recorded as income, but nobody earned it: it goes to
+    actual_from_funds instead of actual_income, and is never "not in plan". It still counts in
+    actual_remaining, because what it paid for is in the expenses.
     """
+    from_funds = Decimal(0)
     totals: dict[str, Decimal] = {g: Decimal(0) for g in _TYPE_TO_GROUP.values()}
     uncovered: dict[int, dict] = {}  # category_id -> {name, group, amount, count}
 
@@ -179,6 +189,9 @@ def _apply_month_actuals(
         amount = Decimal(str(tx.get(TRANSACTIONS_COLUMNS.AMOUNT.value) or 0))
         # Same sign convention as plan rows: income positive, money going out positive elsewhere.
         signed = amount if group == "income" else -amount
+        if group == "income" and category.get("category_name") == FUND_WITHDRAWAL_CATEGORY:
+            from_funds += signed
+            continue
         totals[group] += signed
 
         if tx.get(TRANSACTIONS_COLUMNS.ID.value) in linked_ids:
@@ -202,7 +215,10 @@ def _apply_month_actuals(
     summary.actual_expense = totals["expense"]
     summary.actual_savings = totals["saving"]
     summary.actual_investments = totals["investment"]
-    summary.actual_remaining = totals["income"] - totals["expense"] - totals["saving"] - totals["investment"]
+    summary.actual_from_funds = from_funds
+    summary.actual_remaining = (
+        totals["income"] + from_funds - totals["expense"] - totals["saving"] - totals["investment"]
+    )
 
     view.unplanned_rows = sorted(
         (

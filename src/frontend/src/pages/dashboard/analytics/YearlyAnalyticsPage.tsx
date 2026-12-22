@@ -145,6 +145,7 @@ export default function YearlyAnalyticsPage() {
   const spendingTypeData = useMemo(() => data?.months.map((month, index) => ({
     month,
     Core: data.monthly_core_expense[index] || 0,
+    Necessary: data.monthly_necessary_expense?.[index] || 0,
     Fun: data.monthly_fun_expense[index] || 0,
     Future: data.monthly_future_expense[index] || 0,
   })) ?? [], [data]);
@@ -365,7 +366,8 @@ export default function YearlyAnalyticsPage() {
   const shareText = (value: number) => percent(value);
   const balanceSegments: SplitSegment[] = [
     { key: 'core', label: t('types.core'), value: balance.core_share_pct, percent: shareText(balance.core_share_pct), tone: 'strong' },
-    { key: 'fun', label: t('types.fun'), value: balance.fun_share_pct, percent: shareText(balance.fun_share_pct), tone: 'medium' },
+    { key: 'necessary', label: t('types.necessary'), value: balance.necessary_share_pct ?? 0, percent: shareText(balance.necessary_share_pct ?? 0), tone: 'medium' },
+    { key: 'fun', label: t('types.fun'), value: balance.fun_share_pct, percent: shareText(balance.fun_share_pct), tone: 'soft' },
     { key: 'future', label: t('types.future'), value: balance.future_share_pct, percent: shareText(balance.future_share_pct), tone: 'accent' },
   ];
 
@@ -594,7 +596,8 @@ export default function YearlyAnalyticsPage() {
                     />
                     {/* 1px background stroke = the gap that separates touching segments. */}
                     <Bar dataKey="Core" name={t('types.core')} stackId="a" fill="hsl(var(--foreground) / 0.45)" stroke="hsl(var(--background))" strokeWidth={1} />
-                    <Bar dataKey="Fun" name={t('types.fun')} stackId="a" fill="hsl(var(--foreground) / 0.25)" stroke="hsl(var(--background))" strokeWidth={1} />
+                    <Bar dataKey="Necessary" name={t('types.necessary')} stackId="a" fill="hsl(var(--foreground) / 0.25)" stroke="hsl(var(--background))" strokeWidth={1} />
+                    <Bar dataKey="Fun" name={t('types.fun')} stackId="a" fill="hsl(var(--foreground) / 0.14)" stroke="hsl(var(--background))" strokeWidth={1} />
                     <Bar dataKey="Future" name={t('types.future')} stackId="a" fill="hsl(var(--primary))" stroke="hsl(var(--background))" strokeWidth={1} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -602,7 +605,8 @@ export default function YearlyAnalyticsPage() {
               <Legend
                 items={[
                   { label: t('types.core'), color: 'hsl(var(--foreground) / 0.45)' },
-                  { label: t('types.fun'), color: 'hsl(var(--foreground) / 0.25)' },
+                  { label: t('types.necessary'), color: 'hsl(var(--foreground) / 0.25)' },
+                  { label: t('types.fun'), color: 'hsl(var(--foreground) / 0.14)' },
                   { label: t('types.future'), color: 'hsl(var(--primary))' },
                 ]}
               />
