@@ -666,6 +666,32 @@ function paybackSuggestions(params) {
 // ---------------------------------------------------------------- router
 
 /** Returns the JSON body for a request, or undefined when the endpoint isn't mocked. */
+// Month-end levels of six made-up indexes that mostly move together, with dips in 2020 and 2022.
+function indexHistory() {
+  const random = rng(41);
+  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  // key: [monthly growth, own ups and downs, falls in 2008, 2020 and 2022, months back to even]
+  const indexes = {
+    all_world: [0.0062, 0.006, [0.5838, 0.27, 0.18], [70, 8.1, 14.2]],
+    world: [0.0066, 0.005, [0.5746, 0.27, 0.17], [70, 7.9, 13.6]],
+    sp500: [0.0085, 0.009, [0.5491, 0.26, 0.18], [54, 6.2, 15.1]],
+    europe: [0.0042, 0.014, [0.6299, 0.31, 0.22], [78, 12.4, 14.8]],
+    emerging: [0.0033, 0.024, [0.6525, 0.26, 0.24], [120, 9.5, 31.0]],
+    pacific: [0.0038, 0.015, [0.5488, 0.24, 0.2], [80, 8.8, 20.3]],
+  };
+  const months = Array.from({ length: (TY - 2015) * 12 + 10 }, (_, i) => `${2015 + Math.floor(i / 12)}-${pad((i % 12) + 1)}`);
+  const shared = months.map((month) => 0.032 * normal() + ({ '2020-02': -0.09, '2020-03': -0.11, '2020-04': 0.09, '2022-06': -0.07, '2022-09': -0.06 }[month] ?? 0));
+  const levels = Object.fromEntries(Object.entries(indexes).map(([key, [growth, own]]) => {
+    let level = 2000;
+    return [key, months.map((_, i) => +(level *= 1 + growth + shared[i] + own * normal()).toFixed(3))];
+  }));
+  const crashes = ['2008', '2020', '2022'].map((key, i) => ({
+    key, currency: i === 0 ? 'USD' : 'CZK',
+    falls: Object.fromEntries(Object.entries(indexes).map(([index, [, , falls, back]]) => [index, { fall: falls[i], months_to_recover: back[i] }])),
+  }));
+  return { currency: 'CZK', months, levels, crashes };
+}
+
 export function respond(method, path, params) {
   const p = path.replace(/\/+$/, '') || '/';
   if (method !== 'GET') return ok({ data: null });
@@ -744,6 +770,7 @@ export function respond(method, path, params) {
         ],
       },
     });
+    case '/investments/index-history': return ok({ data: indexHistory() });
     case '/investments': return ok({
       data: {
         currency: 'CZK', total_value: sum(HOLDINGS.map((h) => h.value)), cash: 0, total_cost: sum(HOLDINGS.map((h) => h.cost)), holdings: HOLDINGS,

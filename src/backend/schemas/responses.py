@@ -19,6 +19,7 @@ from .base import (
     FixedRowResponse,
     ImportBatchData,
     IncomeRowResponse,
+    IndexHistoryData,
     InvestmentRowResponse,
     MerchantData,
     MonthlyAnalyticsData,
@@ -816,6 +817,13 @@ class T212ConnectionSuccessResponse(BaseModel):
 class T212PositionsResponse(BaseModel):
     """Response schema for GET /trading212/positions"""
     data: T212PositionsData = Field(..., description="Latest synced positions snapshot")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class IndexHistoryResponse(BaseModel):
+    """Response schema for GET /investments/index-history"""
+    data: IndexHistoryData = Field(..., description="Past index levels and crashes")
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
 

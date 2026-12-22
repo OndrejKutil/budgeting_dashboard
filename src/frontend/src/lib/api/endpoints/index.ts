@@ -25,6 +25,7 @@ export { trading212Api } from './trading212';
 export { merchantsApi } from './merchants';
 export { sharedCostsApi } from './sharedCosts';
 export { investmentsApi } from './investments';
+export { investmentScenariosApi } from './investmentScenarios';
 export { statementImportApi } from './statementImport';
 export { importsApi } from './imports';
 export { oauthConsentApi } from './oauthConsent';

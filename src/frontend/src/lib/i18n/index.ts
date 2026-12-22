@@ -12,6 +12,7 @@ import { emergencyFund } from './emergencyFund';
 import { funds } from './funds';
 import { imports } from './imports';
 import { investments } from './investments';
+import { investmentScenarios } from './investmentScenarios';
 import { merchants } from './merchants';
 import { monthlyAnalytics } from './monthlyAnalytics';
 import { netWorth } from './netWorth';
@@ -53,6 +54,7 @@ const dashboardTranslations = {
       yearlyAnalytics: yearlyAnalytics.en,
       cashFlow: cashFlow.en,
       investments: investments.en,
+      investmentScenarios: investmentScenarios.en,
       dividendCalculator: dividendCalculator.en,
       emergencyFund: emergencyFund.en,
       accounts: accounts.en,
@@ -77,6 +79,7 @@ const dashboardTranslations = {
       yearlyAnalytics: yearlyAnalytics.cs,
       cashFlow: cashFlow.cs,
       investments: investments.cs,
+      investmentScenarios: investmentScenarios.cs,
       dividendCalculator: dividendCalculator.cs,
       emergencyFund: emergencyFund.cs,
       accounts: accounts.cs,

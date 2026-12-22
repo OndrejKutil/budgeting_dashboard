@@ -1211,6 +1211,26 @@ class T212BenchmarkOption(BaseModel):
     symbol: str
 
 
+class IndexFall(BaseModel):
+    """One index in one crash."""
+    fall: float = Field(..., description="Fraction lost from the peak to the bottom (0.34 = 34 %)")
+    months_to_recover: float | None = Field(None, description="Months from the peak back to it; null = not there yet")
+
+
+class IndexCrash(BaseModel):
+    key: str = Field(..., description="'2008', '2020' or '2022'")
+    currency: str = Field(..., description="Currency the falls are in; 2008 is always USD")
+    falls: dict[str, IndexFall | None] = Field(..., description="By benchmark key; null = prices don't reach back")
+
+
+class IndexHistoryData(BaseModel):
+    """GET /investments/index-history"""
+    currency: str
+    months: list[str] = Field(..., description="YYYY-MM without gaps; the last one may still be running")
+    levels: dict[str, list[float | None]] = Field(..., description="By benchmark key: month-end level, dividends included")
+    crashes: list[IndexCrash]
+
+
 class T212MetricsData(BaseModel):
     """GET /trading212/metrics. Fractions, not percentages (0.05 = 5 %)."""
     currency: str
