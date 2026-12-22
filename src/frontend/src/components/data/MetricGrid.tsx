@@ -50,6 +50,8 @@ interface MetricGridProps {
   /** Grid column classes, e.g. "grid-cols-2 xl:grid-cols-6". */
   className?: string;
   size?: 'md' | 'lg';
+  /** Only the labels and the amounts: no lines above them, no comparisons below. */
+  plain?: boolean;
   /** Formats an absolute amount difference (for `amount` comparisons). */
   formatAmount: (value: number) => string;
 }
@@ -66,7 +68,7 @@ const FIGURE_SIZE = {
  * Labelled figures in a grid: label over a hairline, the amount, an optional muted sub line
  * and the difference from the six-month average (green when favourable, red when not).
  */
-export function MetricGrid({ metrics, className, size = 'md', formatAmount }: MetricGridProps) {
+export function MetricGrid({ metrics, className, size = 'md', plain = false, formatAmount }: MetricGridProps) {
   const { t, formatNumber } = useUser();
 
   const comparisonLine = (value: number, comparison: MetricComparison | undefined) => {
@@ -105,7 +107,7 @@ export function MetricGrid({ metrics, className, size = 'md', formatAmount }: Me
   return (
     <div className={cn('grid gap-x-8 gap-y-6', className)}>
       {metrics.map((metric) => (
-        <div key={metric.key} className="min-w-0 border-t border-border pt-3">
+        <div key={metric.key} className={cn('min-w-0', !plain && 'border-t border-border pt-3')}>
           {/* The sub line shares the label's row so figures and comparisons stay aligned across a row. */}
           <div className="flex items-baseline justify-between gap-3 text-[0.8125rem] text-muted-foreground">
             <span className="min-w-0 truncate">{metric.label}</span>
@@ -140,7 +142,7 @@ export function MetricGrid({ metrics, className, size = 'md', formatAmount }: Me
               </SensitiveValue>
             </div>
           )}
-          {metric.note !== undefined ? (
+          {plain ? null : metric.note !== undefined ? (
             <p className="mt-1 min-h-[1.25rem] text-[0.8125rem] text-muted-foreground">{metric.note}</p>
           ) : (
             comparisonLine(metric.value, metric.comparison)

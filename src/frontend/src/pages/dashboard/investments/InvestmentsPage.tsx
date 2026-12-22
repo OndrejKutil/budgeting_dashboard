@@ -4,7 +4,7 @@ import { useUser } from '@/contexts/user-context';
 import type { InvestmentsData } from '@/lib/api/types';
 import { ConnectDialog } from './ConnectDialog';
 import { EmptyInvestments } from './EmptyInvestments';
-import { ForecastTab } from './ForecastTab';
+import { ForecastAssumptions, ForecastTab } from './ForecastTab';
 import { HoldingDialog, type HoldingDialogState } from './HoldingDialog';
 import { HoldingsTab } from './HoldingsTab';
 import { InvestmentsHeader, PageTitle } from './InvestmentsHeader';
@@ -12,7 +12,7 @@ import { InvestmentsSkeleton } from './InvestmentsSkeleton';
 import { InvestmentTabs } from './InvestmentTabs';
 import { OverviewTab } from './OverviewTab';
 import { PerformanceTab } from './PerformanceTab';
-import { TaxTab } from './TaxTab';
+import { HowTaxWorks, TaxTab } from './TaxTab';
 import { ViewControls } from './ViewControls';
 import { WhatIfTab } from './WhatIfTab';
 import { WhatToBuy } from './WhatToBuy';
@@ -88,6 +88,8 @@ function InvestmentsContent({ data, view, onAdd, onConnect, onEdit }: Investment
       <InvestmentsHeader data={data} tab={tab} onAdd={onAdd} onConnect={onConnect} />
       <InvestmentTabs view={view}>
         <ViewControls view={view} settings={settings} years={performance.data?.years ?? []} />
+        {tab === 'forecast' && data.holdings.length > 0 && <ForecastAssumptions currency={data.currency} />}
+        {tab === 'tax' && <HowTaxWorks />}
       </InvestmentTabs>
       <div className="mt-6 lg:mt-10">
         {data.holdings.length === 0 && tab !== 'tax' ? (

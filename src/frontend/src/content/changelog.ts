@@ -41,6 +41,7 @@ export const CHANGELOG: Release[] = [
       { kind: 'new', text: 'Transactions have a merchant next to the note, with a page for each merchant. Old notes can be sorted into merchants in one go.' },
       { kind: 'new', text: 'Pay for something from a savings fund: the withdrawal is added together with the expense, rounded to whole hundreds if you like.' },
       { kind: 'improved', text: 'The month\'s spending forecast learns from your past months, category by category, and shows a likely range.' },
+      { kind: 'improved', text: 'Monthly analytics is calmer: one graph of the month and one list of categories, with what you spent and what to expect.' },
     ],
   },
   {
