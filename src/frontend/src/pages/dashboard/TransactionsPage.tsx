@@ -10,8 +10,8 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { Button } from '@/components/ui/button';
 import { useFormErrors } from '@/hooks/use-form-errors';
 import { ApiError, getErrorMessage } from '@/lib/api/client';
-import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurringApi } from '@/lib/api/endpoints';
-import { Transaction, Category, Account, SavingsFund, CreateTransactionRequest, UpdateTransactionRequest } from '@/lib/api/types';
+import { transactionsApi, categoriesApi, accountsApi, fundsApi, tagsApi, recurringApi, sharedCostsApi } from '@/lib/api/endpoints';
+import { Transaction, Category, Account, SavingsFund, CreateTransactionRequest, PaybackSuggestion, UpdateTransactionRequest } from '@/lib/api/types';
 import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { useDebounce } from '@/hooks/use-debounce';
@@ -20,12 +20,15 @@ import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { TransactionFilters } from './transactions/TransactionFilters';
 import { TransactionList, type FilterKey } from './transactions/TransactionList';
 import { useUndoableDelete } from './transactions/use-undoable-delete';
+import { draftsFrom, partsPayload, partsProblem, type SharedPartDraft } from './transactions/shared-parts';
 import { TransactionDialog } from './transactions/TransactionDialog';
+import { usePayback } from './transactions/use-payback';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
   ITEMS_PER_PAGE,
   PartialTransferError,
   forgetTransactionFilters,
+  isNegativeAmountInput,
   parseDecimalInput,
   parseMonths,
   transactionCountKey,
@@ -245,6 +248,11 @@ export default function TransactionsPage() {
     tags: [],
   });
 
+  // Who owes a part of the expense; null while that switch is off.
+  const [sharedParts, setSharedParts] = useState<SharedPartDraft[] | null>(null);
+
+  const mode: TransactionMode = isTransfer ? 'transfer' : isWithdrawal ? 'withdrawal' : 'standard';
+
   const { errors: formErrors, show: showFormErrors, clear: clearFormError, reset: resetFormErrors } = useFormErrors<TransactionField>();
   // A failed save keeps the modal open, so the reason is shown inside it rather than in a
   // toast that lands behind the overlay and times out.
@@ -271,6 +279,17 @@ export default function TransactionsPage() {
       return acc;
     }, {} as Record<string, SavingsFund>);
   }, [funds]);
+
+  // Only an expense can be shared, and only incoming money can be a payback.
+  const formCategoryType = categoryMap[Number(formData.category_id_fk)]?.type;
+  const canShare = mode === 'standard'
+    && isNegativeAmountInput(formData.amount)
+    && (!formCategoryType || formCategoryType === 'expense');
+  const payback = usePayback(
+    isCreateModalOpen && !selectedTransaction && mode === 'standard',
+    formData,
+    accountMap[formData.account_id_fk]?.currency,
+  );
 
 
 
@@ -345,10 +364,37 @@ export default function TransactionsPage() {
     },
   });
 
-  // Covers all three write paths the save button can trigger. This previously read a dead
+  const linkMutation = useMutation({
+    mutationFn: async ({ payload, payback }: { payload: CreateTransactionRequest; payback: PaybackSuggestion }) => {
+      const { data } = await transactionsApi.create(payload);
+      try {
+        await sharedCostsApi.recordPayback({
+          person_id: payback.person_id,
+          direction: 'received',
+          currency: payback.currency,
+          shared_cost_ids: payback.costs.map(cost => cost.shared_cost_id),
+          transaction_id: data[0].id_pk,
+        });
+        return true;
+      } catch {
+        return false; // The transaction is saved, so the form must not offer to save it again.
+      }
+    },
+    onSuccess: (linked, { payback }) => {
+      invalidateTransactionData(queryClient);
+      closeModal();
+      if (linked) notify.success(t('pages.sharedCosts.linkedAfterSave', { name: payback.person_name }));
+      else notify.error(t('pages.sharedCosts.linkFailedTitle'), { description: t('pages.sharedCosts.linkFailed') });
+    },
+    onError: (err: Error | ApiError) => {
+      setSubmitError(getErrorMessage(err, t('pages.transactions.saveFailed')));
+    },
+  });
+
+  // Covers all write paths the save button can trigger. This previously read a dead
   // `isSubmitting` state that was never set, so the button stayed enabled during a create and
   // a double-click posted the transaction twice.
-  const isSaving = createMutation.isPending || updateMutation.isPending || transferMutation.isPending;
+  const isSaving = createMutation.isPending || updateMutation.isPending || transferMutation.isPending || linkMutation.isPending;
 
   const handleSubmit = async () => {
     setSubmitError(null);
@@ -418,6 +464,11 @@ export default function TransactionsPage() {
     if (!formData.category_id_fk) fieldErrors.category = t('pages.transactions.categoryRequired');
     if (!formData.account_id_fk) fieldErrors.account = t('pages.transactions.accountRequired');
     if (isWithdrawal && !formData.savings_fund_id_fk) fieldErrors.fund = t('pages.transactions.fundRequired');
+    const parts = canShare ? sharedParts : null;
+    const problem = parts && amount !== null ? partsProblem(parts, amount) : null;
+    if (problem) fieldErrors.sharedParts = t(problem);
+    // Saving without linking is the answer "it's income"; an error may sit in a field the question hides.
+    if (payback.suggestion) payback.dismiss();
     if (!showFormErrors(fieldErrors) || amount === null) return;
 
     const payload = {
@@ -428,6 +479,9 @@ export default function TransactionsPage() {
       notes: formData.notes || null,
       savings_fund_id_fk: formData.savings_fund_id_fk || null,
       tags: formData.tags,
+      ...(parts
+        ? { shared_parts: partsPayload(parts) }
+        : selectedTransaction?.shared_parts?.length ? { shared_parts: [] } : {}),
     };
 
     if (selectedTransaction) {
@@ -437,8 +491,31 @@ export default function TransactionsPage() {
     }
   };
 
+  const handleLinkPayback = (suggestion: PaybackSuggestion) => {
+    const amount = parseDecimalInput(formData.amount);
+    // Linked money counts nowhere, so the category only files the row: the first income one will do.
+    const active = categories.filter(c => c.is_active !== false && c.category_name !== 'Savings Funds Withdrawal');
+    const fallback = active.find(c => c.type === 'income') ?? active[0];
+    const categoryId = formData.category_id_fk ? parseInt(formData.category_id_fk) : fallback?.categories_id_pk;
+    if (amount === null || categoryId === undefined) return;
+    setSubmitError(null);
+    linkMutation.mutate({
+      payback: suggestion,
+      payload: {
+        account_id_fk: formData.account_id_fk,
+        category_id_fk: categoryId,
+        amount,
+        date: formData.date,
+        notes: formData.notes || null,
+        savings_fund_id_fk: null,
+        tags: formData.tags,
+      },
+    });
+  };
+
   const openEditModal = (transaction: Transaction) => {
     setSelectedTransaction(transaction);
+    setSharedParts(draftsFrom(transaction));
     setIsCopy(false);
 
     // Check if this is a withdrawal transaction
@@ -514,6 +591,7 @@ export default function TransactionsPage() {
     setTransferDestAmount('');
     resetFormErrors();
     setSubmitError(null);
+    setSharedParts(null);
     setFormData({
       amount: '',
       date: new Date().toISOString().split('T')[0],
@@ -524,8 +602,6 @@ export default function TransactionsPage() {
       tags: [],
     });
   };
-
-  const mode: TransactionMode = isTransfer ? 'transfer' : isWithdrawal ? 'withdrawal' : 'standard';
 
   const changeMode = (next: TransactionMode) => {
     if (next === mode) return;
@@ -692,6 +768,12 @@ export default function TransactionsPage() {
         funds={funds}
         tags={tags}
         onManageTags={() => setIsManageTagsOpen(true)}
+        canShare={canShare}
+        sharedParts={sharedParts}
+        setSharedParts={setSharedParts}
+        payback={payback.suggestion}
+        onLinkPayback={handleLinkPayback}
+        onDismissPayback={payback.dismiss}
       />
 
       <ManageTagsDialog

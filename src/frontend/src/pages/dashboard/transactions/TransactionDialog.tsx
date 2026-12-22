@@ -23,7 +23,7 @@ import { AccountSelect } from '@/components/AccountSelect';
 import { TagMultiSelect } from '@/components/TagMultiSelect';
 import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
-import type { Account, Category, SavingsFund, Tag, Transaction } from '@/lib/api/types';
+import type { Account, Category, PaybackSuggestion, SavingsFund, Tag, Transaction } from '@/lib/api/types';
 import { transactionsApi } from '@/lib/api/endpoints/transactions';
 import { suggestFor } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
@@ -42,6 +42,10 @@ import {
   type TransactionFormData,
   type TransactionMode,
 } from './helpers';
+import { PaybackBlock } from './PaybackBlock';
+import { SaveSummary } from './SaveSummary';
+import type { SharedPartDraft } from './shared-parts';
+import { SharedPartsSection } from './SharedPartsSection';
 
 interface TransactionDialogProps {
   open: boolean;
@@ -68,6 +72,14 @@ interface TransactionDialogProps {
   funds: SavingsFund[];
   tags: Tag[];
   onManageTags: () => void;
+  /** Whether others can owe a part of what is being entered. */
+  canShare: boolean;
+  sharedParts: SharedPartDraft[] | null;
+  setSharedParts: (parts: SharedPartDraft[] | null) => void;
+  /** Someone this incoming amount may come from; the rest of the form waits for the answer. */
+  payback: PaybackSuggestion | null;
+  onLinkPayback: (payback: PaybackSuggestion) => void;
+  onDismissPayback: () => void;
 }
 
 export function TransactionDialog({
@@ -94,8 +106,14 @@ export function TransactionDialog({
   funds,
   tags,
   onManageTags,
+  canShare,
+  sharedParts,
+  setSharedParts,
+  payback,
+  onLinkPayback,
+  onDismissPayback,
 }: TransactionDialogProps) {
-  const { t, formatDate, formatNumber } = useUser();
+  const { t, formatDate, formatNumber, currency: userCurrency } = useUser();
   const isTransfer = mode === 'transfer';
   const isWithdrawal = mode === 'withdrawal';
   const modeRefs = useRef<Partial<Record<TransactionMode, HTMLButtonElement | null>>>({});
@@ -460,7 +478,16 @@ export function TransactionDialog({
               </Field>
             )}
 
-            {mode === 'standard' && (
+            {payback && (
+              <PaybackBlock
+                suggestion={payback}
+                isSaving={isSaving}
+                onLink={() => onLinkPayback(payback)}
+                onDismiss={onDismissPayback}
+              />
+            )}
+
+            {mode === 'standard' && !payback && (
               <Field
                 htmlFor="category"
                 label={t('common.category')}
@@ -511,7 +538,7 @@ export function TransactionDialog({
               </Field>
             )}
 
-            {!isTransfer && (
+            {!isTransfer && !payback && (
               <Field
                 htmlFor="fund"
                 label={isWithdrawal ? t('pages.transactions.savingsFund') : t('pages.transactions.savingsFundOptional')}
@@ -543,7 +570,20 @@ export function TransactionDialog({
               </Field>
             )}
 
-            {!isTransfer && (
+            {canShare && (
+              <SharedPartsSection
+                parts={sharedParts}
+                onChange={parts => {
+                  setSharedParts(parts);
+                  clearError('sharedParts');
+                }}
+                total={Math.abs(parseDecimalInput(formData.amount) ?? 0)}
+                currency={sourceCurrency}
+                error={errors.sharedParts}
+              />
+            )}
+
+            {!isTransfer && !payback && (
               <Field
                 htmlFor="tags"
                 label={t('pages.transactions.tags')}
@@ -569,7 +609,19 @@ export function TransactionDialog({
             )}
           </div>
 
-          <DialogFooter className="mt-6 sm:space-x-0 sm:gap-2">
+          <DialogFooter className="mt-6 sm:flex-wrap sm:space-x-0 sm:gap-2">
+            {(payback || (canShare && sharedParts)) && (
+              <p className="order-last pb-1 text-[0.8125rem] text-muted-foreground sm:order-none sm:w-full">
+                {payback || !sharedParts ? t('pages.sharedCosts.linkedNote') : (
+                  <SaveSummary
+                    amount={parseDecimalInput(formData.amount) ?? 0}
+                    currency={sourceCurrency ?? userCurrency}
+                    accountName={accountMap[formData.account_id_fk]?.account_name}
+                    parts={sharedParts}
+                  />
+                )}
+              </p>
+            )}
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>

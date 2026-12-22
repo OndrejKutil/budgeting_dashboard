@@ -133,7 +133,7 @@ export function currencySymbol(currency: string): string {
   }
 }
 
-export type TransactionField = 'amount' | 'category' | 'account' | 'toAccount' | 'destAmount' | 'fund';
+export type TransactionField = 'amount' | 'category' | 'account' | 'toAccount' | 'destAmount' | 'fund' | 'sharedParts';
 export type TransactionMode = 'standard' | 'transfer' | 'withdrawal';
 
 export interface TransactionFormData {
