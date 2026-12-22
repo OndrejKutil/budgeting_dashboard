@@ -256,9 +256,10 @@ All under `/dashboard`:
 - `/dashboard/accounts`, `/categories`, `/funds` - dimension management
 - `/dashboard/analytics/monthly`, `/analytics/yearly`, `/analytics/cashflow`, `/analytics/emergency-fund`
 - `/dashboard/budget-maker` - plan
-- `/dashboard/import/screenshot`, `/import/statement`, `/trading212` - tools behind feature flags (`screenshot_import`, `statement_import`, `t212_integration`)
+- `/dashboard/import/screenshot`, `/import/statement` - tools behind feature flags (`screenshot_import`, `statement_import`)
 - `/dashboard/transactions?import=<batch id>` - the ledger limited to one statement import (replaces the date filter; cleared from the page)
-- `/dashboard/investing-calculator`, `/dividend-calculator` - calculators
+- `/dashboard/investments` - holdings typed in by hand and, with the `t212_integration` flag, synced from Trading 212. The tab is in `?tab=`; `/dashboard/trading212` and `/dashboard/investing-calculator` redirect here
+- `/dashboard/dividend-calculator` - calculator
 - `/dashboard/profile`
 
 `RequireAuth` wrapper redirects to login if not authenticated. Routes are lazy-loaded

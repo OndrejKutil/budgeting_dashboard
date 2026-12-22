@@ -11,7 +11,7 @@ import { dividendCalculator } from './dividendCalculator';
 import { emergencyFund } from './emergencyFund';
 import { funds } from './funds';
 import { imports } from './imports';
-import { investingCalculator } from './investingCalculator';
+import { investments } from './investments';
 import { merchants } from './merchants';
 import { monthlyAnalytics } from './monthlyAnalytics';
 import { netWorth } from './netWorth';
@@ -20,7 +20,6 @@ import { recurring } from './recurring';
 import { screenshotImport } from './screenshotImport';
 import { sharedCosts } from './sharedCosts';
 import { statementImport } from './statementImport';
-import { trading212 } from './trading212';
 import { transactions } from './transactions';
 import { yearlyAnalytics } from './yearlyAnalytics';
 
@@ -53,14 +52,13 @@ const dashboardTranslations = {
       monthlyAnalytics: monthlyAnalytics.en,
       yearlyAnalytics: yearlyAnalytics.en,
       cashFlow: cashFlow.en,
-      investingCalculator: investingCalculator.en,
+      investments: investments.en,
       dividendCalculator: dividendCalculator.en,
       emergencyFund: emergencyFund.en,
       accounts: accounts.en,
       categories: categories.en,
       recurring: recurring.en,
       netWorth: netWorth.en,
-      trading212: trading212.en,
     },
   },
   'cs-CZ': {
@@ -78,14 +76,13 @@ const dashboardTranslations = {
       monthlyAnalytics: monthlyAnalytics.cs,
       yearlyAnalytics: yearlyAnalytics.cs,
       cashFlow: cashFlow.cs,
-      investingCalculator: investingCalculator.cs,
+      investments: investments.cs,
       dividendCalculator: dividendCalculator.cs,
       emergencyFund: emergencyFund.cs,
       accounts: accounts.cs,
       categories: categories.cs,
       recurring: recurring.cs,
       netWorth: netWorth.cs,
-      trading212: trading212.cs,
     },
   },
 } as const;

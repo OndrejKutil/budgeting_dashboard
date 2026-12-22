@@ -586,12 +586,19 @@ const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', '
 }));
 
 // [ticker, quantity, avg price, current price, quote currency]; prices in the quote currency.
-const T212_POSITIONS = [
-  ['VWCEd_EQ', 42, 92.4, 106.2, 'EUR', 'VWCE', 'Vanguard FTSE All-World (Acc)'], ['CSPXl_EQ', 9, 474, 529.6, 'EUR', 'CSPX', 'iShares Core S&P 500 (Acc)'],
-  ['EUNLd_EQ', 18, 83.2, 91.6, 'EUR', 'EUNL', 'iShares Core MSCI World (Acc)'], ['IWDAa_EQ', 11, 86, 93.2, 'EUR', 'IWDA', 'iShares Core MSCI World (Acc)'],
-  ['AAPL_US_EQ', 6, 187.4, 218.3, 'USD', 'AAPL', 'Apple'], ['CEZp_EQ', 20, 1080, 1012, 'CZK', null, null],
-];
-const T212_RATE = { EUR: 25, USD: 23, CZK: 1 };
+// key, name, pieces, value, paid, index it moves like, target %
+const HOLDINGS = [
+  ['t212:CSPX', 'iShares Core S&P 500', 9, 119160, 106650, 'sp500', 30],
+  ['t212:VWCE', 'Vanguard FTSE All-World', 42, 111510, 97020, 'all_world', 40],
+  ['t212:EUNL', 'iShares Core MSCI World', 18, 41220, 37440, 'world', 15],
+  ['t212:AAPL', 'Apple', 6, 30125, 25861, 'sp500', 5],
+  ['t212:IWDA', 'iShares Core MSCI World', 11, 25630, 23650, 'world', 5],
+  ['manual:h-cez', 'ČEZ', 20, 20240, 21600, 'europe', 5],
+].map(([key, name, quantity, value, cost, movesLike, target]) => ({
+  key, source: key.split(':')[0], name, ticker: key === 'manual:h-cez' ? 'CEZ' : key.split(':')[1], isin: null, quantity,
+  price: round(value / quantity, 2), value, cost, gain: value - cost, gain_pct: ((value - cost) / cost) * 100,
+  moves_like: movesLike, target_pct: target,
+}));
 
 // ---------------------------------------------------------------- shared costs
 
@@ -737,64 +744,36 @@ export function respond(method, path, params) {
         ],
       },
     });
-    case '/trading212/connection': return ok({ data: { connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, last_sync_status: 'ok', account_currency: 'CZK' } });
-    case '/trading212/positions': {
-      const rows = T212_POSITIONS.map(([ticker, q, avg, price, ccy, short, name]) => {
-        const marketValue = round(q * price * T212_RATE[ccy], 2);
-        const pnl = round(q * (price - avg) * T212_RATE[ccy], 2);
+    case '/investments': return ok({
+      data: {
+        currency: 'CZK', total_value: sum(HOLDINGS.map((h) => h.value)), cash: 0, total_cost: sum(HOLDINGS.map((h) => h.cost)), holdings: HOLDINGS,
+        t212: { available: true, connected: true, last_synced_at: `${TODAY_ISO}T07:30:00Z`, status: 'ok' },
+      },
+    });
+    case '/investments/performance': {
+      // A year with 5 000 Kč paid in every month: the portfolio ends up ~12 % against an index up ~10 %.
+      const last = 365;
+      const series = Array.from({ length: last + 1 }, (_, i) => {
+        const date = new Date(Date.UTC(TY, TM - 1, TD - last + i)).toISOString().slice(0, 10);
+        const deposits = 250000 + Math.floor((i / last) * 12) * 5000;
         return {
-          ticker, display_ticker: short ?? ticker.split('_')[0].replace(/[a-z]+$/, ''), instrument_name: name, quantity: q, average_price: avg, current_price: price, instrument_currency: ccy,
-          market_value: marketValue, market_value_native: round(q * price, 2),
-          unrealised_pnl: pnl, unrealised_pnl_pct: (pnl / (marketValue - pnl)) * 100,
-          cost_basis: round(marketValue - pnl, 2), fx_impact: ccy === 'CZK' ? null : round(-pnl * 0.08, 2),
-        };
-      });
-      const total = sum(rows.map((r) => r.market_value));
-      const totalCost = sum(rows.map((r) => r.cost_basis));
-      return ok({ data: { positions: rows.map((r) => ({ ...r, weight_pct: round((r.market_value / total) * 100, 1), contribution_pct: round((r.unrealised_pnl / totalCost) * 100, 2) })), synced_at: `${TODAY_ISO}T07:30:00Z`, currency: 'CZK' } });
-    }
-    case '/trading212/history': {
-      const points = Array.from({ length: 90 }, (_, i) => {
-        const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
-        // Deposits of 10 000 Kč on days 25 and 55, each sitting as cash for two days before it's invested.
-        const deposits = 290000 + (i >= 25 ? 10000 : 0) + (i >= 55 ? 10000 : 0);
-        const cash = (i >= 25 && i < 27) || (i >= 55 && i < 57) ? 10000 : 0;
-        return {
-          snapshot_at: `${d.toISOString().slice(0, 10)}T07:30:00Z`,
-          total_value: round(296000 + i * 180 + deposits - 290000 + Math.sin(i / 6) * 4200, 2),
-          cash_value: cash,
-          net_deposits: deposits,
-        };
-      });
-      return ok({ data: { points, currency: 'CZK', net_deposits_total: 310000 } });
-    }
-    case '/trading212/metrics': {
-      // Same 90 days as /trading212/history: a portfolio up ~9 % against a benchmark up ~6 %.
-      const series = Array.from({ length: 90 }, (_, i) => {
-        const d = new Date(Date.UTC(TY, TM - 1, TD - 89 + i));
-        return {
-          date: d.toISOString().slice(0, 10),
-          value: round(296000 + i * 180 + Math.sin(i / 6) * 4200, 2),
-          twr_index: round(100 + i * 0.1 + Math.sin(i / 6) * 1.4, 4),
-          benchmark_index: round(100 + i * 0.065 + Math.sin(i / 9) * 1.1, 4),
+          date, cash: 0, net_deposits: deposits,
+          value: round(deposits + 12000 + (i / last) * 25885 + Math.sin(i / 20) * 2600 * (1 - i / last), 2),
+          twr_index: round(100 + (i / last) * 12.1 + Math.sin(i / 25) * 2.4 * (1 - i / last), 4),
+          benchmark_index: round(100 + (i / last) * 10.4 + Math.sin(i / 40) * 1.2 * (1 - i / last), 4),
         };
       });
       const income = Array.from({ length: 6 }, (_, i) => {
         const d = new Date(Date.UTC(TY, TM - 6 + i, 1));
-        return { month: d.toISOString().slice(0, 7), interest: round(140 + i * 12, 2), fees: i === 2 ? -45 : 0 };
+        return { month: d.toISOString().slice(0, 7), interest: 140 + i * 12, fees: i === 2 ? -45 : 0 };
       });
       return ok({
         data: {
-          currency: 'CZK', span: '3m', start_date: series[0].date, end_date: series[89].date, tracking_since: iso(TY - 1, TM, 1), years: [TY - 1],
-          value: 312040, net_deposits: 310000, total_gain: 2040, xirr_all_time: 0.0864, twr: 0.0912, twr_annualized: null,
-          span_days: 89, period_gain: 16040, max_drawdown: -0.0418, volatility: 0.1325, sharpe: 1.42, risk_free_rate: 0.04,
-          risk_samples: 64, risk_reliable: false, benchmark_key: 'all_world', benchmark_return: 0.0603,
-          benchmarks: [
-            { key: 'all_world', name: 'All-world', symbol: 'VT' }, { key: 'world', name: 'Developed world', symbol: 'URTH' },
-            { key: 'sp500', name: 'S&P 500', symbol: 'SPY' }, { key: 'europe', name: 'Europe', symbol: 'VGK' },
-            { key: 'emerging', name: 'Emerging markets', symbol: 'VWO' }, { key: 'pacific', name: 'Asia-Pacific', symbol: 'VPL' },
-          ],
-          gain_split: { price: 2450, fx: -620, realized: null, interest: 945, fees: -45, other: -690, total: 2040 },
+          currency: 'CZK', span: '1y', start_date: series[0].date, end_date: series[last].date, tracking_since: iso(TY - 2, TM, 1), years: [TY - 1, TY - 2],
+          value: 347885, net_deposits: 310000, total_gain: 37885, xirr_all_time: 0.086, twr: 0.121, twr_annualized: null,
+          span_days: last, period_gain: 25885, max_drawdown: -0.078, volatility: 0.133, sharpe: 0.61, risk_free_rate: 0.04,
+          risk_samples: 252, risk_reliable: true, benchmark_key: 'all_world', benchmark_return: 0.104, benchmarks: [],
+          gain_split: { price: 38395, fx: -1410, realized: null, interest: 945, fees: -45, other: 0, total: 37885 },
           income, interest_total: 945, fees_total: -45, series,
         },
       });

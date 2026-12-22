@@ -11,6 +11,7 @@ export * from './responses';
 
 // Investments page
 export * from './investments';
+export * from './investmentHoldings';
 
 // Shared costs
 export * from './sharedCosts';

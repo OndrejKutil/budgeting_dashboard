@@ -22,6 +22,7 @@ from ..helper.columns import (
 )
 from ..helper.exchange_rates import get_rate
 from ..helper.features import is_feature_enabled
+from ..helper.manual_holdings import ManualPortfolio, build_holdings
 from ..helper.market_data import DEFAULT_BENCHMARK, get_benchmark, load_benchmark_prices, load_fx_history
 from ..helper.rate_limiter import RATE_LIMITS, limiter
 from ..helper.trading212_cash_flows import (
@@ -491,6 +492,113 @@ async def get_history(
         )
 
 
+def load_portfolio_metrics(
+    db,
+    user_id: str,
+    *,
+    span: str,
+    base_currency: str,
+    tz: str,
+    benchmark: str,
+    risk_free_rate: float | None,
+    include_t212: bool = True,
+    manual_rows: tuple[list[dict], list[dict], list[dict]] | None = None,
+) -> dict:
+    """
+    Loads what compute_metrics needs and runs it; 400 for a bad span, timezone or benchmark.
+
+    `manual_rows` are the rows of dim_holdings, fct_holding_purchases and fct_holding_prices to
+    count in. With include_t212=False they are all there is.
+    """
+    if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
+        )
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid timezone.")
+    chosen = get_benchmark(benchmark)
+    if chosen is None:
+        raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown benchmark.")
+
+    history_rows: list[dict] = []
+    cash_flow_rows: list[dict] = []
+    position_rows: list[dict] = []
+    cash_flows_complete = True
+    if include_t212:
+        connection = _get_connection_row(db, user_id)
+        cash_flows_complete = bool(
+            connection and connection.get(T212_CONNECTION_COLUMNS.CASH_FLOWS_BACKFILLED_AT.value)
+        )
+        # All of the value history: the span is cut in compute_metrics, which also needs the
+        # newest snapshot whatever the span. A few thousand narrow rows a year.
+        history_rows = fetch_all_pages(
+            db.table(VALUE_HISTORY_TABLE)
+            .select(
+                f"{T212_VALUE_HISTORY_COLUMNS.ID_PK.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.CASH_VALUE.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value},"
+                f"{T212_VALUE_HISTORY_COLUMNS.CURRENCY.value}"
+            )
+            .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user_id)
+            .order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value)
+            .order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
+        )
+        cash_flow_rows = load_cash_flows(db, user_id) if connection else []
+        position_rows = (
+            db.table(POSITIONS_TABLE).select("*").eq(T212_POSITIONS_COLUMNS.USER_ID_FK.value, user_id).execute().data
+            or []
+        )
+    holdings = build_holdings(*manual_rows, zone=zone) if manual_rows else []
+
+    currencies = {base_currency, chosen.currency}
+    currencies |= {r.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value) for r in history_rows}
+    currencies |= {r.get(T212_CASH_FLOWS_COLUMNS.CURRENCY.value) for r in cash_flow_rows}
+    currencies |= {r.get(T212_POSITIONS_COLUMNS.CURRENCY.value) for r in position_rows}
+    currencies |= {holding.currency for holding in holdings}
+    fx = load_fx_history(db, {c for c in currencies if c}, get_rate)
+    manual = ManualPortfolio(holdings, fx, base_currency) if holdings else None
+
+    today = datetime.datetime.now(zone).date()
+    start = span_start(span, today, SPAN_DAYS)
+    if start is None:
+        first_days = [holding.added_on for holding in holdings]
+        if history_rows:
+            first = datetime.datetime.fromisoformat(
+                str(history_rows[0][T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
+            )
+            first_days.append(first.date())
+        start = min(first_days, default=None)
+    try:
+        prices = load_benchmark_prices(db, chosen.symbol, start or today)
+    except Exception as e:
+        # A missing table (migration not pushed yet) or a read error hides the benchmark only.
+        logger.warning(f"Trading212 metrics: benchmark prices unavailable: {e}")
+        prices = []
+
+    data: dict = compute_metrics(
+        history_rows=history_rows,
+        cash_flow_rows=cash_flow_rows,
+        cash_flows_complete=cash_flows_complete,
+        position_rows=position_rows,
+        fx=fx,
+        currency=base_currency,
+        span=span,
+        span_days=SPAN_DAYS,
+        tz=tz,
+        risk_free=risk_free_rate,
+        benchmark=chosen,
+        benchmark_prices=prices,
+        today=today,
+        manual=manual,
+    )
+    return data
+
+
 @router.get("/metrics", response_model=T212MetricsResponse)
 @limiter.limit(RATE_LIMITS["read_only"])
 async def get_metrics(
@@ -512,80 +620,14 @@ async def get_metrics(
     """
     try:
         _require_feature(user["access_token"])
-        if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
-            raise fastapi.HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid span. Use one of: 7d, 1m, 3m, ytd, 1y, all, or a year such as 2025.",
-            )
-        try:
-            zone = ZoneInfo(tz)
-        except (ZoneInfoNotFoundError, ValueError):
-            raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid timezone.")
-        chosen = get_benchmark(benchmark)
-        if chosen is None:
-            raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown benchmark.")
-
-        db = get_db_client(user["access_token"])
-        connection = _get_connection_row(db, user["user_id"])
-        cash_flows_complete = bool(
-            connection and connection.get(T212_CONNECTION_COLUMNS.CASH_FLOWS_BACKFILLED_AT.value)
-        )
-
-        # All of the value history: the span is cut in compute_metrics, which also needs the
-        # newest snapshot whatever the span. A few thousand narrow rows a year.
-        history_rows = fetch_all_pages(
-            db.table(VALUE_HISTORY_TABLE)
-            .select(
-                f"{T212_VALUE_HISTORY_COLUMNS.ID_PK.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.TOTAL_VALUE.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.REALIZED_PNL.value},"
-                f"{T212_VALUE_HISTORY_COLUMNS.CURRENCY.value}"
-            )
-            .eq(T212_VALUE_HISTORY_COLUMNS.USER_ID_FK.value, user["user_id"])
-            .order(T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value)
-            .order(T212_VALUE_HISTORY_COLUMNS.ID_PK.value)
-        )
-        cash_flow_rows = load_cash_flows(db, user["user_id"]) if connection else []
-        position_rows = (
-            db.table(POSITIONS_TABLE).select("*").eq(T212_POSITIONS_COLUMNS.USER_ID_FK.value, user["user_id"]).execute().data
-            or []
-        )
-
-        currencies = {base_currency, chosen.currency}
-        currencies |= {r.get(T212_VALUE_HISTORY_COLUMNS.CURRENCY.value) for r in history_rows}
-        currencies |= {r.get(T212_CASH_FLOWS_COLUMNS.CURRENCY.value) for r in cash_flow_rows}
-        currencies |= {r.get(T212_POSITIONS_COLUMNS.CURRENCY.value) for r in position_rows}
-        fx = load_fx_history(db, {c for c in currencies if c}, get_rate)
-
-        today = datetime.datetime.now(zone).date()
-        start = span_start(span, today, SPAN_DAYS)
-        if start is None and history_rows:
-            first = datetime.datetime.fromisoformat(
-                str(history_rows[0][T212_VALUE_HISTORY_COLUMNS.SNAPSHOT_AT.value]).replace("Z", "+00:00")
-            )
-            start = first.date()
-        try:
-            prices = load_benchmark_prices(db, chosen.symbol, start or today)
-        except Exception as e:
-            # A missing table (migration not pushed yet) or a read error hides the benchmark only.
-            logger.warning(f"Trading212 metrics: benchmark prices unavailable: {e}")
-            prices = []
-
-        data = compute_metrics(
-            history_rows=history_rows,
-            cash_flow_rows=cash_flow_rows,
-            cash_flows_complete=cash_flows_complete,
-            position_rows=position_rows,
-            fx=fx,
-            currency=base_currency,
+        data = load_portfolio_metrics(
+            get_db_client(user["access_token"]),
+            user["user_id"],
             span=span,
-            span_days=SPAN_DAYS,
+            base_currency=base_currency,
             tz=tz,
-            risk_free=risk_free_rate,
-            benchmark=chosen,
-            benchmark_prices=prices,
-            today=today,
+            benchmark=benchmark,
+            risk_free_rate=risk_free_rate,
         )
         return T212MetricsResponse(
             data=T212MetricsData(**data),
