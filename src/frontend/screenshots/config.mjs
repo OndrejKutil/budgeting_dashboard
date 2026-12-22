@@ -43,6 +43,7 @@ export const PAGES = [
   { name: 'Trading 212 performance', path: '/dashboard/trading212?tab=performance', auth: true },
   { name: 'Trading 212 holdings', path: '/dashboard/trading212?tab=holdings', auth: true },
   { name: 'Trading 212 income', path: '/dashboard/trading212?tab=income', auth: true },
+  { name: 'Investments tax', path: '/dashboard/investments?tab=tax', auth: true },
   { name: 'Screenshot import', path: '/dashboard/import/screenshot', auth: true },
   { name: 'Statement import', path: '/dashboard/import/statement', auth: true },
   { name: 'Profile', path: '/dashboard/profile', auth: true },

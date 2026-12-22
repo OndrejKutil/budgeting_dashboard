@@ -39,3 +39,52 @@ export interface InvestmentsData {
     status: string | null;
   };
 }
+
+export type PurchasesKnown = 'none' | 'incomplete' | 'complete';
+
+/** What is left of one purchase. */
+export interface TaxLot {
+  bought_on: string;
+  /** First day it can be sold tax-free whatever the amount. */
+  tax_free_from: string;
+  tax_free: boolean;
+  quantity: number;
+  /** Price paid per piece, in CZK. */
+  unit_cost: number;
+}
+
+export interface TaxHolding {
+  key: string;
+  ticker: string;
+  name: string;
+  /** Price of one piece now, in CZK. */
+  price: number;
+  value: number;
+  /** "complete" when the purchases, minus sales, add up to what is owned. */
+  purchases: PurchasesKnown;
+  /** Oldest first. */
+  lots: TaxLot[];
+}
+
+/** GET /investments/tax/overview. All money is in CZK, because the rules are Czech. */
+export interface TaxOverview {
+  /** Year a sale made today belongs to; in the last days of December it is the next one. */
+  year: number;
+  limit: number;
+  tax_rate: number;
+  /** Received for everything sold this year. */
+  sold: number;
+  /** Gain on this year's sales of pieces held up to three years; below zero for a loss. */
+  gain: number;
+  taxed_gain: number;
+  purchases: PurchasesKnown;
+  next_tax_free: { date: string; ticker: string; quantity: number; value: number }[];
+  holdings: TaxHolding[];
+  t212: {
+    available: boolean;
+    connected: boolean;
+    orders_error: 'no_permission' | null;
+    /** Part of the order history is still to be read by the next syncs. */
+    reading: boolean;
+  };
+}
