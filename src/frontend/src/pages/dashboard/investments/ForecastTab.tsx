@@ -3,7 +3,7 @@ import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useUser } from '@/contexts/user-context';
 import type { InvestmentsData } from '@/lib/api/types';
-import { EXPECTED_RETURN, MAX_YEARS, RUNS, VOLATILITY, forecast } from '@/lib/investments/forecast';
+import { EXPECTED_RETURN, MAX_YEARS, PERCENTILES, RUNS, VOLATILITY, forecast } from '@/lib/investments/forecast';
 import { chartTop } from '@/lib/investments/scale';
 import { cn } from '@/lib/utils';
 import { CrashTest } from './CrashTest';
@@ -23,8 +23,16 @@ export function ForecastTab({ data }: { data: InvestmentsData }) {
     [data.total_value, deposit, years, target],
   );
 
-  const series = (index: number) => result.percentiles.map((row) => row[index]);
-  const [p10, p50, p90] = [0, 2, 4].map(series);
+  const series = PERCENTILES.map((_, index) => result.percentiles.map((row) => row[index]));
+  const middle = (series.length - 1) / 2;
+  const [p10, p50, p90] = [series[0], series[middle], series[series.length - 1]];
+  // One see-through band inside another, so the likelier results come out darker.
+  const bands = series.slice(0, middle).map((low, index) => ({
+    key: String(PERCENTILES[index]),
+    low,
+    high: series[series.length - 1 - index],
+    className: 'fill-[hsl(var(--primary)/0.13)]',
+  }));
   const last = result.months.length - 1;
   const thisYear = new Date().getFullYear();
   const chance = Math.round(result.chance * 100);
@@ -62,7 +70,7 @@ export function ForecastTab({ data }: { data: InvestmentsData }) {
             className="h-[13.75rem] lg:h-[22.5rem]"
             top={chartTop(Math.max(p90[last], target) * 1.05)}
             x={result.months.map((month) => month / (years * 12))}
-            bands={[{ key: 'most', low: p10, high: p90, className: 'fill-[hsl(var(--primary)/0.16)]' }]}
+            bands={bands}
             lines={[
               { key: 'middle', values: p50, className: 'stroke-primary' },
               { key: 'target', values: p50.map(() => target), className: 'stroke-success', dashed: true, thin: true },

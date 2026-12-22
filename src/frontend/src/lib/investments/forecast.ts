@@ -5,7 +5,7 @@ export const VOLATILITY = 0.15;
 export const MAX_YEARS = 40;
 export const RUNS = 4000;
 
-export const PERCENTILES = [0.1, 0.25, 0.5, 0.75, 0.9] as const;
+export const PERCENTILES = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9] as const;
 
 export interface Forecast {
   /** Months from now of each point; starts with 0 and ends with years * 12. */

@@ -5,11 +5,7 @@ import { usePrivacyMode } from '@/contexts/privacy-context';
 import type { SpendingForecast } from '@/lib/api/types/base';
 
 interface SpendingChartProps {
-  /** Running total of spending from the 1st, up to today or to the end of the month. */
-  spent: number[];
-  daysInMonth: number;
-  /** Without it only the spending so far is drawn. */
-  forecast?: SpendingForecast | null;
+  forecast: SpendingForecast;
   formatAxis: (value: number) => string;
   formatValue: (value: number) => string;
   formatRange: (low: number, high: number) => string;
@@ -24,26 +20,26 @@ interface SpendingChartProps {
 const COMPACT_WIDTH = 560;
 
 /**
- * Running total of the month's spending, from zero before the 1st. With a forecast it goes on
- * from today in dashed amber inside its likely range, over the usual month in dashed grey.
+ * Running total of the month's spending, from zero before the 1st. It goes on from today in
+ * dashed amber inside its likely range, over the usual month in dashed grey.
  */
-export function SpendingChart({ spent, daysInMonth, forecast, formatAxis, formatValue, formatRange, dayLabel, labels, ariaLabel }: SpendingChartProps) {
+export function SpendingChart({ forecast, formatAxis, formatValue, formatRange, dayLabel, labels, ariaLabel }: SpendingChartProps) {
   const k = useRootScale();
   const [wrapperRef, width] = useElementWidth<HTMLDivElement>();
   const { isPrivacyMode } = usePrivacyMode();
   const [hover, setHover] = useState<number | null>(null);
   const blur = isPrivacyMode ? { filter: `blur(${5 * k}px)` } : undefined;
 
-  const days = daysInMonth;
+  const spent = forecast.daily_spent;
+  const days = forecast.daily_usual.length;
   const today = spent.length;
   const compact = width < COMPACT_WIDTH * k;
-  const named = Boolean(forecast) && !compact;
-  const margin = { left: (compact ? 42 : 48) * k, right: (named ? 84 : 8) * k, top: 10 * k, bottom: 30 * k };
+  const margin = { left: (compact ? 42 : 48) * k, right: (compact ? 8 : 84) * k, top: 10 * k, bottom: 30 * k };
   const plotHeight = (compact ? 160 : 260) * k;
   const height = plotHeight + margin.top + margin.bottom;
   const plotWidth = Math.max(1, width - margin.left - margin.right);
 
-  const max = Math.max(1, ...spent, ...(forecast?.daily_high ?? []), ...(forecast?.daily_usual ?? []));
+  const max = Math.max(1, ...spent, ...forecast.daily_high, ...forecast.daily_usual);
   const step = niceStep(max / (compact ? 3 : 5));
   const top = Math.ceil(max / step) * step;
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
@@ -56,7 +52,6 @@ export function SpendingChart({ spent, daysInMonth, forecast, formatAxis, format
 
   // The names of the two lines beside their ends, kept apart when the ends meet.
   const lineNames = () => {
-    if (!forecast) return [];
     const expectedAt = y(forecast.daily_expected[forecast.daily_expected.length - 1]);
     const usualAt = y(forecast.daily_usual[days - 1]);
     const missing = Math.max(0, 18 * k - Math.abs(expectedAt - usualAt)) / 2;
@@ -74,18 +69,16 @@ export function SpendingChart({ spent, daysInMonth, forecast, formatAxis, format
   const onMove = (event: PointerEvent<SVGRectElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const day = Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * days);
-    setHover(Math.min(forecast ? days : today, Math.max(1, day)));
+    setHover(Math.min(days, Math.max(1, day)));
   };
 
   const ahead = hover !== null && hover > today;
-  const hoverValue = hover === null ? 0 : ahead ? forecast?.daily_expected[hover - today] ?? 0 : spent[hover - 1];
+  const hoverValue = hover === null ? 0 : ahead ? forecast.daily_expected[hover - today] : spent[hover - 1];
   const tooltip: [string, string][] = [];
   if (hover !== null) {
     tooltip.push([ahead ? labels.expected : labels.spent, formatValue(hoverValue)]);
-    if (forecast) {
-      if (ahead) tooltip.push([labels.range, formatRange(forecast.daily_low[hover - today], forecast.daily_high[hover - today])]);
-      tooltip.push([labels.usualMonth, formatValue(forecast.daily_usual[hover - 1])]);
-    }
+    if (ahead) tooltip.push([labels.range, formatRange(forecast.daily_low[hover - today], forecast.daily_high[hover - today])]);
+    tooltip.push([labels.usualMonth, formatValue(forecast.daily_usual[hover - 1])]);
   }
   const onLeft = hover !== null && x(hover) > width / 2;
   // Beside the pointer, or on a narrow screen (no room beside it) at the opposite edge.
@@ -121,27 +114,23 @@ export function SpendingChart({ spent, daysInMonth, forecast, formatAxis, format
             </text>
           ))}
 
-          {forecast && (
-            <>
-              <path
-                d={line([0, ...forecast.daily_usual], 0)}
-                fill="none"
-                strokeWidth={1.5 * k}
-                strokeDasharray={`${5 * k} ${4 * k}`}
-                strokeLinejoin="round"
-                className="stroke-muted-foreground/60"
-              />
-              <path d={`M${[...points(forecast.daily_high, today), ...points(forecast.daily_low, today).reverse()].join('L')}Z`} className="fill-primary/20" />
-              <path
-                d={line(forecast.daily_expected, today)}
-                fill="none"
-                strokeWidth={2 * k}
-                strokeDasharray={`${7 * k} ${5 * k}`}
-                strokeLinejoin="round"
-                className="stroke-primary"
-              />
-            </>
-          )}
+          <path
+            d={line([0, ...forecast.daily_usual], 0)}
+            fill="none"
+            strokeWidth={1.5 * k}
+            strokeDasharray={`${5 * k} ${4 * k}`}
+            strokeLinejoin="round"
+            className="stroke-muted-foreground/60"
+          />
+          <path d={`M${[...points(forecast.daily_high, today), ...points(forecast.daily_low, today).reverse()].join('L')}Z`} className="fill-primary/20" />
+          <path
+            d={line(forecast.daily_expected, today)}
+            fill="none"
+            strokeWidth={2 * k}
+            strokeDasharray={`${7 * k} ${5 * k}`}
+            strokeLinejoin="round"
+            className="stroke-primary"
+          />
           <path
             d={line([0, ...spent], 0)}
             fill="none"
@@ -150,7 +139,7 @@ export function SpendingChart({ spent, daysInMonth, forecast, formatAxis, format
             className="stroke-foreground"
           />
 
-          {named && lineNames().map(({ text, at, className }) => (
+          {!compact && lineNames().map(({ text, at, className }) => (
             <text key={text} x={width - margin.right + 12 * k} y={at + 4.5 * k} className={`${className} text-[0.8125rem]`}>{text}</text>
           ))}
 

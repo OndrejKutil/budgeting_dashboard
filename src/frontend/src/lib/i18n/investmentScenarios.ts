@@ -17,7 +17,7 @@ export const investmentScenarios = area({
   badLuck: 'Bad luck',
   middle: 'Middle',
   goodLuck: 'Good luck',
-  forecastNote: 'Based on {runs} random runs with these numbers. Good and bad luck are the best and the worst 1 in 10. Before tax and inflation, and not a promise.',
+  forecastNote: 'Based on {runs} random runs with these numbers. Good and bad luck are the best and the worst 1 in 10. The darkest layer holds the middle fifth of the results, and each lighter one adds another fifth. Before tax and inflation, and not a promise.',
 
   // Crash test
   crashTitle: 'If the market crashed, you would lose',
@@ -107,7 +107,7 @@ export const investmentScenarios = area({
   badLuck: 'Smůla',
   middle: 'Střed',
   goodLuck: 'Štěstí',
-  forecastNote: 'Vychází z {runs} náhodných pokusů s těmito čísly. Štěstí a smůla jsou nejlepší a nejhorší 1 z 10. Před zdaněním, bez inflace a bez záruky.',
+  forecastNote: 'Vychází z {runs} náhodných pokusů s těmito čísly. Štěstí a smůla jsou nejlepší a nejhorší 1 z 10. V nejtmavší vrstvě je prostřední pětina výsledků a každá světlejší přidává další pětinu. Před zdaněním, bez inflace a bez záruky.',
 
   crashTitle: 'Při propadu trhu byste přišli o',
   crash2008: 'jako v roce 2008',
