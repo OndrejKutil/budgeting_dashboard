@@ -203,7 +203,7 @@ def _save(client, *, amount="-2506", withdraw="2500", fund=FUND, tags=()):
         ),
     )
     row = transactions_router._transaction_row(request, str(uuid.uuid4()))
-    return transactions_router._create_paid_from_fund(client, request, row, list(tags), "user")
+    return transactions_router._create_paid_from_fund(client, request, row, list(tags), None, "user")
 
 
 def test_purchase_and_withdrawal_go_in_one_insert(client):

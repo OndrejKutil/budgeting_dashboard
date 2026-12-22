@@ -61,6 +61,13 @@ export interface DeleteAccountRequest {
 //                                   Transaction Requests
 // ================================================================================================
 
+/** One person's part of an expense: someone on the list, or a new name. */
+export interface SharedPartRequest {
+    person_id?: string;
+    person_name?: string;
+    amount: number;
+}
+
 /**
  * Create transaction request payload
  */
@@ -75,6 +82,8 @@ export interface CreateTransactionRequest {
     tags?: number[];
     /** Pays for this purchase from a fund: saved together with it as its own withdrawal. */
     fund_withdrawal?: { savings_fund_id_fk: string; amount: number; notes: string | null };
+    /** Left out keeps the current parts; an empty list removes them. */
+    shared_parts?: SharedPartRequest[];
 }
 
 /**
@@ -89,6 +98,8 @@ export interface UpdateTransactionRequest {
     notes?: string | null;
     savings_fund_id_fk?: string | null;
     tags?: number[];
+    /** Left out keeps the current parts; an empty list removes them. */
+    shared_parts?: SharedPartRequest[];
 }
 
 // ================================================================================================

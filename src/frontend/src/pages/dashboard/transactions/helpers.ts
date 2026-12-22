@@ -159,7 +159,7 @@ export function currencySymbol(currency: string): string {
 }
 
 export type TransactionField = 'amount' | 'category' | 'account' | 'toAccount' | 'destAmount' | 'fund'
-  | 'payFund' | 'payAmount';
+  | 'payFund' | 'payAmount' | 'sharedParts';
 export type TransactionMode = 'standard' | 'transfer' | 'withdrawal';
 
 export interface TransactionFormData {

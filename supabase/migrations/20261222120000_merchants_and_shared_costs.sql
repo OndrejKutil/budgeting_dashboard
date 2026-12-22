@@ -21,6 +21,7 @@
 --         "public"."dim_people", "public"."dim_merchant_aliases", "public"."dim_payment_details";
 --     DROP FUNCTION "public"."refresh_shared_offset"();
 --     DROP FUNCTION "public"."sort_notes_into_merchants"("jsonb", "jsonb");
+--     DROP FUNCTION "public"."reduce_payback"();
 --     ALTER TABLE "public"."fct_transactions" DROP COLUMN "counted_amount", DROP COLUMN "shared_offset",
 --         DROP COLUMN "linked_transaction_id_fk", DROP COLUMN "merchant";
 
@@ -231,6 +232,32 @@ CREATE TRIGGER "shared_costs_refresh_offset"
 CREATE TRIGGER "paybacks_refresh_offset"
     AFTER INSERT OR UPDATE OR DELETE ON "public"."fct_paybacks"
     FOR EACH ROW EXECUTE FUNCTION "public"."refresh_shared_offset"();
+
+
+-- A payback is worth the sum of its items. When a cost goes away together with its items (the
+-- expense or its import was deleted), the payback shrinks by that much, or goes away too, so the
+-- money that came in isn't left out of income for a debt that no longer exists.
+CREATE FUNCTION "public"."reduce_payback"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER SET "search_path" TO ''
+AS $$
+BEGIN
+    DELETE FROM "public"."fct_paybacks" p
+    WHERE p."payback_id_pk" = OLD."payback_id_fk" AND p."user_id_fk" = OLD."user_id_fk"
+      AND p."amount" <= OLD."amount";
+    IF NOT FOUND THEN
+        UPDATE "public"."fct_paybacks" p
+        SET "amount" = p."amount" - OLD."amount"
+        WHERE p."payback_id_pk" = OLD."payback_id_fk" AND p."user_id_fk" = OLD."user_id_fk";
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION "public"."reduce_payback"() FROM PUBLIC, "anon", "authenticated";
+
+CREATE TRIGGER "payback_items_reduce_payback"
+    AFTER DELETE ON "public"."fct_payback_items"
+    FOR EACH ROW EXECUTE FUNCTION "public"."reduce_payback"();
 
 
 -- ================================================================================================

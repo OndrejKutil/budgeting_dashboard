@@ -22,6 +22,8 @@ const TRANSACTION_DERIVED_KEYS = [
   'recurring-notifications',
   // The import list (Import -> Your imports): every import writes transactions, undo deletes them.
   'imports',
+  // Parts of expenses and the payments linked to transactions.
+  'shared-costs',
 ] as const;
 
 /**

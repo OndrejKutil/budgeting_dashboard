@@ -29,6 +29,13 @@ from ..helper.merchants import load_merchant_book
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.shared_costs_store import (
+    SHARED_PARTS_EMBED,
+    SharedPartsPlan,
+    plan_shared_parts,
+    save_shared_parts,
+    to_shared_parts,
+)
 from ..helper.transaction_filters import apply_common_filters, fetch_all_pages, summarise_amounts
 from ..schemas.base import TagData, TransactionData
 from ..schemas.requests import CreateTransactionRequest, TransactionRequest
@@ -60,7 +67,8 @@ def _build_transaction_data(item: dict) -> TransactionData:
     """Flatten the nested fct_transaction_tags -> dim_tags structure into TransactionData.tags."""
     raw_junction = item.pop("fct_transaction_tags", None) or []
     tags = [TagData(**jt["dim_tags"]) for jt in raw_junction if jt.get("dim_tags")]
-    return TransactionData(**item, tags=tags if tags else None)
+    shared_parts = to_shared_parts(item.pop("fct_shared_costs", None))
+    return TransactionData(**item, tags=tags if tags else None, shared_parts=shared_parts)
 
 
 _LINK_CHUNK = 200  # ids per request, to keep the URL short
@@ -313,6 +321,7 @@ async def get_all_data(
             TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value,
             TRANSACTIONS_COLUMNS.LINKED_TRANSACTION_ID.value,
             TRANSACTIONS_COLUMNS.COUNTED_AMOUNT.value,
+            SHARED_PARTS_EMBED,
         ])
 
         # Always embed tags (left join — returns [] when none)
@@ -397,8 +406,8 @@ def _sync_transaction_tags(client, transaction_id: str, tag_ids: list[int], user
 
 
 def _transaction_row(transaction: TransactionRequest, user_id: str) -> dict:
-    """The fct_transactions row of a request, as JSON values. Tags and the withdrawal are saved apart."""
-    row: dict = transaction.model_dump(exclude={"tags", "fund_withdrawal"})
+    """The fct_transactions row of a request, as JSON values. Tags, the withdrawal and shared parts are saved apart."""
+    row: dict = transaction.model_dump(exclude={"tags", "fund_withdrawal", "shared_parts"})
     row[TRANSACTIONS_COLUMNS.USER_ID.value] = user_id
     row[TRANSACTIONS_COLUMNS.AMOUNT.value] = float(transaction.amount)
     row[TRANSACTIONS_COLUMNS.DATE.value] = transaction.date.isoformat()
@@ -412,7 +421,8 @@ def _bad_request(detail: str) -> fastapi.HTTPException:
 
 
 def _create_paid_from_fund(
-    client, transaction: CreateTransactionRequest, purchase: dict, tag_ids: list[int], user_id: str
+    client, transaction: CreateTransactionRequest, purchase: dict, tag_ids: list[int],
+    parts_plan: SharedPartsPlan | None, user_id: str,
 ) -> TransactionSuccessResponse:
     """
     Save a purchase and the withdrawal from a savings fund that pays for it. Both rows go in one
@@ -479,9 +489,12 @@ def _create_paid_from_fund(
             del row[TRANSACTIONS_COLUMNS.CREATED_AT.value]
     inserted = client.table("fct_transactions").insert(rows).execute().data
 
-    if tag_ids:
+    if tag_ids or parts_plan:
         try:
-            _sync_transaction_tags(client, purchase_id, tag_ids, user_id)
+            if tag_ids:
+                _sync_transaction_tags(client, purchase_id, tag_ids, user_id)
+            if parts_plan:
+                save_shared_parts(client, parts_plan, purchase_id, user_id)
         except Exception:
             client.table("fct_transactions").delete().in_(
                 TRANSACTIONS_COLUMNS.ID.value, [row[TRANSACTIONS_COLUMNS.ID.value] for row in rows]
@@ -512,15 +525,29 @@ async def create_transaction(
 
         data = _transaction_row(transaction_data, user["user_id"])
         tag_ids = transaction_data.tags or []
+        parts_plan = plan_shared_parts(
+            user_supabase_client, transaction_data.shared_parts, amount=transaction_data.amount,
+            account_id=transaction_data.account_id_fk, category_id=transaction_data.category_id_fk,
+            tx_date=transaction_data.date,
+        )
 
         if transaction_data.fund_withdrawal is not None:
-            return _create_paid_from_fund(user_supabase_client, transaction_data, data, tag_ids, user["user_id"])
+            return _create_paid_from_fund(user_supabase_client, transaction_data, data, tag_ids, parts_plan, user["user_id"])
 
         response = user_supabase_client.table("fct_transactions").insert(data).execute()
 
         if response.data and tag_ids:
             new_id = response.data[0][TRANSACTIONS_COLUMNS.ID.value]
             _sync_transaction_tags(user_supabase_client, new_id, tag_ids, user["user_id"])
+
+        if response.data and parts_plan:
+            new_id = response.data[0][TRANSACTIONS_COLUMNS.ID.value]
+            try:
+                save_shared_parts(user_supabase_client, parts_plan, new_id, user["user_id"])
+            except Exception:
+                # Without its parts the whole amount would count as the user's own.
+                user_supabase_client.table("fct_transactions").delete().eq(TRANSACTIONS_COLUMNS.ID.value, new_id).execute()
+                raise
 
         return TransactionSuccessResponse(
             success=True,
@@ -561,10 +588,18 @@ async def update_transaction(
         # A client from before the merchant field doesn't send it; that must not erase it.
         if "merchant" not in transaction_data.model_fields_set:
             del data[TRANSACTIONS_COLUMNS.MERCHANT.value]
+        parts_plan = plan_shared_parts(
+            user_supabase_client, transaction_data.shared_parts, amount=transaction_data.amount,
+            account_id=transaction_data.account_id_fk, category_id=transaction_data.category_id_fk,
+            tx_date=transaction_data.date, transaction_id=transaction_id,
+        )
 
         response = user_supabase_client.table("fct_transactions").update(data).eq(TRANSACTIONS_COLUMNS.ID.value, transaction_id).execute()
 
         _sync_transaction_tags(user_supabase_client, transaction_id, tag_ids, user["user_id"])
+
+        if response.data and parts_plan:
+            save_shared_parts(user_supabase_client, parts_plan, transaction_id, user["user_id"])
 
         return TransactionSuccessResponse(
             success=True,
@@ -572,6 +607,8 @@ async def update_transaction(
             data=[TransactionData(**item) for item in response.data] if response.data else None
         )
 
+    except fastapi.HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Transaction update failed for transaction_id: {transaction_id}")
         logger.info(f"Update data: {transaction_data}, Error: {str(e)}")

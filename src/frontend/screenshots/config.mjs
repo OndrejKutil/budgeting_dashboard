@@ -31,6 +31,8 @@ export const PAGES = [
   { name: 'Merchant', path: '/dashboard/merchants/Billa', auth: true },
   { name: 'Sort old notes', path: '/dashboard/merchants/sort', auth: true },
   { name: 'Recurring', path: '/dashboard/recurring', auth: true },
+  { name: 'Shared costs', path: '/dashboard/shared-costs', auth: true },
+  { name: 'Shared costs person', path: '/dashboard/shared-costs/p-tomas', auth: true },
   { name: 'Accounts', path: '/dashboard/accounts', auth: true },
   { name: 'Categories', path: '/dashboard/categories', auth: true },
   { name: 'Funds', path: '/dashboard/funds', auth: true },

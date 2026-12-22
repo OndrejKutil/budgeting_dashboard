@@ -18,6 +18,7 @@ import { netWorth } from './netWorth';
 import { overview } from './overview';
 import { recurring } from './recurring';
 import { screenshotImport } from './screenshotImport';
+import { sharedCosts } from './sharedCosts';
 import { statementImport } from './statementImport';
 import { trading212 } from './trading212';
 import { transactions } from './transactions';
@@ -44,6 +45,7 @@ const dashboardTranslations = {
       transactions: transactions.en,
       merchants: merchants.en,
       screenshotImport: screenshotImport.en,
+      sharedCosts: sharedCosts.en,
       imports: imports.en,
       statementImport: statementImport.en,
       budgetMaker: budgetMaker.en,
@@ -68,6 +70,7 @@ const dashboardTranslations = {
       transactions: transactions.cs,
       merchants: merchants.cs,
       screenshotImport: screenshotImport.cs,
+      sharedCosts: sharedCosts.cs,
       imports: imports.cs,
       statementImport: statementImport.cs,
       budgetMaker: budgetMaker.cs,

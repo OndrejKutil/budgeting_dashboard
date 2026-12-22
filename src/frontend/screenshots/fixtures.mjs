@@ -542,12 +542,78 @@ const T212_POSITIONS = [
 ];
 const T212_RATE = { EUR: 25, USD: 23, CZK: 1 };
 
+// ---------------------------------------------------------------- shared costs
+
+const PEOPLE = [
+  ['p-tomas', 'Tomáš Novák'], ['p-klara', 'Klára'], ['p-petr', 'Petr'], ['p-jana', 'Jana'], ['p-martin', 'Martin'], ['p-eva', 'Eva'],
+].map(([person_id, person_name]) => ({ person_id, person_name }));
+
+const openCost = (id, person, direction, amount, date, label, notes, category, paid) => ({
+  shared_cost_id: id, person, direction, currency: 'CZK', amount, open_amount: amount, cost_date: date, label, notes,
+  category_id: category, transaction_id: paid ? `tx-${id}` : null, transaction_amount: paid,
+});
+const OPEN_COSTS = [
+  openCost('s-1', 'p-tomas', 'owed_to_me', 450, iso(TY, TM, 11), 'Pho Saigon', 'Dinner', 8, 900),
+  openCost('s-2', 'p-tomas', 'owed_to_me', 250, iso(TY, TM, 9), 'Cinema', 'Two tickets', 9, 500),
+  openCost('s-3', 'p-klara', 'owed_to_me', 1150, iso(TY, TM - 1, 28), 'Train to Brno', null, 6, 2300),
+  openCost('s-4', 'p-petr', 'i_owe', 320, iso(TY, TM, 3), 'Taxi home', null, null, null),
+];
+
+function sharedBalances() {
+  return PEOPLE.flatMap((person) => {
+    const costs = OPEN_COSTS.filter((c) => c.person === person.person_id);
+    if (costs.length === 0) return [];
+    return [{
+      ...person, direction: costs[0].direction, currency: 'CZK', open_amount: sum(costs.map((c) => c.open_amount)),
+      cost_count: costs.length, oldest_date: costs.map((c) => c.cost_date).sort()[0], label: costs.length === 1 ? costs[0].label : '',
+    }];
+  });
+}
+
+const SHARED_OVERVIEW = {
+  people: PEOPLE,
+  totals: [{ currency: 'CZK', owed_to_me: 1850, people_owing: 2, i_owe: 320, people_owed: 1, paid_back_recently: 2400 }],
+  balances: sharedBalances(),
+  settled: PEOPLE.slice(3),
+  last_settled_on: iso(TY, TM, 2),
+};
+
+const sharedPerson = (person) => ({
+  ...person,
+  balances: sharedBalances().filter((b) => b.person_id === person.person_id),
+  open_costs: OPEN_COSTS.filter((c) => c.person === person.person_id),
+  history: person.person_id === 'p-tomas' ? [
+    { payback_id: 'b-1', direction: 'received', currency: 'CZK', amount: 380, paid_on: iso(TY, TM - 1, 20), transaction_id: 't-1', account_name: 'Main account', labels: ['Bowling'] },
+    { payback_id: 'b-2', direction: 'received', currency: 'CZK', amount: 600, paid_on: iso(TY, TM - 2, 14), transaction_id: null, account_name: null, labels: ['Groceries', 'Fuel'] },
+  ] : [],
+});
+
+const PAYMENT_DETAILS = { iban: 'CZ6508000000192000145399', payee_name: 'Demo User' };
+
+function paymentRequest(person) {
+  const amount = sharedBalances().find((b) => b.person_id === person.person_id)?.open_amount ?? 0;
+  const labels = OPEN_COSTS.filter((c) => c.person === person.person_id).map((c) => c.label).join(', ');
+  return {
+    ...person, amount, currency: 'CZK', payment_message: labels, payment_details: PAYMENT_DETAILS,
+    spayd: `SPD*1.0*ACC:${PAYMENT_DETAILS.iban}*AM:${amount.toFixed(2)}*CC:CZK*MSG:${labels.toUpperCase()}`,
+  };
+}
+
+/** Tomáš paying everything back at once: the only suggestion there is. */
+function paybackSuggestions(params) {
+  const costs = OPEN_COSTS.filter((c) => c.person === 'p-tomas');
+  return Number(params.get('amount')) === 700 ? [{ ...PEOPLE[0], currency: 'CZK', amount: 700, costs }] : [];
+}
+
 // ---------------------------------------------------------------- router
 
 /** Returns the JSON body for a request, or undefined when the endpoint isn't mocked. */
 export function respond(method, path, params) {
   const p = path.replace(/\/+$/, '') || '/';
   if (method !== 'GET') return ok({ data: null });
+
+  const person = PEOPLE.find((x) => p.startsWith(`/shared-costs/people/${x.person_id}`));
+  if (person) return ok({ data: p.endsWith('/request') ? paymentRequest(person) : sharedPerson(person) });
 
   switch (p) {
     case '/health': return { status: 'ok' };
@@ -605,6 +671,9 @@ export function respond(method, path, params) {
       return ok({ data: RECURRING, count: RECURRING.length, summary: { monthly_total: monthlyExpense, monthly_income: monthlyIncome, monthly_expense: monthlyExpense, annual_total: monthlyExpense * 12, base_currency: 'CZK' } });
     }
     case '/recurring/notifications': return ok({ data: [], count: 0, suggestions: [], matched_now: 0 });
+    case '/shared-costs': return ok({ data: SHARED_OVERVIEW });
+    case '/shared-costs/payment-details': return ok({ data: PAYMENT_DETAILS });
+    case '/shared-costs/payback-suggestions': return ok({ data: paybackSuggestions(params) });
     case '/dividends': return ok({
       data: {
         weighted_avg_yield: 3.1, annual_income: 9145, monthly_income: 762, portfolio_value: 295000,
