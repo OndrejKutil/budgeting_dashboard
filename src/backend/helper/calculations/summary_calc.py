@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 # schemas
 from ...schemas.base import CategoryInsight, PeriodComparison, SixMonthAverage, SummaryData
-from ..columns import FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
+from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
 
 # Create logger for this module
 logger = logging.getLogger(__name__)
@@ -128,7 +128,7 @@ def _fetch_summary_transactions(
             TRANSACTIONS_COLUMNS.USER_ID.value,
             TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
             TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
-            TRANSACTIONS_COLUMNS.AMOUNT.value,
+            COUNTED_AMOUNT_AS_AMOUNT,
             TRANSACTIONS_COLUMNS.DATE.value,
             TRANSACTIONS_COLUMNS.NOTES.value,
             TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value

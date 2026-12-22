@@ -20,7 +20,7 @@ from ...schemas.base import (
     YearlyHighlights,
     YearlySpendingBalance,
 )
-from ..columns import FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
+from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
 from .summary_calc import _fetch_summary_transactions
 
 # Create logger for this module
@@ -569,7 +569,7 @@ def _fetch_emergency_fund_transactions(access_token: str, start_date: date, end_
             TRANSACTIONS_COLUMNS.USER_ID.value,
             TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
             TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
-            TRANSACTIONS_COLUMNS.AMOUNT.value,
+            COUNTED_AMOUNT_AS_AMOUNT,
             TRANSACTIONS_COLUMNS.DATE.value,
             TRANSACTIONS_COLUMNS.NOTES.value,
             TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value
