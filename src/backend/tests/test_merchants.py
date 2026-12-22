@@ -8,6 +8,7 @@ import uuid
 from decimal import Decimal
 
 import fastapi
+import pydantic
 import pytest
 from backend.helper.calculations.merchant_calc import merchant_figures
 from backend.helper.merchant_history import MerchantHistory, build_description_index
@@ -122,6 +123,22 @@ def test_a_merchant_without_purchases():
     figures = _figures([_row("2026-02-01", 30000, type="income", category="Salary")])
     assert (figures["spent"], figures["purchases"], figures["average_purchase"]) == (0, 0, None)
     assert figures["usual_category"] is None
+
+
+@pytest.mark.parametrize("sent, stored", [(None, None), ("", None), ("  ", None), (" Pho   Saigon ", "Pho Saigon")])
+def test_merchant_of_a_request_is_cleaned(sent, stored):
+    request = CreateTransactionRequest.model_validate({
+        "account_id_fk": "a", "category_id_fk": 1, "amount": -1, "date": "2026-10-01", "merchant": sent,
+    })
+    assert request.merchant == stored
+
+
+@pytest.mark.parametrize("wrong", [5, "x" * 201])
+def test_bad_merchant_is_a_validation_error(wrong):
+    with pytest.raises(pydantic.ValidationError):
+        CreateTransactionRequest.model_validate({
+            "account_id_fk": "a", "category_id_fk": 1, "amount": -1, "date": "2026-10-01", "merchant": wrong,
+        })
 
 
 # ================================================================================================

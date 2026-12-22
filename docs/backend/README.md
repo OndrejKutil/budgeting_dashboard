@@ -141,6 +141,7 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 | `summary`            | `/summary`     | Dashboard summary data                     |
 | `yearly_analytics`   | `/yearly`      | Year-over-year analytics                   |
 | `monthly_analytics`  | `/monthly`     | Month-by-month analytics                   |
+| `merchants`          | `/merchants`   | Merchant list and page, rename/merge, sorting old notes |
 | `savings_funds`      | `/funds`       | Savings fund tracking                      |
 | `budgets`            | `/budgets`     | Monthly budget plans (`plan_json`)         |
 | `dividends`          | `/dividends`   | Dividend portfolio calculator              |
@@ -169,6 +170,18 @@ account numbers. Its failure never fails the preview (`suggestions_available: fa
 switch the model off per import (`use_ai=false`), and transfers to the account holder's own name are
 never sent. Commit can also book savings-fund opening balances (`fund_balances`). Spec:
 [`docs/specs/statement-import.md`](../specs/statement-import.md).
+
+### Merchants
+
+`fct_transactions.merchant` holds the shop, `notes` anything the user wrote. Rows from before the
+column existed can have the shop only in `notes`, so search, form suggestions and recurring
+matching read both. `dim_merchant_aliases` maps other spellings to the user's name for the shop;
+imports look names up there first (`helper/merchants.py`), and renaming or merging adds the old
+name to it. `/merchants/old-notes` suggests merchants for old notes (`helper/merchant_notes.py`) and
+writes nothing until the user posts the ones they want.
+
+A purchase paid from a savings fund is two rows saved in one insert: the purchase, and a withdrawal
+that points to it. Deleting the purchase leaves the withdrawal in place.
 
 ### AI import over MCP
 

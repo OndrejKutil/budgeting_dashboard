@@ -1,7 +1,7 @@
 from datetime import date as Date
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
@@ -11,12 +11,13 @@ from .base import StatementMapping
 #                                   Insert Schemas
 # ================================================================================================
 
-def _clean_merchant(value: str | None) -> str | None:
-    return " ".join(value.split()) or None if value else None
+def _clean_merchant(value: Any) -> Any:
+    return " ".join(value.split()) or None if isinstance(value, str) else value
 
 
-MerchantName = Annotated[str | None, BeforeValidator(_clean_merchant), Field(max_length=200)]
-RequiredMerchantName = Annotated[str, BeforeValidator(_clean_merchant), Field(max_length=200)]
+RequiredMerchantName = Annotated[str, Field(max_length=200), BeforeValidator(_clean_merchant)]
+# The length limit sits on the string, not on the union: pydantic can't measure None.
+MerchantName = Annotated[Annotated[str, Field(max_length=200)] | None, BeforeValidator(_clean_merchant)]
 
 
 class TransactionRequest(BaseModel):
