@@ -25,3 +25,4 @@ export { trading212Api } from './trading212';
 export { statementImportApi } from './statementImport';
 export { importsApi } from './imports';
 export { oauthConsentApi } from './oauthConsent';
+export { investmentScenariosApi } from './investmentScenarios';

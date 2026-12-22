@@ -39,3 +39,22 @@ export interface InvestmentsData {
     status: string | null;
   };
 }
+
+/** One crash, per index. */
+export interface IndexCrash {
+  key: '2008' | '2020' | '2022';
+  /** Currency the falls are in; 2008 is always USD. */
+  currency: string;
+  /** Fraction lost and months from the peak back to it (null = not there yet). Null = no prices from then. */
+  falls: Record<IndexKey, { fall: number; months_to_recover: number | null } | null>;
+}
+
+/** GET /investments/index-history */
+export interface IndexHistory {
+  currency: string;
+  /** YYYY-MM without gaps. The last month may still be running. */
+  months: string[];
+  /** Month-end level per index with dividends, in `currency`. */
+  levels: Record<IndexKey, (number | null)[]>;
+  crashes: IndexCrash[];
+}
