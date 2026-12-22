@@ -34,6 +34,8 @@ class RowFields:
     own_transfer: bool = False
     # The account holder's name as the file states it; used only to keep it away from the model.
     holder: str = ""
+    # `merchant` really names one. False when it is only the bank's word for the kind of payment.
+    names_merchant: bool = True
 
 
 # Academic titles and suffixes that appear around Czech names on statements; not part of identity.
@@ -161,6 +163,7 @@ def raiffeisen_row(cells: RowCells, amount: object) -> RowFields:
     if not merchant:
         merchant = descriptor_merchant(message_field)
         merchant_from_message = bool(merchant)
+    names_merchant = bool(merchant)
     if not merchant:
         merchant = type_text
 
@@ -193,6 +196,7 @@ def raiffeisen_row(cells: RowCells, amount: object) -> RowFields:
         warning=warning,
         own_transfer=own_transfer,
         holder=_text(cells, RB_ACCOUNT_NAME),
+        names_merchant=names_merchant and not own_transfer and kind != "cash",
     )
 
 
@@ -227,16 +231,25 @@ OWN_EXPORT = Preset(
         date_format="%Y-%m-%d",
         amount_column="amount",
         decimal_separator=".",
-        merchant_columns=["notes"],
+        merchant_columns=["merchant"],
+        message_columns=["notes"],
         # One file may hold every account; the mixed-accounts check then asks for one at a time.
         own_account_column="account_name",
     ),
     required_headers=frozenset({
-        "date", "amount", "notes", "category_name", "category_type", "account_name", "created_at",
+        "date", "amount", "merchant", "notes", "category_name", "category_type", "account_name", "created_at",
     }),
 )
 
-PRESETS: tuple[Preset, ...] = (RAIFFEISENBANK, OWN_EXPORT)
+# Exported before the merchant column: the notes stay notes.
+OWN_EXPORT_OLD = Preset(
+    key="budget_export_old",
+    name=OWN_EXPORT.name,
+    mapping=OWN_EXPORT.mapping.model_copy(update={"merchant_columns": []}),
+    required_headers=OWN_EXPORT.required_headers - {"merchant"},
+)
+
+PRESETS: tuple[Preset, ...] = (RAIFFEISENBANK, OWN_EXPORT, OWN_EXPORT_OLD)
 PRESETS_BY_KEY = {p.key: p for p in PRESETS}
 
 

@@ -20,8 +20,10 @@ from .base import (
     ImportBatchData,
     IncomeRowResponse,
     InvestmentRowResponse,
+    MerchantData,
     MonthlyAnalyticsData,
     NetWorthTimelineData,
+    NoteSuggestionData,
     ProfileData,
     RecurringCandidate,
     RecurringData,
@@ -618,7 +620,7 @@ class RecurringLinkResponse(BaseModel):
     message: str = Field(..., description="Success/error message")
     next_date: Date | None = Field(None, description="The template's next occurrence after linking")
     suggested_keyword: str | None = Field(
-        None, description="A keyword from the linked transaction's notes, offered when the template has none"
+        None, description="A keyword from the linked transaction's merchant or notes, offered when the template has none"
     )
 
 
@@ -690,13 +692,81 @@ class TransactionYearsResponse(BaseModel):
 
 
 class DescriptionIndexEntry(BaseModel):
-    """One normalized description from the user's history (GET /transactions/description-index)."""
+    """
+    One merchant from the user's history, or a description from before the merchant field
+    (GET /transactions/description-index).
+    """
     key: str = Field(..., description="Normalized form the client matches typed text against")
     text: str = Field(..., description="Most used spelling, shown and filled in")
+    is_merchant: bool = Field(..., description="Stored as a merchant, not only as a note")
+    aliases: list[str] = Field(default_factory=list, description="Other spellings of the merchant")
     count: int = Field(..., description="Transactions with this description")
     last_used: str = Field(..., description="Date of the latest one (YYYY-MM-DD)")
     categories: dict[str, float] = Field(..., description="Category id -> recency-weighted count")
     accounts: dict[str, float] = Field(..., description="Account id -> recency-weighted count")
+
+
+class MerchantsResponse(BaseModel):
+    """GET /merchants/"""
+    data: list[MerchantData] = Field(default_factory=list, description="In alphabetical order")
+    count: int = Field(..., description="Number of merchants")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class MerchantMonth(BaseModel):
+    month: int = Field(..., ge=1, le=12)
+    amount: float = Field(..., description="Spent that month, in the display currency")
+
+
+class MerchantDetailData(BaseModel):
+    """
+    One merchant's page. Amounts are the user's own part (counted_amount) in base_currency; refunds
+    lower them. `year` is the current year, or the last one with a purchase.
+    """
+    name: str
+    year: int
+    usual_category: str | None = Field(None, description="Category most purchases are filed under")
+    spent: float
+    share_of_spending: float | None = Field(None, description="Percent of all spending in the year, 0-100")
+    purchases: int
+    purchases_per_month: float
+    average_purchase: float | None
+    average_purchase_last_year: float | None
+    months: list[MerchantMonth] = Field(..., description="January to the current month (December for a past year)")
+    latest: list[TransactionData] = Field(..., description="The latest purchases, newest first")
+    aliases: list[str]
+
+
+class MerchantDetailResponse(BaseModel):
+    """GET /merchants/detail"""
+    data: MerchantDetailData
+    base_currency: str
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class RenameMerchantResponse(BaseModel):
+    """POST /merchants/rename"""
+    name: str = Field(..., description="The name the transactions have now")
+    merged: bool = Field(..., description="The new name already belonged to another merchant")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class NoteSuggestionsResponse(BaseModel):
+    """GET /merchants/old-notes"""
+    data: list[NoteSuggestionData] = Field(default_factory=list, description="Notes with a suggested merchant first")
+    count: int = Field(..., description="Number of distinct notes")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
+
+
+class SortNotesResponse(BaseModel):
+    """POST /merchants/old-notes"""
+    transactions_changed: int
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
 
 
 class DescriptionIndexResponse(BaseModel):

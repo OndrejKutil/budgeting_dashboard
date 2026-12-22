@@ -67,6 +67,7 @@ class Tx:
     category_id: int | None
     amount: Decimal  # signed, already converted into the template account's currency
     date: date
+    merchant: str | None = None
     notes: str | None = None
 
 
@@ -119,7 +120,7 @@ def score(tpl: Template, tx: Tx) -> Scored:
     return Scored(
         tx=tx,
         category=tx.category_id == tpl.category_id,
-        keyword=bool(keyword) and keyword in normalize(tx.notes),
+        keyword=bool(keyword) and keyword in normalize(f"{tx.merchant or ''} {tx.notes or ''}"),
         amount=amount_close(tpl.amount, tx.amount, tpl.amount_mode == "approximate"),
         account=tx.account_id == tpl.account_id,
     )
@@ -175,12 +176,12 @@ def is_matchable(tpl: Template, today: date) -> bool:
     return start <= today and end >= today - timedelta(days=MAX_LOOKBACK_DAYS)
 
 
-def suggest_keyword(notes: str | None) -> str | None:
+def suggest_keyword(text: str | None) -> str | None:
     """
     A keyword to remember from a transaction the user linked by hand: the first two words of its
-    notes that carry no digits (bank texts end in references and dates), e.g.
+    merchant or notes that carry no digits (bank texts end in references and dates), e.g.
     'PAYROLL ACME S.R.O. 12/2026 VS 4411' -> 'PAYROLL ACME'. None when nothing useful is left.
     """
-    words = [w for w in (notes or "").split() if not any(c.isdigit() for c in w) and len(w) > 1]
+    words = [w for w in (text or "").split() if not any(c.isdigit() for c in w) and len(w) > 1]
     keyword = " ".join(words[:2]).strip(" ,.;:-/")
     return keyword if len(keyword) >= 3 else None

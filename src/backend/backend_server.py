@@ -144,6 +144,7 @@ from .routers import (  # noqa: E402
     imports,
     login,
     market_data,
+    merchants,
     monthly_analytics,
     net_worth,
     oauth_consent,
@@ -161,6 +162,7 @@ from .routers import (  # noqa: E402
 )
 
 app.include_router(transactions.router, prefix="/transactions", tags=["Transactions"])
+app.include_router(merchants.router, prefix="/merchants", tags=["Merchants"])
 app.include_router(tags.router, prefix="/tags", tags=["Tags"])
 app.include_router(token_refresh.router, prefix="/refresh", tags=["Token refresh"])
 app.include_router(export.router, prefix="/export", tags=["Export"])

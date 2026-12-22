@@ -40,6 +40,7 @@ from ..helper.imports import (
 )
 from ..helper.llm_client import get_llm_client
 from ..helper.merchant_history import MerchantHistory, fetch_history
+from ..helper.merchants import MAX_MERCHANT_CHARS, MerchantBook, load_merchant_book
 from ..helper.rate_limiter import RATE_LIMITS, limiter
 from ..helper.statement_import import StatementFileError
 from ..helper.statement_import.balance import (
@@ -191,9 +192,18 @@ def resolve_mapping(
     return saved(), None
 
 
-def _load_history(access_token: str) -> MerchantHistory:
+def _load_merchants(access_token: str) -> MerchantBook:
     try:
-        return fetch_history(get_db_client(access_token))
+        return load_merchant_book(get_db_client(access_token))
+    except Exception as e:  # noqa: BLE001 -- only makes the names consistent
+        logger.error("Loading merchants failed; continuing without them")
+        logger.info(f"Loading merchants failed with error: {str(e)}")
+        return MerchantBook({})
+
+
+def _load_history(access_token: str, book: MerchantBook) -> MerchantHistory:
+    try:
+        return fetch_history(get_db_client(access_token), canonical=book.canonical)
     except Exception as e:  # noqa: BLE001 -- history only improves suggestions
         logger.error("Loading merchant history failed; continuing without it")
         logger.info(f"Loading merchant history failed with error: {str(e)}")
@@ -241,6 +251,7 @@ def _draft(row: NormalizedRow, duplicate: bool, suggestion: Suggestion | None) -
         amount=row.amount,
         merchant=row.merchant,
         merchant_key=row.merchant_key or row.merchant.casefold(),
+        merchant_to_save=row.merchant[:MAX_MERCHANT_CHARS].strip() if row.names_merchant else None,
         notes=row.notes,
         category_id_fk=suggestion.category_id if suggestion else None,
         category_source=FieldSource(suggestion.source) if suggestion else FieldSource.NONE,
@@ -333,6 +344,10 @@ async def preview_statement(
             )
 
         rows = normalize_sheet(sheet, resolved, preset)
+        book = _load_merchants(user["access_token"])
+        for row in rows:
+            if row.names_merchant:
+                row.merchant = book.canonical(row.merchant) or row.merchant
         valid = [r for r in rows if r.error is None]
         if not valid:
             raise StatementFileError(
@@ -354,7 +369,7 @@ async def preview_statement(
         # The AI suggestions are the flagged part: without the flag, history only.
         use_ai = use_ai and is_feature_enabled(user["access_token"], FEATURE_KEY)
         suggestions, available = suggest_categories(
-            rows, categories, _load_history(user["access_token"]), use_ai=use_ai
+            rows, categories, _load_history(user["access_token"], book), use_ai=use_ai
         )
 
         drafts = [_draft(row, i in duplicates, suggestions.get(i)) for i, row in enumerate(rows)]
@@ -475,7 +490,8 @@ async def commit_statement(
         batch_id = batch[IMPORT_BATCHES_COLUMNS.ID.value]
 
         def transaction(
-            date: datetime.date, amount: Decimal, notes: str | None, category_id: int, fund_id: str | None = None
+            date: datetime.date, amount: Decimal, notes: str | None, category_id: int, fund_id: str | None = None,
+            merchant: str | None = None,
         ) -> dict:
             return {
                 TRANSACTIONS_COLUMNS.USER_ID.value: user["user_id"],
@@ -483,12 +499,13 @@ async def commit_statement(
                 TRANSACTIONS_COLUMNS.CATEGORY_ID.value: category_id,
                 TRANSACTIONS_COLUMNS.AMOUNT.value: float(amount),
                 TRANSACTIONS_COLUMNS.DATE.value: date.isoformat(),
+                TRANSACTIONS_COLUMNS.MERCHANT.value: merchant,
                 TRANSACTIONS_COLUMNS.NOTES.value: notes,
                 TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value: fund_id,
                 TRANSACTIONS_COLUMNS.IMPORT_BATCH_ID.value: batch_id,
             }
 
-        transactions = [transaction(r.date, r.amount, r.notes, r.category_id_fk) for r in payload.rows]
+        transactions = [transaction(r.date, r.amount, r.notes, r.category_id_fk, merchant=r.merchant) for r in payload.rows]
         # Adjustments go in the same insert as the rows, so they are saved (and undone) together.
         if adjustment_category is not None:
             opening_date = adjustment_date(min(dates))

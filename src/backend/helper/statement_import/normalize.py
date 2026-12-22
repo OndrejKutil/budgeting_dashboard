@@ -44,6 +44,8 @@ class NormalizedRow:
     error: str | None = None
     # Money moved to/from the account holder themselves; never sent to the model.
     own_transfer: bool = False
+    # `merchant` names a real one, so it is stored as the merchant and not as part of the note.
+    names_merchant: bool = False
     # The holder's name from the file (never stored or sent; only used to redact the model payload).
     holder: str = ""
 
@@ -206,6 +208,7 @@ def normalize_row(
         )
         base.own_transfer = fields.own_transfer
         base.holder = fields.holder
+        base.names_merchant = fields.names_merchant
         extra = fields.extra_note
     else:
         base.merchant = next((t for c in mapping.merchant_columns if (t := _text(cells, c))), "")
@@ -215,11 +218,12 @@ def normalize_row(
             if text and fold(text) != fold(base.merchant) and text not in messages:
                 messages.append(text)
         base.message = NOTE_SEPARATOR.join(messages)
+        base.names_merchant = bool(base.merchant)
         if not base.merchant and base.message:
             base.merchant, base.message = base.message, ""
         extra = ""
 
-    base.notes = build_note(base.merchant, base.message, extra)
+    base.notes = build_note("" if base.names_merchant else base.merchant, base.message, extra)
     return base
 
 

@@ -22,6 +22,7 @@ if src_path not in sys.path:
 
 import fastapi  # noqa: E402
 from backend.helper.merchant_history import MerchantHistory  # noqa: E402
+from backend.helper.merchants import MerchantBook  # noqa: E402
 from backend.helper.statement_import import StatementFileError  # noqa: E402
 from backend.helper.statement_import.balance import (  # noqa: E402
     adjustment_date,
@@ -31,6 +32,7 @@ from backend.helper.statement_import.balance import (  # noqa: E402
 from backend.helper.statement_import.duplicates import mark_duplicates  # noqa: E402
 from backend.helper.statement_import.mapping import (  # noqa: E402
     OWN_EXPORT,
+    OWN_EXPORT_OLD,
     RAIFFEISENBANK,
     descriptor_merchant,
     detect_preset,
@@ -223,13 +225,13 @@ def test_raiffeisen_rows():
     rows = _rb_rows()
     assert all(r.error is None for r in rows)
     expected = [
-        # date, amount, merchant, message, note, kind
-        (datetime.date(2026, 5, 3), Decimal("-1234.50"), "Albert", "", "Albert", "card"),
-        (datetime.date(2026, 5, 4), Decimal("-129.00"), "BAGETERIE BOULEVARD", "", "BAGETERIE BOULEVARD", "card"),
-        (datetime.date(2026, 5, 10), Decimal("-1012.34"), "SPOTIFY", "", "SPOTIFY", "card"),
-        (datetime.date(2026, 5, 15), Decimal("12500.00"), "Novák Jan", "padel", "Novák Jan · padel", "transfer_in"),
+        # date, amount, merchant, message, note, kind. A transfer to yourself has no merchant, so its note keeps the name.
+        (datetime.date(2026, 5, 3), Decimal("-1234.50"), "Albert", "", "", "card"),
+        (datetime.date(2026, 5, 4), Decimal("-129.00"), "BAGETERIE BOULEVARD", "", "", "card"),
+        (datetime.date(2026, 5, 10), Decimal("-1012.34"), "SPOTIFY", "", "", "card"),
+        (datetime.date(2026, 5, 15), Decimal("12500.00"), "Novák Jan", "padel", "padel", "transfer_in"),
         (datetime.date(2026, 5, 20), Decimal("-15000.00"), "Pronajímatel s.r.o.", "Nájem květen",
-         "Pronajímatel s.r.o. · Nájem květen · byt", "transfer_out"),
+         "Nájem květen · byt", "transfer_out"),
         (datetime.date(2026, 5, 22), Decimal("-5000.00"), "NOVÁK PETR", "spoření", "NOVÁK PETR · spoření",
          "transfer_out"),
         (datetime.date(2026, 5, 25), Decimal("-2000.00"), "ATM PRAHA CENTRUM", "", "ATM PRAHA CENTRUM", "cash"),
@@ -284,13 +286,25 @@ def test_descriptor_merchant(message, merchant):
 
 
 def test_own_export_preset():
+    header = ["date", "amount", "merchant", "notes", "category_name", "category_type", "spending_type",
+              "account_name", "account_type", "savings_fund_name", "created_at"]
+    rows = [["2026-05-01", "-120.5", "Lidl", "birthday cake", "Groceries", "expense", "Core", "Main", "checking", "", "x"]]
+    sheet = read_csv(_csv_bytes(header, rows, delimiter=",", quote=False))
+    assert detect_preset(sheet.headers) is OWN_EXPORT
+    [row] = normalize_sheet(sheet, OWN_EXPORT.mapping, OWN_EXPORT)
+    assert (row.date, row.amount) == (datetime.date(2026, 5, 1), Decimal("-120.5"))
+    assert (row.merchant, row.notes) == ("Lidl", "birthday cake")
+
+
+def test_own_export_from_before_merchants_keeps_its_notes():
     header = ["date", "amount", "notes", "category_name", "category_type", "spending_type",
               "account_name", "account_type", "savings_fund_name", "created_at"]
     rows = [["2026-05-01", "-120.5", "Lidl", "Groceries", "expense", "Core", "Main", "checking", "", "x"]]
     sheet = read_csv(_csv_bytes(header, rows, delimiter=",", quote=False))
-    assert detect_preset(sheet.headers) is OWN_EXPORT
-    [row] = normalize_sheet(sheet, OWN_EXPORT.mapping, OWN_EXPORT)
-    assert (row.date, row.amount, row.notes) == (datetime.date(2026, 5, 1), Decimal("-120.5"), "Lidl")
+    assert detect_preset(sheet.headers) is OWN_EXPORT_OLD
+    [row] = normalize_sheet(sheet, OWN_EXPORT_OLD.mapping, OWN_EXPORT_OLD)
+    assert row.notes == "Lidl"
+    assert row.names_merchant is False
 
 
 # ================================================================================================
@@ -836,7 +850,8 @@ def _upload(data: bytes, name: str = "statement.csv", content_type: str = "text/
 
 
 async def test_preview_raiffeisen_file(endpoints, monkeypatch):
-    monkeypatch.setattr(router_module, "_load_history", lambda token: MerchantHistory([]))
+    monkeypatch.setattr(router_module, "_load_history", lambda token, book: MerchantHistory([]))
+    monkeypatch.setattr(router_module, "_load_merchants", lambda token: MerchantBook({}, {}))
     monkeypatch.setattr(router_module, "get_llm_client", lambda: _FakeLLM(error=RuntimeError("down")))
     endpoints.transactions = [{"account_id_fk": "11111111-0000-0000-0000-000000000000", "id_pk": "t0", "date": "2026-05-03", "amount": -1234.5}]
 
@@ -882,7 +897,8 @@ async def test_preview_rejections(endpoints, name, content_type, data, status_co
 
 
 async def test_preview_accepts_unusual_csv_content_type(endpoints, monkeypatch):
-    monkeypatch.setattr(router_module, "_load_history", lambda token: MerchantHistory([]))
+    monkeypatch.setattr(router_module, "_load_history", lambda token, book: MerchantHistory([]))
+    monkeypatch.setattr(router_module, "_load_merchants", lambda token: MerchantBook({}, {}))
     monkeypatch.setattr(router_module, "get_llm_client", lambda: _FakeLLM(error=RuntimeError("down")))
     result = await router_module.preview_statement(
         request=_request(), file=_upload(_csv_bytes(RB_HEADER, RB_ROWS), content_type="text/comma-separated-values"),
@@ -903,7 +919,8 @@ async def test_preview_foreign_account_is_404(endpoints):
 async def test_feature_flag_only_gates_the_ai(endpoints, monkeypatch):
     """Statement import is open to everyone; without the flag nothing is sent to the model."""
     monkeypatch.setattr(router_module, "is_feature_enabled", lambda token, key: False)
-    monkeypatch.setattr(router_module, "_load_history", lambda token: MerchantHistory([]))
+    monkeypatch.setattr(router_module, "_load_history", lambda token, book: MerchantHistory([]))
+    monkeypatch.setattr(router_module, "_load_merchants", lambda token: MerchantBook({}, {}))
 
     def no_model():
         raise AssertionError("the model must not be called without the flag")

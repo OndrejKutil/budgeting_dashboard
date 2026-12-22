@@ -1,9 +1,9 @@
 from datetime import date as Date
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from .base import StatementMapping
 
@@ -11,11 +11,20 @@ from .base import StatementMapping
 #                                   Insert Schemas
 # ================================================================================================
 
+def _clean_merchant(value: str | None) -> str | None:
+    return " ".join(value.split()) or None if value else None
+
+
+MerchantName = Annotated[str | None, BeforeValidator(_clean_merchant), Field(max_length=200)]
+RequiredMerchantName = Annotated[str, BeforeValidator(_clean_merchant), Field(max_length=200)]
+
+
 class TransactionRequest(BaseModel):
     account_id_fk: str = Field(..., description="Account ID associated with the transaction")
     category_id_fk: int = Field(..., description="Transaction category ID")
     amount: Decimal = Field(..., description="Transaction amount")
     date: Date = Field(..., description="Transaction date")
+    merchant: MerchantName = Field(None, description="Who was paid; blank counts as none")
     notes: str | None = Field(None, description="Transaction description")
     created_at: datetime | None = Field(None, description="Record creation timestamp")
     savings_fund_id_fk: str | None = Field(None, description="Savings fund ID associated with the transaction")
@@ -31,6 +40,7 @@ class TransactionRequest(BaseModel):
                 "category_id_fk": 2,
                 "amount": 49.99,
                 "date": "2025-01-15",
+                "merchant": "Billa",
                 "notes": "",
                 "created_at": "2025-01-15T10:30:00Z",
                 "savings_fund_id_fk": None,
@@ -38,6 +48,43 @@ class TransactionRequest(BaseModel):
             }
         }
     )
+
+
+class FundWithdrawalRequest(BaseModel):
+    """The withdrawal that pays for a purchase ("Pay from a fund")."""
+    savings_fund_id_fk: str = Field(..., min_length=1, description="Fund to take the money from")
+    amount: Decimal = Field(..., gt=0, description="Positive, in the currency of the purchase's account")
+    notes: str | None = Field(None, max_length=1000, description="Note of the withdrawal")
+
+
+class CreateTransactionRequest(TransactionRequest):
+    """POST /transactions/"""
+    fund_withdrawal: FundWithdrawalRequest | None = Field(
+        None, description="Also record a withdrawal from a savings fund on the same account and day, linked to this purchase"
+    )
+
+
+class RenameMerchantRequest(BaseModel):
+    """POST /merchants/rename. Using the name of another merchant merges the two."""
+    name: str = Field(..., min_length=1, max_length=200)
+    new_name: RequiredMerchantName = Field(..., description="The name to use from now on")
+
+
+class NoteChange(BaseModel):
+    """What every transaction with exactly this note and no merchant should get."""
+    note: str = Field(..., min_length=1, description="The note as it is now, unchanged")
+    merchant: RequiredMerchantName = Field(...)
+    new_note: str | None = Field(None, description="What stays as the note")
+
+    @field_validator("new_note")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return value.strip() or None if value else None
+
+
+class SortNotesRequest(BaseModel):
+    """POST /merchants/old-notes"""
+    changes: list[NoteChange] = Field(..., min_length=1, max_length=20000)
 
 
 class ImportTransactionsRequest(BaseModel):
@@ -302,7 +349,7 @@ class RecurringRequest(BaseModel):
     amount_mode: Literal["exact", "approximate"] = Field("exact", description="approximate: the amount is an estimate")
     date_mode: Literal["exact", "window", "month"] = Field("exact", description="How precise next_date is")
     date_window_days: int | None = Field(None, ge=1, le=15, description="± days around next_date for date_mode 'window'")
-    match_keyword: str | None = Field(None, max_length=100, description="Text looked for in transaction notes")
+    match_keyword: str | None = Field(None, max_length=100, description="Text looked for in a transaction's merchant and notes")
 
     model_config = ConfigDict(json_encoders={Decimal: float})
 
@@ -380,6 +427,7 @@ class StatementCommitRow(BaseModel):
     """One reviewed statement row to save."""
     date: Date = Field(..., description="Transaction date")
     amount: Decimal = Field(..., description="Signed amount in the account currency")
+    merchant: MerchantName = Field(None, description="Merchant to store")
     notes: str | None = Field(None, max_length=1000, description="Note to store")
     category_id_fk: int = Field(..., description="Category chosen on the review screen")
 

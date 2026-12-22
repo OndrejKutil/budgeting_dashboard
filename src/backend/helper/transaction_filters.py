@@ -10,6 +10,7 @@ two ever drift, the list and the total shown above it silently disagree. Keeping
 import calendar
 import uuid
 from datetime import date
+from urllib.parse import unquote
 
 import fastapi
 from fastapi import status
@@ -40,6 +41,12 @@ def add_or_group(query, clause: str):
     PostgREST ANDs separate groups together — exactly the semantics we want between two filters.
     """
     return query.or_(clause)
+
+
+def quote_or_value(value: str) -> str:
+    """A value inside an or-group, quoted so that commas, dots and brackets in it are not syntax."""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 def month_or_clause(months: list[str]) -> str:
@@ -83,6 +90,7 @@ def apply_common_filters(
     tag_id: str | None = None,
     months: str | None = None,
     import_batch_id: str | None = None,
+    merchant: str | None = None,
 ):
     """Apply all shared filter conditions to a query builder."""
     if start_date:
@@ -114,7 +122,14 @@ def apply_common_filters(
     if max_amount is not None:
         query = query.lte(TRANSACTIONS_COLUMNS.AMOUNT.value, max_amount)
     if search:
-        query = query.ilike(TRANSACTIONS_COLUMNS.NOTES.value, f"%{search}%")
+        pattern = quote_or_value(f"%{search}%")
+        query = add_or_group(
+            query,
+            f"{TRANSACTIONS_COLUMNS.MERCHANT.value}.ilike.{pattern},{TRANSACTIONS_COLUMNS.NOTES.value}.ilike.{pattern}",
+        )
+    if merchants := split_csv(merchant):
+        # Names may contain a comma, so the client percent-encodes each one before joining them.
+        query = query.in_(TRANSACTIONS_COLUMNS.MERCHANT.value, [unquote(name) for name in merchants])
     if tag_ids := split_csv(tag_id):
         query = query.in_("fct_transaction_tags.tag_id_fk", tag_ids)
     if import_batch_id:

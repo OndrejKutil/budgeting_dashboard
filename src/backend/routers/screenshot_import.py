@@ -32,7 +32,14 @@ from ..helper.columns import (
 from ..helper.features import is_feature_enabled
 from ..helper.imports import create_batch, delete_batch_quietly
 from ..helper.llm_client import LLMProviderError, get_llm_client, is_model_unavailable
-from ..helper.merchant_history import HistoryMatch, MerchantHistory, fetch_history, normalize_merchant
+from ..helper.merchant_history import (
+    Canonical,
+    HistoryMatch,
+    MerchantHistory,
+    fetch_history,
+    normalize_merchant,
+)
+from ..helper.merchants import MAX_MERCHANT_CHARS, MerchantBook, load_merchant_book
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
@@ -264,8 +271,8 @@ For each transaction, produce (in this order):
 - merchant: the cleaned merchant name only (prefer stage one's "merchant_slim"). Do not include
   the name of the user's bank (Moneta, Raiffeisen, Air Bank, ČSOB, KB, Revolut...) or card
   network, only the merchant / counterparty.
-- notes: the text to store on the transaction. By default exactly the same as "merchant".
-  If the user instructions say how to label or describe the transactions, follow them.
+- notes: null, unless the user instructions say how to label or describe the transactions; then
+  that text. The merchant is stored separately, so never repeat it here.
 - merchant_kind: a few words on what kind of business this merchant actually is, e.g.
   "sandwich / baguette chain", "supermarket", "drugstore", "fuel station", "private person".
   Decide this BEFORE choosing a category, from what the merchant sells to a customer — not
@@ -281,7 +288,7 @@ For each transaction, produce (in this order):
 - tag_ids: ids from "tags" the user instructions ask for; otherwise [].
 - new_tag_names: tag names the user explicitly asked for that are not in "tags"; otherwise [].
 - confidence: your overall confidence in this draft, 0.0-1.0.
-- unresolved_fields: a list of field names (from: amount, currency, date, notes,
+- unresolved_fields: a list of field names (from: amount, currency, date, merchant,
   account_id_fk, category_id_fk) that you could not determine or are not confident about.
   Anything you output as null belongs in this list.
 - warnings: short, user-facing sentences about anything worth a second look before saving —
@@ -514,6 +521,13 @@ def _as_int(value: object) -> int | None:
     return None
 
 
+def _as_text(value: object, max_chars: int | None = None) -> str | None:
+    """The model's text on one line, or None when it is empty or not a text."""
+    if not isinstance(value, str):
+        return None
+    return " ".join(value.split())[:max_chars].strip() or None
+
+
 def _clean_tag_names(
     names: object, tag_id_by_folded_name: dict[str, int]
 ) -> tuple[list[int], list[str]]:
@@ -598,6 +612,7 @@ def _build_draft(
     *,
     instructions_given: bool = False,
     today: datetime.date | None = None,
+    canonical: Canonical | None = None,
 ) -> tuple[DraftTransactionData, int]:
     """
     Turn one stage-two transaction into a DraftTransactionData, and report how many fields were
@@ -610,9 +625,6 @@ def _build_draft(
     exactly like no answer.
     """
     unresolved = set(item.get("unresolved_fields") or [])
-    # Stage two used to call the notes field "merchant"; accept either spelling in its report.
-    if "merchant" in unresolved:
-        unresolved.add("notes")
     warnings = [w for w in (item.get("warnings") or []) if isinstance(w, str)]
     field_sources: dict[str, FieldSource] = {}
     rules_hit = 0
@@ -633,9 +645,12 @@ def _build_draft(
     amount = sourced("amount", item.get("amount"))
     currency = sourced("currency", item.get("currency"))
     date_text = sourced("date", item.get("date"))
-    # No separate merchant field on a real transaction -- `notes` (merchant name by default, or
-    # whatever label the user's instructions asked for) is what gets stored.
-    notes = sourced("notes", item.get("notes") if item.get("notes") is not None else item.get("merchant"))
+    raw_merchant = _as_text(item.get("merchant"), MAX_MERCHANT_CHARS)
+    merchant = sourced("merchant", (canonical(raw_merchant) if canonical else None) or raw_merchant)
+    # Only a label the user asked for; models like to repeat the merchant here.
+    notes = _as_text(item.get("notes"))
+    if notes and raw_merchant and notes.casefold() == raw_merchant.casefold():
+        notes = None
     account_id = sourced(
         "account_id_fk", raw_account_id if raw_account_id in account_currency_by_id else None
     )
@@ -734,6 +749,7 @@ def _build_draft(
         date=parsed_date,
         account_id_fk=account_id,
         category_id_fk=category_id,
+        merchant=merchant,
         notes=notes,
         savings_fund_id_fk=savings_fund_id,
         tags=tag_ids,
@@ -856,10 +872,11 @@ async def extract_from_screenshot(
         # Stage two: reasoning, text-only. Matches stage one's output against this user's own
         # data, with how they filed each merchant before attached as evidence.
         ctx = _fetch_user_context(user["access_token"])
-        history = _load_history(user["access_token"])
+        book = _load_merchants(user["access_token"])
+        history = _load_history(user["access_token"], book)
         for transaction in stage_one_transactions:
             transaction["history_matches"] = [
-                m.for_model() for m in history.match(_stage_one_merchant(transaction))
+                m.for_model() for m in history.match(_canonical_or_same(book, _stage_one_merchant(transaction)))
             ]
 
         raw_stage_two = llm_client.complete_json(
@@ -887,13 +904,12 @@ async def extract_from_screenshot(
         drafts: list[DraftTransactionData] = []
         rules_hit = 0
         for item in stage_two_transactions:
-            # Matched on the merchant name, not on stage two's `notes`, which may carry a label
-            # the user asked for instead of the merchant.
             draft, hits = _build_draft(
                 item,
                 ctx,
-                history.match(item.get("merchant") if isinstance(item.get("merchant"), str) else None),
+                history.match(_canonical_or_same(book, _as_text(item.get("merchant")))),
                 instructions_given=user_instructions is not None,
+                canonical=book.canonical,
             )
             drafts.append(draft)
             rules_hit += hits
@@ -944,13 +960,27 @@ async def extract_from_screenshot(
         )
 
 
-def _load_history(access_token: str) -> MerchantHistory:
+def _load_merchants(access_token: str) -> MerchantBook:
+    """The user's merchants and their spellings, or none if they can't be read (see _load_history)."""
+    try:
+        return load_merchant_book(get_db_client(access_token))
+    except Exception as e:  # noqa: BLE001
+        logger.error("Loading merchants failed; continuing without them")
+        logger.info(f"Loading merchants failed with error: {str(e)}")
+        return MerchantBook({})
+
+
+def _canonical_or_same(book: MerchantBook, merchant: str | None) -> str | None:
+    return book.canonical(merchant) or merchant
+
+
+def _load_history(access_token: str, book: MerchantBook) -> MerchantHistory:
     """
     The user's merchant history, or an empty one if it can't be read -- history only improves
     matching, so failing to load it must never fail the import.
     """
     try:
-        return fetch_history(get_db_client(access_token))
+        return fetch_history(get_db_client(access_token), canonical=book.canonical)
     except Exception as e:  # noqa: BLE001
         logger.error("Loading merchant history failed; continuing without it")
         logger.info(f"Loading merchant history failed with error: {str(e)}")

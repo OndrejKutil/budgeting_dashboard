@@ -40,6 +40,14 @@ def tx(id, amount, d, category=1, account="bank", notes=None) -> rm.Tx:
     return rm.Tx(id=id, account_id=account, category_id=category, amount=Decimal(str(amount)), date=d, notes=notes)
 
 
+def test_keyword_is_found_in_the_merchant_or_the_note():
+    template = netflix(match_keyword="netflix")
+    spent = dict(id="1", account_id="card", category_id=5, amount=Decimal("-329"), date=date(2026, 12, 15))
+    assert rm.score(template, rm.Tx(**spent, merchant="Netflix", notes="family plan")).keyword
+    assert rm.score(template, rm.Tx(**spent, notes="NETFLIX.COM")).keyword
+    assert not rm.score(template, rm.Tx(**spent, merchant="Spotify", notes="family plan")).keyword
+
+
 # ================================================================================================
 #                                   Windows
 # ================================================================================================

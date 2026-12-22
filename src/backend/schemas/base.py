@@ -24,6 +24,21 @@ class SharedPart(BaseModel):
     open_amount: Decimal = Field(..., description="What of it isn't paid back yet")
 
 
+class MerchantData(BaseModel):
+    """One merchant (GET /merchants/)."""
+    name: str = Field(..., description="Merchant name")
+    count: int = Field(..., description="Transactions with this merchant")
+    aliases: list[str] = Field(default_factory=list, description="Other spellings that mean this merchant")
+
+
+class NoteSuggestionData(BaseModel):
+    """What one distinct old note could become."""
+    note: str = Field(..., description="The note as it is")
+    merchant: str | None = Field(None, description="Suggested merchant, null when the note is only a description")
+    new_note: str | None = Field(None, description="What would stay as the note")
+    count: int = Field(..., description="Transactions with exactly this note and no merchant")
+
+
 class TransactionData(BaseModel):
     """Schema for individual transaction data"""
     id_pk: str | None = Field(None, description="Transaction ID")
@@ -38,6 +53,8 @@ class TransactionData(BaseModel):
     tags: list[TagData] | None = Field(None, description="Tags associated with this transaction")
     merchant: str | None = Field(None, description="Who was paid, apart from the note")
     linked_transaction_id_fk: str | None = Field(None, description="On a fund withdrawal: the purchase it paid for")
+    linked_purchase: str | None = Field(None, description="On a fund withdrawal: that purchase's merchant, or its note")
+    paid_from_fund_id: str | None = Field(None, description="On a purchase: the savings fund a linked withdrawal took the money from")
     counted_amount: Decimal | None = Field(
         None, description="The user's own part: amount without what others owe or paid back. Budgets and analytics use it"
     )
@@ -264,7 +281,7 @@ class RecurringData(BaseModel):
     amount_mode: Literal["exact", "approximate"] = Field("exact", description="approximate: the amount is an estimate")
     date_mode: Literal["exact", "window", "month"] = Field("exact", description="How precise next_date is")
     date_window_days: int | None = Field(None, description="± days around next_date when date_mode is 'window'")
-    match_keyword: str | None = Field(None, description="Text looked for in a transaction's notes when matching")
+    match_keyword: str | None = Field(None, description="Text looked for in a transaction's merchant and notes when matching")
     created_at: datetime | None = Field(None, description="Created at")
     updated_at: datetime | None = Field(None, description="Updated at")
 
@@ -291,7 +308,7 @@ class RecurringCandidate(BaseModel):
     transaction: TransactionData = Field(..., description="The candidate transaction")
     score: int = Field(..., description="Number of signals matched (0-4)")
     category_match: bool = Field(..., description="Same category as the template")
-    keyword_match: bool = Field(..., description="The template's keyword appears in the notes")
+    keyword_match: bool = Field(..., description="The template's keyword appears in the merchant or notes")
     amount_match: bool = Field(..., description="Amount within tolerance of the template's")
     account_match: bool = Field(..., description="Same account as the template")
 
@@ -936,15 +953,15 @@ class DraftTransactionData(BaseModel):
     One proposed transaction extracted from a screenshot.
 
     Nothing here is final. Amounts and dates should be right nearly always, the category is a
-    best guess. There is no separate merchant field -- the app doesn't store one on a real
-    transaction, so the merchant name (when read) is prefilled straight into `notes` instead.
+    best guess.
     """
     amount: Decimal | None = Field(None, description="Transaction amount")
     currency: str | None = Field(None, description="Currency code as read from the screenshot")
     date: Date | None = Field(None, description="Transaction date")
     account_id_fk: str | None = Field(None, description="Resolved account ID, if one could be determined")
     category_id_fk: int | None = Field(None, description="Best-guess category ID")
-    notes: str | None = Field(None, description="Prefilled with the merchant name when read; freely editable")
+    merchant: str | None = Field(None, description="Merchant name when read, spelled the way the user already writes it")
+    notes: str | None = Field(None, description="Only when the user's instructions asked for a label")
     savings_fund_id_fk: str | None = Field(None, description="Savings fund, when the user's instructions asked for one")
     tags: list[int] = Field(default_factory=list, description="IDs of the user's existing tags to attach")
     new_tag_names: list[str] = Field(
@@ -1216,6 +1233,9 @@ class StatementDraftRow(BaseModel):
     amount: Decimal | None = Field(None, description="Signed amount in the account currency (money out negative)")
     merchant: str = Field("", description="What the row is grouped by on the review screen")
     merchant_key: str = Field("", description="normalize_merchant(merchant); the frontend groups by this plus the sign")
+    merchant_to_save: str | None = Field(
+        None, description="Proposed merchant to store; null when the row names no merchant (own transfer, message only)"
+    )
     notes: str = Field("", description="Proposed note to store on the transaction")
     category_id_fk: int | None = Field(None, description="Suggested category, if any")
     category_source: FieldSource = Field(FieldSource.NONE, description="rule (user history), model, or none")

@@ -10,6 +10,7 @@
 --   fct_shared_costs                        -- one person's part of one expense, in either direction
 --   fct_paybacks, fct_payback_items         -- money that settled it, and which costs it settled
 --   dim_payment_details                     -- account number for QR payment requests
+--   sort_notes_into_merchants()             -- saves the "Sort old notes" page in one step
 --
 -- Everything is additive: code from before this migration keeps working, and with no shared costs
 -- counted_amount equals amount. Adding the generated column rewrites fct_transactions once (a few
@@ -19,6 +20,7 @@
 --     DROP TABLE "public"."fct_payback_items", "public"."fct_paybacks", "public"."fct_shared_costs",
 --         "public"."dim_people", "public"."dim_merchant_aliases", "public"."dim_payment_details";
 --     DROP FUNCTION "public"."refresh_shared_offset"();
+--     DROP FUNCTION "public"."sort_notes_into_merchants"("jsonb", "jsonb");
 --     ALTER TABLE "public"."fct_transactions" DROP COLUMN "counted_amount", DROP COLUMN "shared_offset",
 --         DROP COLUMN "linked_transaction_id_fk", DROP COLUMN "merchant";
 
@@ -66,9 +68,38 @@ CREATE TABLE "public"."dim_merchant_aliases" (
 );
 
 COMMENT ON TABLE "public"."dim_merchant_aliases" IS
-    'Other spellings of a merchant, learned when the user sorts old notes, renames or merges. Imports and the add form use it to write the same name every time. alias_key is normalize_merchant(alias) (helper/merchant_history.py).';
+    'Other spellings of a merchant, learned when the user sorts old notes, renames or merges. Imports and the add form use it to write the same name every time. alias_key is the alias without case, accents and extra spaces (spelling_key in helper/merchants.py).';
 
 CREATE INDEX "ix_merchant_aliases_merchant" ON "public"."dim_merchant_aliases" ("user_id_fk", "merchant");
+
+
+-- One statement for thousands of transactions and hundreds of different notes, all or nothing.
+-- Runs with the caller's rights, so row level security applies. p_changes: [{note, merchant,
+-- new_note}], each note at most once; p_aliases: [{alias_key, alias, merchant}], keys unique.
+CREATE FUNCTION "public"."sort_notes_into_merchants"("p_changes" "jsonb", "p_aliases" "jsonb") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY INVOKER SET "search_path" TO ''
+AS $$
+DECLARE
+    v_changed integer;
+BEGIN
+    UPDATE "public"."fct_transactions" t
+    SET "merchant" = c."merchant", "notes" = c."new_note"
+    FROM jsonb_to_recordset("p_changes") AS c("note" "text", "merchant" "text", "new_note" "text")
+    WHERE t."user_id_fk" = (SELECT "auth"."uid"()) AND t."merchant" IS NULL AND t."notes" = c."note";
+    GET DIAGNOSTICS v_changed = ROW_COUNT;
+
+    INSERT INTO "public"."dim_merchant_aliases" ("alias_key", "alias", "merchant")
+    SELECT a."alias_key", a."alias", a."merchant"
+    FROM jsonb_to_recordset("p_aliases") AS a("alias_key" "text", "alias" "text", "merchant" "text")
+    ON CONFLICT ("user_id_fk", "alias_key") DO UPDATE
+        SET "alias" = EXCLUDED."alias", "merchant" = EXCLUDED."merchant";
+
+    RETURN v_changed;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION "public"."sort_notes_into_merchants"("jsonb", "jsonb") FROM PUBLIC, "anon";
+GRANT EXECUTE ON FUNCTION "public"."sort_notes_into_merchants"("jsonb", "jsonb") TO "authenticated", "service_role";
 
 
 -- ================================================================================================

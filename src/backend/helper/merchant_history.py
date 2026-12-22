@@ -17,6 +17,7 @@ import datetime
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from .columns import TRANSACTIONS_COLUMNS
@@ -66,6 +67,19 @@ def normalize_merchant(text: str | None) -> str:
     return " ".join(t for t in tokens if len(t) >= _MIN_TOKEN_LEN and t not in _NOISE_TOKENS)
 
 
+# Turns a text into the user's own name for that merchant (MerchantBook.canonical), None if unknown.
+Canonical = Callable[[str | None], str | None]
+
+
+def merchant_text(row: dict, canonical: Canonical | None = None) -> str | None:
+    """
+    The text that names the merchant of a transaction: the merchant, or the note on rows from
+    before the merchant field.
+    """
+    text = row.get(TRANSACTIONS_COLUMNS.MERCHANT.value) or row.get(TRANSACTIONS_COLUMNS.NOTES.value)
+    return (canonical(text) if canonical else None) or text
+
+
 @dataclass
 class _MerchantStats:
     """Everything the user's history says about one normalized merchant key."""
@@ -107,12 +121,12 @@ class HistoryMatch:
 
 
 class MerchantHistory:
-    """Index over a user's past transactions, keyed by normalized merchant (notes) text."""
+    """Index over a user's past transactions, keyed by normalized merchant (or old note) text."""
 
-    def __init__(self, rows: list[dict]) -> None:
+    def __init__(self, rows: list[dict], canonical: Canonical | None = None) -> None:
         self._by_key: dict[str, _MerchantStats] = {}
         for row in rows:
-            note = row.get(TRANSACTIONS_COLUMNS.NOTES.value)
+            note = merchant_text(row, canonical)
             category_id = row.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
             key = normalize_merchant(note)
             if not key or category_id is None:
@@ -174,12 +188,18 @@ def _to_match(stats: _MerchantStats, *, exact: bool) -> HistoryMatch:
     )
 
 
-def fetch_history(client, *, today: datetime.date | None = None) -> MerchantHistory:
+HAS_MERCHANT_OR_NOTES = f"{TRANSACTIONS_COLUMNS.MERCHANT.value}.not.is.null,{TRANSACTIONS_COLUMNS.NOTES.value}.not.is.null"
+
+
+def fetch_history(
+    client, *, today: datetime.date | None = None, canonical: Canonical | None = None
+) -> MerchantHistory:
     """
     Read the user's recent transactions (via their own RLS-scoped client) into a MerchantHistory.
     """
     since = (today or datetime.date.today()) - datetime.timedelta(days=HISTORY_LOOKBACK_DAYS)
     fields = ",".join([
+        TRANSACTIONS_COLUMNS.MERCHANT.value,
         TRANSACTIONS_COLUMNS.NOTES.value,
         TRANSACTIONS_COLUMNS.CATEGORY_ID.value,
         TRANSACTIONS_COLUMNS.ACCOUNT_ID.value,
@@ -188,12 +208,12 @@ def fetch_history(client, *, today: datetime.date | None = None) -> MerchantHist
         client.table("fct_transactions")
         .select(fields)
         .gte(TRANSACTIONS_COLUMNS.DATE.value, since.isoformat())
-        .not_.is_(TRANSACTIONS_COLUMNS.NOTES.value, "null")
+        .or_(HAS_MERCHANT_OR_NOTES)
         .order(TRANSACTIONS_COLUMNS.DATE.value, desc=True)
         .limit(HISTORY_MAX_ROWS)
         .execute()
     )
-    return MerchantHistory(response.data or [])
+    return MerchantHistory(response.data or [], canonical)
 
 
 # ================================================================================================
@@ -209,18 +229,26 @@ INDEX_LOOKBACK_DAYS = 730
 INDEX_HALF_LIFE_DAYS = 365
 
 
-def build_description_index(rows: list[dict], *, today: datetime.date) -> list[dict]:
+def build_description_index(
+    rows: list[dict],
+    *,
+    today: datetime.date,
+    canonical: Canonical | None = None,
+    aliases: Mapping[str, list[str]] | None = None,
+) -> list[dict]:
     """
-    [{key, text, count, last_used, categories: {id: weight}, accounts: {id: weight}}], most used
-    first, one entry per normalized description.
+    [{key, text, is_merchant, aliases, count, last_used, categories: {id: weight}, accounts:
+    {id: weight}}], most used first, one entry per merchant, or per normalized note on rows from
+    before the merchant field. A note that is a known spelling of a merchant counts for it.
 
-    `text` is the most used spelling (what the dialog shows and fills in), `key` the
-    normalize_merchant() form the dialog matches typed text against. Weights are recency
-    weighted counts (see INDEX_HALF_LIFE_DAYS), rounded; `count` is the plain number of rows.
+    `text` is the most used spelling (what the dialog shows and fills in), a stored merchant's
+    before a note's. `key` is the normalize_merchant() form the dialog matches typed text against.
+    Weights are recency weighted counts (see INDEX_HALF_LIFE_DAYS), rounded; `count` is the plain
+    number of rows.
     """
     entries: dict[str, dict] = {}
     for row in rows:
-        note = row.get(TRANSACTIONS_COLUMNS.NOTES.value)
+        note = merchant_text(row, canonical)
         category_id = row.get(TRANSACTIONS_COLUMNS.CATEGORY_ID.value)
         key = normalize_merchant(note)
         if not key or category_id is None:
@@ -233,10 +261,13 @@ def build_description_index(rows: list[dict], *, today: datetime.date) -> list[d
         weight = 0.5 ** (max(0, (today - day).days) / INDEX_HALF_LIFE_DAYS)
 
         entry = entries.setdefault(key, {
-            "key": key, "spellings": Counter(), "count": 0, "last_used": raw_date,
+            "key": key, "spellings": Counter(), "merchants": Counter(), "count": 0, "last_used": raw_date,
             "categories": Counter(), "accounts": Counter(),
         })
-        entry["spellings"][" ".join(str(note).split())] += 1
+        if row.get(TRANSACTIONS_COLUMNS.MERCHANT.value):
+            entry["merchants"][str(note)] += 1
+        else:
+            entry["spellings"][" ".join(str(note).split())] += 1
         entry["count"] += 1
         entry["last_used"] = max(entry["last_used"], raw_date)
         entry["categories"][str(category_id)] += weight
@@ -247,7 +278,9 @@ def build_description_index(rows: list[dict], *, today: datetime.date) -> list[d
     index = [
         {
             "key": entry["key"],
-            "text": entry["spellings"].most_common(1)[0][0],
+            "text": (text := (entry["merchants"] or entry["spellings"]).most_common(1)[0][0]),
+            "is_merchant": bool(entry["merchants"]),
+            "aliases": list((aliases or {}).get(text, [])),
             "count": entry["count"],
             "last_used": entry["last_used"],
             "categories": {k: round(v, 3) for k, v in entry["categories"].items()},
