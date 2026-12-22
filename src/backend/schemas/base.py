@@ -23,6 +23,8 @@ class SharedPart(BaseModel):
     amount: Decimal = Field(..., description="Their part, positive, in the transaction's currency")
     open_amount: Decimal = Field(..., description="What of it isn't paid back yet")
 
+    model_config = ConfigDict(json_encoders={Decimal: float})
+
 
 class TransactionData(BaseModel):
     """Schema for individual transaction data"""

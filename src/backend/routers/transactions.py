@@ -20,6 +20,12 @@ from ..helper.merchant_history import INDEX_LOOKBACK_DAYS, build_description_ind
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
+from ..helper.shared_costs_store import (
+    SHARED_PARTS_EMBED,
+    plan_shared_parts,
+    save_shared_parts,
+    to_shared_parts,
+)
 from ..helper.transaction_filters import apply_common_filters, fetch_all_pages, summarise_amounts
 from ..schemas.base import TagData, TransactionData
 from ..schemas.requests import TransactionRequest
@@ -51,7 +57,8 @@ def _build_transaction_data(item: dict) -> TransactionData:
     """Flatten the nested fct_transaction_tags -> dim_tags structure into TransactionData.tags."""
     raw_junction = item.pop("fct_transaction_tags", None) or []
     tags = [TagData(**jt["dim_tags"]) for jt in raw_junction if jt.get("dim_tags")]
-    return TransactionData(**item, tags=tags if tags else None)
+    shared_parts = to_shared_parts(item.pop("fct_shared_costs", None))
+    return TransactionData(**item, tags=tags if tags else None, shared_parts=shared_parts)
 
 
 @router.get("/summary", response_model=TransactionSummaryResponse)
@@ -261,7 +268,9 @@ async def get_all_data(
             TRANSACTIONS_COLUMNS.DATE.value,
             TRANSACTIONS_COLUMNS.NOTES.value,
             TRANSACTIONS_COLUMNS.CREATED_AT.value,
-            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value
+            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value,
+            TRANSACTIONS_COLUMNS.COUNTED_AMOUNT.value,
+            SHARED_PARTS_EMBED,
         ])
 
         # Always embed tags (left join — returns [] when none)
@@ -354,6 +363,12 @@ async def create_transaction(
 
         data = transaction_data.model_dump()
         tag_ids: list[int] = data.pop("tags") or []
+        data.pop("shared_parts")
+        parts_plan = plan_shared_parts(
+            user_supabase_client, transaction_data.shared_parts, amount=transaction_data.amount,
+            account_id=transaction_data.account_id_fk, category_id=transaction_data.category_id_fk,
+            tx_date=transaction_data.date,
+        )
         data[TRANSACTIONS_COLUMNS.USER_ID.value] = user["user_id"]
 
         # Convert Decimal to float for JSON serialization
@@ -374,12 +389,23 @@ async def create_transaction(
             new_id = response.data[0][TRANSACTIONS_COLUMNS.ID.value]
             _sync_transaction_tags(user_supabase_client, new_id, tag_ids, user["user_id"])
 
+        if response.data and parts_plan:
+            new_id = response.data[0][TRANSACTIONS_COLUMNS.ID.value]
+            try:
+                save_shared_parts(user_supabase_client, parts_plan, new_id, user["user_id"])
+            except Exception:
+                # Without its parts the whole amount would count as the user's own.
+                user_supabase_client.table("fct_transactions").delete().eq(TRANSACTIONS_COLUMNS.ID.value, new_id).execute()
+                raise
+
         return TransactionSuccessResponse(
             success=True,
             message="Transaction created successfully",
             data=[TransactionData(**item) for item in response.data] if response.data else None
         )
 
+    except fastapi.HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Transaction creation failed: {str(e)}")
         logger.info(f"Transaction data: {transaction_data}")
@@ -408,6 +434,12 @@ async def update_transaction(
 
         data = transaction_data.model_dump()
         tag_ids: list[int] = data.pop("tags") or []
+        data.pop("shared_parts")
+        parts_plan = plan_shared_parts(
+            user_supabase_client, transaction_data.shared_parts, amount=transaction_data.amount,
+            account_id=transaction_data.account_id_fk, category_id=transaction_data.category_id_fk,
+            tx_date=transaction_data.date, transaction_id=transaction_id,
+        )
         data[TRANSACTIONS_COLUMNS.USER_ID.value] = user["user_id"]
 
         # Convert Decimal to float for JSON serialization
@@ -426,12 +458,17 @@ async def update_transaction(
 
         _sync_transaction_tags(user_supabase_client, transaction_id, tag_ids, user["user_id"])
 
+        if response.data and parts_plan:
+            save_shared_parts(user_supabase_client, parts_plan, transaction_id, user["user_id"])
+
         return TransactionSuccessResponse(
             success=True,
             message=f"Transaction {transaction_id} updated successfully",
             data=[TransactionData(**item) for item in response.data] if response.data else None
         )
 
+    except fastapi.HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Transaction update failed for transaction_id: {transaction_id}")
         logger.info(f"Update data: {transaction_data}, Error: {str(e)}")

@@ -145,6 +145,7 @@ endpoints use `Depends(api_key_auth)` and `Depends(get_current_user)`.
 | `budgets`            | `/budgets`     | Monthly budget plans (`plan_json`)         |
 | `dividends`          | `/dividends`   | Dividend portfolio calculator              |
 | `recurring`          | `/recurring`   | Recurring-transaction templates + auto-post notifications (`/recurring/notifications`) |
+| `shared_costs`       | `/shared-costs` | Who owes the user a part of an expense and whom the user owes, payments that settle it, and QR payment requests (rules in `helper/shared_costs.py`). An expense's own parts are saved with the transaction (`shared_parts`) |
 | `net_worth`          | `/net-worth`   | Net-worth chart data                       |
 | `features`           | `/features`    | Per-user feature flags (read-only)         |
 | `screenshot_import`  | `/screenshot-import` | Screenshot → draft transactions (flag-gated) |

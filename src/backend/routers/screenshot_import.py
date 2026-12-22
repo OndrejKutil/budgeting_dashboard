@@ -1013,7 +1013,7 @@ async def import_transactions(
         requested_tags: list[list[int] | None] = []
         for transaction in payload.transactions:
             requested_tags.append(transaction.tags)
-            row = transaction.model_dump(exclude={"tags"})
+            row = transaction.model_dump(exclude={"tags", "shared_parts"})
             row[TRANSACTIONS_COLUMNS.USER_ID.value] = user["user_id"]
             row[TRANSACTIONS_COLUMNS.AMOUNT.value] = float(row[TRANSACTIONS_COLUMNS.AMOUNT.value])
             row[TRANSACTIONS_COLUMNS.DATE.value] = row[TRANSACTIONS_COLUMNS.DATE.value].isoformat()

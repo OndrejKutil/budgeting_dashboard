@@ -11,6 +11,19 @@ from .base import StatementMapping
 #                                   Insert Schemas
 # ================================================================================================
 
+class SharedPartRequest(BaseModel):
+    """One person's part of an expense: someone on the list, or a new name."""
+    person_id: str | None = Field(None, description="Person ID")
+    person_name: str | None = Field(None, max_length=80, description="Name, for a person who may not exist yet")
+    amount: Decimal = Field(..., gt=0, decimal_places=2, description="Their part, in the transaction's currency")
+
+    @model_validator(mode="after")
+    def _names_a_person(self):
+        if not self.person_id and not (self.person_name or "").strip():
+            raise ValueError("Choose who owes this part")
+        return self
+
+
 class TransactionRequest(BaseModel):
     account_id_fk: str = Field(..., description="Account ID associated with the transaction")
     category_id_fk: int = Field(..., description="Transaction category ID")
@@ -20,6 +33,10 @@ class TransactionRequest(BaseModel):
     created_at: datetime | None = Field(None, description="Record creation timestamp")
     savings_fund_id_fk: str | None = Field(None, description="Savings fund ID associated with the transaction")
     tags: list[int] | None = Field(None, description="Tag IDs to associate with this transaction")
+    shared_parts: list[SharedPartRequest] | None = Field(
+        None, max_length=50,
+        description="Who owes a part of this expense. On update: left out keeps the parts, an empty list removes them",
+    )
 
     model_config = ConfigDict(
         # Allow Decimal to be serialized as float in JSON

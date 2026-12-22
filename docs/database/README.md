@@ -48,6 +48,10 @@ has Row Level Security enabled**, with policies scoped to `auth.uid()`.
 | `fct_import_batches` | fct | One row per imported bank statement (file name, preset, `mapping_json`, row count, date range). Undo deletes the batch's transactions, then the row. Select/insert/delete only |
 | `fct_budgets` | fct | One row per user / month / year; the plan is stored as `plan_json` (JSONB) |
 | `fct_dividend_portfolios` | fct | One row per user; holdings stored as `portfolio_json` (JSONB) |
+| `dim_people` | dim | People the user shares costs with (only a name) |
+| `fct_shared_costs` | fct | One person's part of one cost: `owed_to_me` (a part of the user's expense) or `i_owe` (they paid for the user) |
+| `fct_paybacks`, `fct_payback_items` | fct | A payment that settled shared costs, and how much of which cost. Triggers keep `fct_transactions.shared_offset` and the payback's amount in step, so `counted_amount` is always the user's own part |
+| `dim_payment_details` | dim | One row per user: the IBAN for QR payment requests |
 | `dim_features` | dim | Global registry of gateable features (read = any authenticated user, write = migrations only) |
 | `dim_features_users` | dim | Per-user flag state, **seeded to `false` on signup** by the `seed_user_features()` trigger; SELECT-only for the user |
 
