@@ -216,7 +216,16 @@ Everyday changes have their own tools, following the app's rules for each kind o
 tags in `tools/setup.py` (an account or fund must be at zero to delete; anything in use is archived
 instead); recurring payments and `set_budget` / `delete_budget` in `tools/planning.py`, validated
 with the app's own `RecurringRequest` and `BudgetPlan`. Every referenced ID is checked as the user's
-own first, since foreign-key checks bypass RLS. Tools that change or delete data carry
+own first, since foreign-key checks bypass RLS. Merchants (`tools/merchants.py`: list, rename or
+merge, sort old notes; `create_transactions` / `update_transaction` take a `merchant` that is
+resolved through the user's aliases), shared costs (`tools/shared_costs.py`, on the helpers of the
+Shared costs page; `helper/shared_costs_payback.py` holds the payback logic the router and the
+tool share) and investments (`tools/investments.py`, on the Investments page's loaders; the
+Trading 212 connection row is never returned) follow the same rules. `summarize_transactions`
+counts `counted_amount` (the user's own part), like the analytics pages. The server instructions,
+the field descriptions and `get_guide('merchants')` ask the AI for one short merchant name and a
+few-word note; statement imports don't carry a merchant yet (`fct_import_staged_rows` has no such
+column), so the guide sends the AI to `list_notes_to_sort` afterwards. Tools that change or delete data carry
 `destructiveHint`, so clients ask before running them. The consent page
 (`OAuthConsentPage.tsx`, `PERMISSIONS`) lists the same verbs per data type.
 

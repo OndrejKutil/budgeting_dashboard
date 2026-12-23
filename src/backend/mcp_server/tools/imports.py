@@ -13,6 +13,7 @@ counts and totals must match, and nothing is visible in balances before finish_i
 import datetime
 import logging
 from collections import Counter
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 
@@ -88,7 +89,11 @@ class ImportRow(BaseModel):
         description="Signed, in the account's currency: negative = money out, positive = money in"
     )
     category_id: int = Field(description="Category ID (list_categories / create_category)")
-    notes: str | None = Field(default=None, max_length=500, description="Merchant or payment description")
+    notes: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Short payment description as the bank wrote it; keep it to a few words, never a sentence",
+    )
     savings_fund_id: str | None = Field(
         default=None,
         description="Savings fund this money goes into (negative amount) or comes out of (positive), "
@@ -177,7 +182,7 @@ def owned_ids(client: Any, table: str, id_col: str, active_col: str | None = Non
 
 
 def row_problems(
-    rows: list[ImportRow],
+    rows: Sequence[ImportRow],
     accounts: set[str],
     categories: set[str],
     funds: set[str],

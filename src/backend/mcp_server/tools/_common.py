@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated
 
+import fastapi
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -68,3 +69,18 @@ def db_errors(action: str, user: McpUser) -> Iterator[None]:
         logger.error(f"MCP tool failed to {action} for user_id: {user.user_id}")
         logger.info(f"Error details: {e}")
         raise ToolError(f"Could not {action} right now; try again shortly.") from e
+
+
+@contextmanager
+def http_errors() -> Iterator[None]:
+    """
+    Show the user's mistake from shared app code as the tool's error.
+
+    The helpers behind the app's pages refuse bad input with an HTTPException ("The parts add up
+    to more than the expense."); its detail is written for the user, so the model gets it as is.
+    Put this inside `db_errors`, which would otherwise hide it behind "try again shortly".
+    """
+    try:
+        yield
+    except fastapi.HTTPException as e:
+        raise ToolError(str(e.detail)) from e
