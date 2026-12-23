@@ -14,10 +14,13 @@ from .tools import (
     categories,
     edit_transactions,
     imports,
+    investments,
     lookups,
+    merchants,
     planning,
     recurring,
     setup,
+    shared_costs,
     transactions,
 )
 from .tools._common import READ_ONLY
@@ -27,7 +30,8 @@ from .tools._common import READ_ONLY
 INSTRUCTIONS = """\
 Access to the user's personal budgeting data (Budgeting Dashboard): read it, answer questions
 about it, and -- when the user asks -- record changes: transactions, accounts, categories,
-savings funds, tags, recurring payments, budgets, and imports of bank statements.
+savings funds, tags, merchants, recurring payments, budgets, shared costs (what friends owe the
+user and what the user owes) and investments, and imports of bank statements.
 
 - Amounts are signed: negative = money out, positive = money in, in the account's currency.
   Tools that total amounts take a `currency` (default CZK) and convert with daily rates.
@@ -37,10 +41,14 @@ savings funds, tags, recurring payments, budgets, and imports of bank statements
   list_tags, list_recurring and search_transactions.
 - For totals use summarize_transactions or the overview tools; search_transactions is for
   looking at individual transactions.
+- A transaction has a merchant (who was paid: one short name like "Billa", reuse names from
+  list_merchants) and a note. Keep notes to a few words or leave them empty; never write
+  sentences, and never repeat the merchant, category, amount or date. get_guide('merchants').
+- Totals count the user's own part of shared costs, as the app does; balances use the full amount.
 - Before creating, changing or deleting anything, say exactly what will change (before and
   after, or the list of what goes) and wait for the user's yes. Never delete to "clean up" on
   your own. A bank statement goes through the import tools (get_guide('import')), not
-  create_transactions. get_guide explains funds, transfers, balances and budgets.
+  create_transactions. get_guide explains merchants, funds, transfers, balances, budgets, shared costs and investments.
 """
 
 
@@ -120,6 +128,9 @@ recurring.register(server)
 setup.register(server)
 edit_transactions.register(server)
 planning.register(server)
+merchants.register(server)
+shared_costs.register(server)
+investments.register(server)
 imports.register(server)
 prompts.register(server)
 
@@ -127,9 +138,10 @@ prompts.register(server)
 @server.tool(annotations=READ_ONLY)
 def get_guide(topic: GuideTopic) -> str:
     """
-    How Budgeting Dashboard works, for one topic: overview, categories (types and matching
-    merchants), funds (savings goals), transfers (between own accounts), balances (starting
-    balances), budgets, import (the steps for importing a statement). Read before recording data.
+    How Budgeting Dashboard works, for one topic: overview, categories (types and matching),
+    merchants (how to fill merchant and notes), funds (savings goals), transfers (between own
+    accounts), balances (starting balances), budgets, shared_costs (what others owe), investments,
+    import (the steps for importing a statement). Read before recording data.
     """
     return guide_text(topic)
 

@@ -40,6 +40,10 @@ PRIMARY_KEYS = {
     "dim_tags": ("tags_id_pk", "int"),
     "dim_recurring": ("recurring_id_pk", "uuid"),
     "fct_budgets": ("id_pk", "uuid"),
+    "dim_people": ("person_id_pk", "uuid"),
+    "fct_shared_costs": ("shared_cost_id_pk", "uuid"),
+    "fct_paybacks": ("payback_id_pk", "uuid"),
+    "dim_holdings": ("holding_id_pk", "uuid"),
 }
 
 
@@ -53,6 +57,7 @@ class Query:
         self.payload: Any = None
         self._range: tuple[int, int] | None = None
         self._limit: int | None = None
+        self._negate = False
 
     def select(self, *args, **kwargs):
         return self
@@ -81,6 +86,13 @@ class Query:
         self.filters.append(lambda r: str(r.get(col)) < str(value))
         return self
 
+    def is_(self, col, value):
+        # `.not_.is_(col, "null")` is "col is not null".
+        negate, self._negate = self._negate, False
+        is_null = lambda r: r.get(col) is None  # noqa: E731
+        self.filters.append((lambda r: not is_null(r)) if negate else is_null)
+        return self
+
     def limit(self, n):
         self._limit = n
         return self
@@ -91,6 +103,11 @@ class Query:
 
     def insert(self, rows):
         self.action, self.payload = "insert", rows if isinstance(rows, list) else [rows]
+        return self
+
+    def upsert(self, rows, on_conflict=None, **kwargs):
+        self.action, self.payload = "upsert", rows if isinstance(rows, list) else [rows]
+        self._conflict = on_conflict
         return self
 
     def update(self, values):
@@ -118,6 +135,18 @@ class Query:
                     new[pk] = str(uuid.uuid4()) if kind == "uuid" else next(_ids)
                 rows.append(new)
                 data.append(new)
+        elif self.action == "upsert":
+            pk, _ = PRIMARY_KEYS.get(self.table, (None, None))
+            keys = self._conflict.split(",") if self._conflict else [pk]
+            data = []
+            for row in self.payload:
+                existing = next((r for r in rows if all(r.get(k) == row.get(k) for k in keys)), None)
+                if existing is not None:
+                    existing.update(row)
+                    data.append(existing)
+                else:
+                    rows.append(dict(row))
+                    data.append(rows[-1])
         elif self.action == "update":
             data = self._matching()
             for row in data:
@@ -141,6 +170,7 @@ class Query:
 
     @property
     def not_(self):
+        self._negate = True
         return self
 
 
@@ -164,6 +194,11 @@ class MemoryDb:
             "fct_transaction_tags": [],
             "fct_import_batches": [],
             "fct_import_staged_rows": [],
+            "dim_merchant_aliases": [],
+            "dim_people": [],
+            "fct_shared_costs": [],
+            "fct_paybacks": [],
+            "fct_payback_items": [],
         }
 
     def table(self, name: str) -> Query:

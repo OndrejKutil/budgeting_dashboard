@@ -24,9 +24,12 @@ from ...helper.columns import (
     TRANSACTIONS_COLUMNS,
 )
 from ...helper.imports import fetch_active_fund_ids
+from ...helper.merchants import load_merchant_book
+from ...helper.shared_costs_store import plan_shared_parts, save_shared_parts
 from ..auth import McpUser, get_mcp_user
-from ._common import DESTRUCTIVE, EDIT, WRITE, db_errors
+from ._common import DESTRUCTIVE, EDIT, WRITE, db_errors, http_errors
 from .imports import CENT, MAX_PROBLEMS_SHOWN, ImportRow, owned_ids, row_problems
+from .merchants import resolve_merchant
 
 TX = TRANSACTIONS_COLUMNS
 MAX_PER_CALL = 50
@@ -36,6 +39,23 @@ def _rows(data: Any) -> list[dict[str, Any]]:
     return cast(list[dict[str, Any]], data or [])
 
 
+class NewTransaction(ImportRow):
+    """A transaction to add: an import row plus its merchant."""
+
+    merchant: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Who was paid, in one short name: 'Billa', 'Netflix', 'Landlord'. Reuse a name from "
+                    "list_merchants when one fits. Leave out for transfers, savings and fund moves.",
+    )
+    notes: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Only what the merchant and category don't already say, in a few words "
+                    "('birthday gift', 'May rent'). Leave out when there is nothing to add; never a sentence.",
+    )
+
+
 class SavedTransaction(BaseModel):
     id: str
     account_id: str
@@ -43,6 +63,7 @@ class SavedTransaction(BaseModel):
     amount: float
     category_id: int
     savings_fund_id: str | None
+    merchant: str | None = None
     notes: str | None
     tag_ids: list[int] | None = None
 
@@ -55,6 +76,7 @@ def _saved(row: dict[str, Any], tag_ids: list[int] | None = None) -> SavedTransa
         amount=float(row[TX.AMOUNT.value]),
         category_id=int(row[TX.CATEGORY_ID.value]),
         savings_fund_id=row.get(TX.SAVINGS_FUND_ID.value),
+        merchant=row.get(TX.MERCHANT.value),
         notes=row.get(TX.NOTES.value),
         tag_ids=tag_ids,
     )
@@ -93,12 +115,15 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(annotations=WRITE)
     def create_transactions(
         ctx: Context,
-        transactions: Annotated[list[ImportRow], Field(min_length=1, max_length=MAX_PER_CALL)],
+        transactions: Annotated[list[NewTransaction], Field(min_length=1, max_length=MAX_PER_CALL)],
     ) -> list[SavedTransaction]:
         """
         Add up to 50 transactions the user tells you about (a cash payment, a missed card
         payment). For a bank statement or longer history use the import tools instead: they
         skip duplicates and can be undone as one import.
+
+        Put who was paid in `merchant` (short, reusing a name from list_merchants) and keep
+        `notes` for the little that's left; see get_guide('merchants').
 
         Signed amounts: negative = money out. If any transaction is invalid, none are added.
         """
@@ -106,6 +131,7 @@ def register(mcp: MCPServer) -> None:
         with db_errors("add the transactions", user):
             client = get_db_client(user.access_token)
             owned = _owned(client)
+            book = load_merchant_book(client)
             _raise_problems(
                 row_problems(transactions, owned["accounts"], owned["categories"], owned["funds"], owned["tags"], datetime.date.today()),
                 "added",
@@ -119,6 +145,7 @@ def register(mcp: MCPServer) -> None:
                         TX.CATEGORY_ID.value: t.category_id,
                         TX.AMOUNT.value: float(t.amount.quantize(CENT)),
                         TX.DATE.value: t.date.isoformat(),
+                        TX.MERCHANT.value: resolve_merchant(book, t.merchant),
                         TX.NOTES.value: t.notes,
                         TX.SAVINGS_FUND_ID.value: t.savings_fund_id,
                     }
@@ -140,7 +167,11 @@ def register(mcp: MCPServer) -> None:
         amount: Annotated[Decimal | None, Field(description="Signed: negative = money out")] = None,
         account_id: str | None = None,
         category_id: int | None = None,
-        notes: Annotated[str | None, Field(max_length=500)] = None,
+        merchant: Annotated[
+            str | None,
+            Field(max_length=200, description="Who was paid, one short name (see list_merchants); '' removes it"),
+        ] = None,
+        notes: Annotated[str | None, Field(max_length=500, description="A few words; '' removes it")] = None,
         savings_fund_id: Annotated[str | None, Field(description="Move it into this savings fund")] = None,
         remove_savings_fund: Annotated[bool, Field(description="Take it out of its savings fund")] = False,
         tag_ids: Annotated[list[int] | None, Field(description="Replaces all its tags; [] removes them", max_length=10)] = None,
@@ -163,7 +194,7 @@ def register(mcp: MCPServer) -> None:
                 date=date or before[TX.DATE.value],
                 amount=amount if amount is not None else Decimal(str(before[TX.AMOUNT.value])),
                 category_id=category_id if category_id is not None else int(before[TX.CATEGORY_ID.value]),
-                notes=notes if notes is not None else before.get(TX.NOTES.value),
+                notes=(notes or None) if notes is not None else before.get(TX.NOTES.value),
                 savings_fund_id=None if remove_savings_fund else (savings_fund_id or before.get(TX.SAVINGS_FUND_ID.value)),
                 tag_ids=tag_ids,
             )
@@ -176,6 +207,12 @@ def register(mcp: MCPServer) -> None:
                                         owned["tags"], datetime.date.today())
             ]
             _raise_problems(problems, "changed")
+            # Shared parts must still fit the new amount, and a payment that settled them can't shrink.
+            with http_errors():
+                parts_plan = plan_shared_parts(
+                    client, None, amount=merged.amount, account_id=merged.account_id,
+                    category_id=merged.category_id, tx_date=merged.date, transaction_id=transaction_id,
+                )
 
             changes: dict[str, Any] = {}
             if date is not None:
@@ -186,8 +223,10 @@ def register(mcp: MCPServer) -> None:
                 changes[TX.ACCOUNT_ID.value] = account_id
             if category_id is not None:
                 changes[TX.CATEGORY_ID.value] = category_id
+            if merchant is not None:
+                changes[TX.MERCHANT.value] = resolve_merchant(load_merchant_book(client), merchant)
             if notes is not None:
-                changes[TX.NOTES.value] = notes
+                changes[TX.NOTES.value] = notes or None
             if savings_fund_id is not None or remove_savings_fund:
                 changes[TX.SAVINGS_FUND_ID.value] = merged.savings_fund_id
             if not changes and tag_ids is None:
@@ -196,6 +235,8 @@ def register(mcp: MCPServer) -> None:
             after = before
             if changes:
                 after = _rows(client.table("fct_transactions").update(changes).eq(TX.ID.value, transaction_id).execute().data)[0]
+                if parts_plan:
+                    save_shared_parts(client, parts_plan, transaction_id, user.user_id)
             if tag_ids is not None:
                 client.table("fct_transaction_tags").delete().eq(TRANSACTION_TAGS_COLUMNS.TRANSACTION_ID.value, transaction_id).execute()
                 _link_tags(client, user, transaction_id, tag_ids)

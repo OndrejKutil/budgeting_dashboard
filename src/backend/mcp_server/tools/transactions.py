@@ -8,6 +8,7 @@ the app's transactions page, so "which rows match" is decided in exactly one pla
 from collections import defaultdict
 from datetime import date
 from typing import Annotated, Any, Literal, cast
+from urllib.parse import quote
 
 from mcp.server.mcpserver import Context, MCPServer
 from postgrest.types import CountMethod
@@ -39,7 +40,14 @@ FundIds = Annotated[
     list[str] | None, Field(description="Only these savings funds (IDs from list_savings_funds)")
 ]
 TagIds = Annotated[list[int] | None, Field(description="Only transactions with any of these tags (IDs from list_tags)")]
-Text = Annotated[str | None, Field(description="Case-insensitive substring to look for in the notes/description")]
+Text = Annotated[
+    str | None,
+    Field(description="Case-insensitive substring to look for in the merchant or the notes"),
+]
+Merchants = Annotated[
+    list[str] | None,
+    Field(description="Only these merchants, exact names as list_merchants shows them (e.g. ['Billa'])"),
+]
 MinAmount = Annotated[
     float | None,
     Field(description="Minimum signed amount in the account's currency (expenses are negative)"),
@@ -65,6 +73,7 @@ def _build_query(
     text: str | None,
     min_amount: float | None,
     max_amount: float | None,
+    merchants: list[str] | None = None,
 ):
     """A filtered fct_transactions query with category, account, fund and tag names embedded."""
     # `!inner` turns an embed into an inner join, which is what lets apply_common_filters
@@ -86,6 +95,9 @@ def _build_query(
     def csv(values: list[Any] | None) -> str | None:
         return ",".join(str(getattr(v, "value", v)) for v in values) if values else None
 
+    # Names may contain a comma, so each one is percent-encoded before joining (the filter decodes them).
+    merchant_csv = ",".join(quote(name, safe="") for name in merchants) if merchants else None
+
     return apply_common_filters(
         query,
         start_date=start_date,
@@ -98,11 +110,18 @@ def _build_query(
         max_amount=max_amount,
         search=text,
         tag_id=csv(tag_ids),
+        merchant=merchant_csv,
     )
 
 
 def _embedded(row: dict[str, Any], table: str) -> dict[str, Any]:
     return row.get(table) or {}
+
+
+def _counted(row: dict[str, Any]) -> float:
+    """The user's own part of a transaction (amount less what others owe); the amount if not shared."""
+    counted = row.get(TX.COUNTED_AMOUNT.value)
+    return float(counted if counted is not None else row[TX.AMOUNT.value])
 
 
 def _tag_names(row: dict[str, Any]) -> list[str]:
@@ -122,7 +141,11 @@ class Transaction(BaseModel):
     date: date
     amount: float = Field(description="Signed amount in the account's currency: negative = money out")
     currency: str | None = Field(description="The account's currency")
-    notes: str | None = Field(description="Description / merchant text")
+    merchant: str | None = Field(description="Who was paid (or who paid); null when none was filled in")
+    notes: str | None = Field(description="Free text about this one transaction, apart from the merchant")
+    counted_amount: float = Field(
+        description="The user's own part: amount adjusted for shared costs. Equals amount when nothing is shared"
+    )
     category: str | None
     category_type: CategoryType | None
     account: str | None
@@ -156,7 +179,9 @@ class TransactionSummary(BaseModel):
     )
 
 
-GroupBy = Literal["none", "category", "category_type", "spending_type", "account", "savings_fund", "tag", "month"]
+GroupBy = Literal[
+    "none", "category", "category_type", "spending_type", "account", "savings_fund", "tag", "month", "merchant"
+]
 
 
 # ================================================================================================
@@ -176,6 +201,7 @@ def register(mcp: MCPServer) -> None:
         savings_fund_ids: FundIds = None,
         tag_ids: TagIds = None,
         text: Text = None,
+        merchants: Merchants = None,
         min_amount: MinAmount = None,
         max_amount: MaxAmount = None,
         sort: Annotated[
@@ -185,7 +211,7 @@ def register(mcp: MCPServer) -> None:
         limit: Annotated[int, Field(ge=1, le=200, description="Maximum transactions to return")] = 50,
     ) -> TransactionSearchResult:
         """
-        Find individual transactions matching filters, e.g. "what did I spend at Lidl in May",
+        Find individual transactions matching filters, e.g. "what did I spend at Billa in May",
         "my 10 biggest expenses this year", or "transactions tagged Vacation".
 
         All filters are optional and combine with AND; list filters match any of their values.
@@ -199,12 +225,12 @@ def register(mcp: MCPServer) -> None:
         with db_errors("search transactions", user):
             query = _build_query(
                 user.access_token,
-                [TX.ID.value, TX.DATE.value, TX.AMOUNT.value, TX.NOTES.value],
+                [TX.ID.value, TX.DATE.value, TX.AMOUNT.value, TX.COUNTED_AMOUNT.value, TX.MERCHANT.value, TX.NOTES.value],
                 count=True,
                 start_date=start_date, end_date=end_date, category_ids=category_ids,
                 category_types=category_types, account_ids=account_ids,
                 savings_fund_ids=savings_fund_ids, tag_ids=tag_ids, text=text,
-                min_amount=min_amount, max_amount=max_amount,
+                min_amount=min_amount, max_amount=max_amount, merchants=merchants,
             )
             if sort in ("newest", "oldest"):
                 descending = sort == "newest"
@@ -223,7 +249,9 @@ def register(mcp: MCPServer) -> None:
                 id=str(row[TX.ID.value]),
                 date=row[TX.DATE.value],
                 amount=float(row[TX.AMOUNT.value]),
+                counted_amount=_counted(row),
                 currency=account.get("currency"),
+                merchant=row.get(TX.MERCHANT.value),
                 notes=row.get(TX.NOTES.value),
                 category=category.get("category_name"),
                 category_type=category.get("type"),
@@ -254,15 +282,19 @@ def register(mcp: MCPServer) -> None:
         savings_fund_ids: FundIds = None,
         tag_ids: TagIds = None,
         text: Text = None,
+        merchants: Merchants = None,
         min_amount: MinAmount = None,
         max_amount: MaxAmount = None,
         currency: Currency = DEFAULT_CURRENCY,
     ) -> TransactionSummary:
         """
         Total up ALL transactions matching the filters, converted into one currency, optionally
-        broken down by category, category type, spending type, account, savings fund, tag or
-        month. Use this for any "how much" question: spending in a period, income by month,
-        what a category costs, a trend over time.
+        broken down by category, category type, spending type, account, savings fund, tag,
+        merchant or month. Use this for any "how much" question: spending in a period, income
+        by month, what a category costs, what a merchant costs, a trend over time.
+
+        Amounts are the user's OWN part: when a cost was shared with someone, only the user's
+        share counts (as in the app's analytics), so a 900 dinner split in two counts 450.
 
         Amounts are signed: expenses are negative, income positive. Pass category_types=['expense']
         for spending only; without a type filter, transfers between the user's own accounts
@@ -274,12 +306,12 @@ def register(mcp: MCPServer) -> None:
         with db_errors("summarize transactions", user):
             query = _build_query(
                 user.access_token,
-                [TX.ID.value, TX.DATE.value, TX.AMOUNT.value],
+                [TX.ID.value, TX.DATE.value, TX.AMOUNT.value, TX.COUNTED_AMOUNT.value, TX.MERCHANT.value],
                 count=False,
                 start_date=start_date, end_date=end_date, category_ids=category_ids,
                 category_types=category_types, account_ids=account_ids,
                 savings_fund_ids=savings_fund_ids, tag_ids=tag_ids, text=text,
-                min_amount=min_amount, max_amount=max_amount,
+                min_amount=min_amount, max_amount=max_amount, merchants=merchants,
             )
             # Every matching row, paged past the 1000-row cap; id order keeps pages disjoint.
             rows = fetch_all_pages(query.order(TX.ID.value))
@@ -303,12 +335,14 @@ def register(mcp: MCPServer) -> None:
                     return _tag_names(row) or ["(no tag)"]
                 case "month":
                     return [str(row[TX.DATE.value])[:7]]
+                case "merchant":
+                    return [row.get(TX.MERCHANT.value) or "(no merchant)"]
 
         inflow = outflow = 0.0
         groups: dict[str, dict[str, float]] = defaultdict(lambda: {"inflow": 0.0, "outflow": 0.0, "count": 0})
         for row in rows:
             account_currency = _embedded(row, "dim_accounts").get("currency") or currency
-            amount = float(row[TX.AMOUNT.value]) * get_rate(account_currency, currency)
+            amount = _counted(row) * get_rate(account_currency, currency)
             side = "inflow" if amount > 0 else "outflow"
             if amount > 0:
                 inflow += amount

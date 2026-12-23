@@ -181,8 +181,27 @@ def test_search_flattens_rows_and_reports_truncation(fake):
     first = out["transactions"][0]
     assert first == {
         "id": "1", "date": "2026-01-05", "amount": -100.0, "currency": "CZK", "notes": "note 1",
-        "category": "Food", "category_type": "expense", "account": "Main", "savings_fund": None, "tags": [],
+        "merchant": None, "counted_amount": -100.0, "category": "Food", "category_type": "expense", "account": "Main", "savings_fund": None, "tags": [],
     }
+
+
+def test_search_shows_merchant_and_own_part_of_a_shared_cost(fake):
+    shared = {**tx(1, "2026-03-01", -900, category="Eating out"), "merchant": "Restaurant", "counted_amount": -450.0}
+    fake({"fct_transactions": [shared]})
+    found = structured(call("search_transactions", {"merchants": ["Restaurant"]}))["transactions"][0]
+    assert (found["merchant"], found["amount"], found["counted_amount"]) == ("Restaurant", -900.0, -450.0)
+
+
+def test_summary_counts_the_own_part_and_groups_by_merchant(fake):
+    rows = [
+        {**tx(1, "2026-03-01", -900, category="Eating out"), "merchant": "Restaurant", "counted_amount": -450.0},
+        {**tx(2, "2026-03-02", -100), "merchant": None, "counted_amount": -100.0},
+        tx(3, "2026-03-03", -50),  # an older row without counted_amount counts its amount
+    ]
+    fake({"fct_transactions": rows})
+    out = structured(call("summarize_transactions", {"group_by": "merchant"}))
+    assert out["total"] == -600.0
+    assert {g["key"]: g["total"] for g in out["groups"]} == {"Restaurant": -450.0, "(no merchant)": -150.0}
 
 
 def test_search_limit_is_bounded(fake):
@@ -287,14 +306,16 @@ def test_net_worth_rejects_reversed_window(fake):
 WRITE_TOOLS = {
     "create_account", "create_category", "create_savings_fund", "create_tag", "create_transactions",
     "create_recurring", "start_import", "add_import_rows", "finish_import",
+    "add_debt", "record_payment", "add_holding", "add_holding_purchases",
 }
 EDIT_TOOLS = {
     "update_transaction", "update_account", "update_category", "update_savings_fund", "update_tag",
-    "update_recurring", "set_budget",
+    "update_recurring", "set_budget", "set_shared_parts", "set_holding_price", "set_holding_targets",
+    "rename_merchant_everywhere", "sort_notes",
 }
 DESTRUCTIVE_TOOLS = {
     "delete_transactions", "delete_account", "delete_category", "delete_savings_fund", "delete_tag",
-    "delete_recurring", "delete_budget", "undo_import",
+    "delete_recurring", "delete_budget", "undo_import", "delete_debt", "undo_payment", "delete_holding",
 }
 
 
@@ -320,6 +341,9 @@ def test_prompts_are_offered():
 
 
 def test_guide_covers_every_topic():
-    for topic in ("overview", "categories", "funds", "transfers", "balances", "budgets", "import"):
+    for topic in (
+        "overview", "categories", "merchants", "funds", "transfers", "balances", "budgets",
+        "shared_costs", "investments", "import",
+    ):
         text = call_text("get_guide", {"topic": topic})
         assert len(text) > 100, topic
