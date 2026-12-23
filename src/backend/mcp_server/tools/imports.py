@@ -13,8 +13,8 @@ counts and totals must match, and nothing is visible in balances before finish_i
 import datetime
 import logging
 from collections import Counter
-from decimal import Decimal
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 
 from mcp.server.mcpserver import Context, MCPServer
