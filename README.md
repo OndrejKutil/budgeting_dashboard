@@ -5,6 +5,20 @@
 
 [![Live Demo](https://img.shields.io/badge/Live%20App-Click%20Here-brightgreen?style=for-the-badge)](https://budget.ondrejkutil.com)
 
+A personal finance app: transactions, budgets, savings funds, investments and shared costs in one place, with monthly and yearly analytics.
+
+![Overview page](./docs/img/overview.png)
+
+| Monthly analytics | Investments |
+|---|---|
+| ![Monthly analytics page](./docs/img/monthly-analytics.png) | ![Investments performance page](./docs/img/investments.png) |
+
+**AI connector (MCP):** ask Claude or ChatGPT about your own budget.
+
+<img src="./docs/img/ai-connector.png" alt="Example conversation with the AI connector" width="560">
+
+*Screenshots use sample data.*
+
 ## Tech Stack
 
 ### **Frontend**
@@ -92,21 +106,11 @@ budgeting_dashboard/
 - Live API reference: Swagger at `/docs`, ReDoc at `/redoc` on the running backend.
 - **Changelog** — [`src/frontend/src/content/changelog.ts`](./src/frontend/src/content/changelog.ts), shown in the app at `/changelog` (What's new). A PR that changes what users see adds its bullets there. `node src/frontend/scripts/release-notes.mjs <version>` prints a release as Markdown for the GitHub Release.
 
-### **Real-World Application**
+## Also included
 
-- **Problem Solving** - Addresses genuine personal finance management needs with intuitive design
-- **Production Ready** - Live deployed application with proper error handling and environment configuration
-- **CI/CD Pipeline** - Automated testing and deployment pipeline
-- **OAuth Authentication** - Secure user authentication with GitHub
+- **OAuth Authentication** - Sign in with GitHub
 - **AI Voice Transaction Ingestion** - An n8n workflow uses Groq for transcription and GPT-4o for transaction logic, fetches user context, and automatically categorizes and creates transactions in the database from phone/watch voice input
-
-### **Modern Development Practices**
-
-- **RESTful API Design** - Well-structured endpoints following REST principles with Pydantic validation
-- **Data Visualization** - Interactive charts and analytics using modern visualization libraries
-
-This application showcases the ability to **transform complex financial requirements into an elegant, user-friendly solution** while maintaining high standards for security, performance, and code quality.
 
 ## License
 
-This project is licensed under the **MIT License** - see the [LICENSE](./LICENSE) file for details.
+This project is licensed under the **MIT License** - see the [LICENSE](./LICENSE.md) file for details.
