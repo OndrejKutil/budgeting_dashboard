@@ -485,11 +485,13 @@ function merchant(params) {
   return ok({
     data: {
       name, year: TY, usual_category: catById.get(rows[0]?.category_id_fk)?.category_name ?? null,
-      spent: spent(year), share_of_spending: round((spent(year) / expenses) * 100, 1),
-      purchases: year.length, purchases_per_month: round(year.length / TM, 2),
-      average_purchase: average(year), average_purchase_last_year: average(of(TY - 1)),
-      months: Array.from({ length: TM }, (_, i) => ({ month: i + 1, amount: spent(year.filter((t) => inMonth(t, TY, i + 1))) })),
-      latest: rows.slice(0, 4),
+      spent: year.length ? {
+        total: spent(year), share: round((spent(year) / expenses) * 100, 1), count: year.length,
+        per_month: round(year.length / TM, 2), average: average(year), average_last_year: average(of(TY - 1)),
+      } : null,
+      received: null, invested: null, net: null,
+      months: Array.from({ length: TM }, (_, i) => ({ month: i + 1, spent: spent(year.filter((t) => inMonth(t, TY, i + 1))), received: 0, invested: 0 })),
+      latest: rows.slice(0, 4).map((transaction) => ({ kind: 'spent', transaction })),
       aliases: name === 'Billa' ? ['BILLA PRAHA 6', 'Billa Prague 6, Prague'] : [],
     },
     base_currency: 'CZK',
