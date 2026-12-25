@@ -721,25 +721,41 @@ class MerchantsResponse(BaseModel):
 
 class MerchantMonth(BaseModel):
     month: int = Field(..., ge=1, le=12)
-    amount: float = Field(..., description="Spent that month, in the display currency")
+    spent: float = Field(..., description="Spent that month, in the display currency")
+    received: float = Field(..., description="Received that month")
+    invested: float = Field(..., description="Put into investing or saving that month")
+
+
+class MerchantKindFigures(BaseModel):
+    """One kind of money (spent, received or invested) at one merchant, for the page's year."""
+    total: float
+    share: float | None = Field(None, description="Percent of all money of this kind in the year, 0-100")
+    count: int = Field(..., description="Purchases, payments or transfers; refunds and withdrawals are not counted")
+    per_month: float
+    average: float | None
+    average_last_year: float | None
+
+
+class MerchantLatest(BaseModel):
+    kind: str = Field(..., description="spent, received or invested")
+    transaction: TransactionData
 
 
 class MerchantDetailData(BaseModel):
     """
     One merchant's page. Amounts are the user's own part (counted_amount) in base_currency; refunds
-    lower them. `year` is the current year, or the last one with a purchase.
+    lower what was spent. `year` is the current year, or the last one with activity. A kind the
+    merchant has no transactions of in the year is null.
     """
     name: str
     year: int
     usual_category: str | None = Field(None, description="Category most purchases are filed under")
-    spent: float
-    share_of_spending: float | None = Field(None, description="Percent of all spending in the year, 0-100")
-    purchases: int
-    purchases_per_month: float
-    average_purchase: float | None
-    average_purchase_last_year: float | None
+    spent: MerchantKindFigures | None
+    received: MerchantKindFigures | None
+    invested: MerchantKindFigures | None
+    net: float | None = Field(None, description="Received minus spent; only when the merchant has both")
     months: list[MerchantMonth] = Field(..., description="January to the current month (December for a past year)")
-    latest: list[TransactionData] = Field(..., description="The latest purchases, newest first")
+    latest: list[MerchantLatest] = Field(..., description="The latest transactions of any kind, newest first")
     aliases: list[str]
 
 
