@@ -14,40 +14,64 @@ function plainAmount(amount: number, currency: string): string {
     .join('');
 }
 
+export interface BarSeries {
+  key: string;
+  /** Tailwind background class of the bars. */
+  className: string;
+  /** Names the series in the bars' tooltips. */
+  label: string;
+}
+
 interface MonthBarsProps {
-  months: { month: number; amount: number }[];
+  months: ({ month: number } & Record<string, number>)[];
+  /** One series gets an amount over each bar; several get side-by-side bars with the amounts in tooltips. */
+  series: BarSeries[];
   currency: string;
   /** The month still running (1-12), drawn in amber; null in a past year. */
   currentMonth: number | null;
   ariaLabel: string;
 }
 
-/** One bar per month with its amount above it. */
-export function MonthBars({ months, currency, currentMonth, ariaLabel }: MonthBarsProps) {
+/** One bar per month (per series) with its amount above it. */
+export function MonthBars({ months, series, currency, currentMonth, ariaLabel }: MonthBarsProps) {
   const { formatMonth, formatNumber } = useUser();
-  const highest = Math.max(1, ...months.map((m) => m.amount));
+  const highest = Math.max(1, ...months.flatMap((m) => series.map((s) => m[s.key])));
+  const single = series.length === 1;
   return (
     <ul aria-label={ariaLabel} className="flex h-[13.25rem] items-end gap-1 sm:gap-2.5">
-      {months.map(({ month, amount }) => (
-        <li key={month} className="flex min-w-0 flex-1 flex-col items-center gap-2 text-[0.625rem] sm:text-[0.8125rem]">
-          <SensitiveValue className="order-1 whitespace-nowrap">
-            <span className="hidden sm:inline">{plainAmount(amount, currency)}</span>
-            {/* Twelve amounts of five digits don't fit across a phone. */}
-            <span className="sm:hidden">
-              {Math.abs(amount) < 10000 ? plainAmount(amount, currency) : formatNumber(amount, { notation: 'compact', maximumFractionDigits: 0 })}
-            </span>
-          </SensitiveValue>
-          <span
-            aria-hidden="true"
-            className={cn(
-              'order-2 w-full max-w-14 rounded-t-[0.3125rem]',
-              month === currentMonth ? 'bg-primary' : 'bg-foreground/35',
+      {months.map((entry) => {
+        const { month } = entry;
+        const amount = entry[series[0].key];
+        return (
+          <li key={month} className="flex min-w-0 flex-1 flex-col items-center gap-2 text-[0.625rem] sm:text-[0.8125rem]">
+            {single && (
+              <SensitiveValue className="order-1 whitespace-nowrap">
+                <span className="hidden sm:inline">{plainAmount(amount, currency)}</span>
+                {/* Twelve amounts of five digits don't fit across a phone. */}
+                <span className="sm:hidden">
+                  {Math.abs(amount) < 10000 ? plainAmount(amount, currency) : formatNumber(amount, { notation: 'compact', maximumFractionDigits: 0 })}
+                </span>
+              </SensitiveValue>
             )}
-            style={{ height: `${(Math.max(0, amount) / highest) * MAX_BAR_REM}rem` }}
-          />
-          <span className="order-3 text-muted-foreground">{formatMonth(month - 1, 'short')}</span>
-        </li>
-      ))}
+            <div className="order-2 flex w-full items-end justify-center gap-0.5">
+              {series.map((s) => (
+                <span
+                  key={s.key}
+                  aria-hidden="true"
+                  title={single ? undefined : `${s.label}: ${plainAmount(entry[s.key], currency)}`}
+                  className={cn(
+                    'w-full rounded-t-[0.3125rem]',
+                    single ? 'max-w-14' : 'max-w-7',
+                    single && month === currentMonth ? 'bg-primary' : s.className,
+                  )}
+                  style={{ height: `${(Math.max(0, entry[s.key]) / highest) * MAX_BAR_REM}rem` }}
+                />
+              ))}
+            </div>
+            <span className="order-3 text-muted-foreground">{formatMonth(month - 1, 'short')}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

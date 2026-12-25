@@ -30,9 +30,10 @@ export interface Release {
 export const CHANGELOG: Release[] = [
   {
     version: '3.9.0',
-    date: '2026-12-23',
+    date: '2026-12-25',
     title: 'Claude catches up with the app',
     changes: [
+      { kind: 'improved', text: 'A merchant\'s page now works for income and investments too. It shows what you spent, received and invested there side by side, with a net when you have both.' },
       { kind: 'new', text: 'Claude can now fill in and search merchants, sort your old notes into merchants, and rename or merge them. It keeps notes to a few words instead of long sentences.' },
       { kind: 'new', text: 'Claude can see who owes you, split an expense with someone, note what you owe, and record or undo a payback.' },
       { kind: 'new', text: 'Claude can read your investments and how they did, and add or update holdings you keep outside Trading 212.' },

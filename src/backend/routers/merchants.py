@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from ..auth.auth import api_key_auth, get_current_user
 from ..data.database import get_db_client
-from ..helper.calculations.merchant_calc import is_purchase, merchant_figures
+from ..helper.calculations.merchant_calc import KINDS, kind_of, merchant_figures
 from ..helper.columns import COUNTED_AMOUNT_AS_AMOUNT, MERCHANT_ALIASES_COLUMNS, TRANSACTIONS_COLUMNS
 from ..helper.exchange_rates import get_rate
 from ..helper.merchant_notes import alias_from_note, suggest_merchants
@@ -24,6 +24,8 @@ from ..schemas.requests import RenameMerchantRequest, SortNotesRequest
 from ..schemas.responses import (
     MerchantDetailData,
     MerchantDetailResponse,
+    MerchantKindFigures,
+    MerchantLatest,
     MerchantMonth,
     MerchantsResponse,
     NoteSuggestionsResponse,
@@ -91,20 +93,33 @@ async def get_merchant(
         figures = merchant_figures(merchant_rows, today=today, base_currency=base_currency, get_rate=get_rate)
         year = figures["year"]
 
-        year_expenses = fetch_all_pages(
+        year_rows = fetch_all_pages(
             client.table("fct_transactions")
             .select(
                 f"{TRANSACTIONS_COLUMNS.ID.value},{COUNTED_AMOUNT_AS_AMOUNT},"
                 "dim_accounts(currency),dim_categories_users!inner(type)"
             )
-            .eq("dim_categories_users.type", "expense")
+            .in_("dim_categories_users.type", ["expense", "income", "investment", "saving"])
             .gte(TRANSACTIONS_COLUMNS.DATE.value, f"{year}-01-01")
             .lte(TRANSACTIONS_COLUMNS.DATE.value, f"{year}-12-31")
             .order(TRANSACTIONS_COLUMNS.ID.value)
         )
-        all_spent = -summarise_amounts(year_expenses, base_currency, get_rate)[0]
-        expense = figures.pop("expense")
-        share = round(expense / all_spent * 100, 1) if all_spent > 0 and expense > 0 else None
+        # Everyone's money of each kind in the year, to say how big a part this merchant is.
+        all_of_kind = {kind: 0.0 for kind in KINDS}
+        for row in year_rows:
+            kind = kind_of(row)
+            if kind is None:
+                continue
+            amount = summarise_amounts([row], base_currency, get_rate)[0]
+            all_of_kind[kind] += amount if kind == "received" else -amount
+
+        def kind_figures(kind: str) -> MerchantKindFigures | None:
+            f = figures["kinds"].get(kind)
+            if f is None:
+                return None
+            part, everything = f.pop("share_part"), all_of_kind[kind]
+            share = round(part / everything * 100, 1) if everything > 0 and part > 0 else None
+            return MerchantKindFigures(share=share, **f)
 
         aliases = fetch_all_pages(
             client.table("dim_merchant_aliases")
@@ -112,21 +127,19 @@ async def get_merchant(
             .eq(MERCHANT_ALIASES_COLUMNS.MERCHANT.value, name)
             .order(MERCHANT_ALIASES_COLUMNS.ALIAS_KEY.value)
         )
-        latest = [r for r in merchant_rows if is_purchase(r)][:LATEST_PURCHASES]
+        latest = [r for r in merchant_rows if kind_of(r) is not None][:LATEST_PURCHASES]
 
         return MerchantDetailResponse(
             data=MerchantDetailData(
                 name=name,
                 year=year,
                 usual_category=figures["usual_category"],
-                spent=figures["spent"],
-                share_of_spending=share,
-                purchases=figures["purchases"],
-                purchases_per_month=figures["purchases_per_month"],
-                average_purchase=figures["average_purchase"],
-                average_purchase_last_year=figures["average_purchase_last_year"],
+                spent=kind_figures("spent"),
+                received=kind_figures("received"),
+                invested=kind_figures("invested"),
+                net=figures["net"],
                 months=[MerchantMonth(**m) for m in figures["months"]],
-                latest=[TransactionData.model_validate(r) for r in latest],
+                latest=[MerchantLatest(kind=kind_of(r) or "spent", transaction=TransactionData.model_validate(r)) for r in latest],
                 aliases=[r[MERCHANT_ALIASES_COLUMNS.ALIAS.value] for r in aliases],
             ),
             base_currency=base_currency,
