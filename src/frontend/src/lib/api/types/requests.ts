@@ -219,6 +219,14 @@ export interface BudgetPlanRow {
  */
 export interface BudgetPlan {
     rows: BudgetPlanRow[];
+    /** One-off amounts for recurring payments. Left out, the month keeps the saved ones. */
+    fixed_overrides?: FixedOverride[];
+}
+
+export interface FixedOverride {
+    recurring_id: string;
+    occurrence_date: string;
+    amount: number;
 }
 
 // ================================================================================================

@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field, ValidationError
 
 from ...data.database import get_db_client
+from ...helper.calculations.budgets_calc import keep_fixed_overrides
 from ...helper.columns import (
     ACCOUNTS_COLUMNS,
     BUDGET_COLUMNS,
@@ -24,7 +25,7 @@ from ...helper.columns import (
     TAGS_COLUMNS,
 )
 from ...helper.imports import fetch_active_fund_ids
-from ...schemas.base import BudgetPlan, BudgetPlanRow
+from ...schemas.base import BudgetPlan, BudgetPlanRow, FixedOverride
 from ...schemas.requests import RecurringRequest
 from ..auth import get_mcp_user
 from ._common import DESTRUCTIVE, EDIT, WRITE, db_errors
@@ -196,6 +197,11 @@ def register(mcp: MCPServer) -> None:
         year: Annotated[int, Field(ge=2000, le=2100)],
         month: Annotated[int, Field(ge=1, le=12)],
         rows: Annotated[list[BudgetPlanRow], Field(min_length=1, max_length=200)],
+        fixed_overrides: Annotated[list[FixedOverride] | None, Field(
+            max_length=200,
+            description="One-off amounts for recurring payments, this month only. Omit to keep the saved ones; "
+                        "a list replaces them all",
+        )] = None,
     ) -> str:
         """
         Create or replace the budget for one month. Each row: group (income, expense, saving or
@@ -205,7 +211,7 @@ def register(mcp: MCPServer) -> None:
         the plan and get a yes first. See get_guide('budgets').
         """
         user = get_mcp_user(ctx)
-        plan = BudgetPlan(rows=rows)
+        plan = BudgetPlan(rows=rows, fixed_overrides=fixed_overrides)
         with db_errors("save the budget", user):
             client = get_db_client(user.access_token)
             categories = owned_ids(client, "dim_categories_users", CATEGORIES_COLUMNS.ID.value)
@@ -222,10 +228,12 @@ def register(mcp: MCPServer) -> None:
                 raise ToolError("Nothing was saved: " + "; ".join(problems[:10]) + ".")
 
             existing = _rows(
-                client.table("fct_budgets").select(BUDGET_COLUMNS.ID_PK.value)
+                client.table("fct_budgets")
+                .select(f"{BUDGET_COLUMNS.ID_PK.value},{BUDGET_COLUMNS.PLAN_JSON.value}")
                 .eq(BUDGET_COLUMNS.MONTH.value, month).eq(BUDGET_COLUMNS.YEAR.value, year).limit(1).execute().data
             )
             plan_json = plan.model_dump(mode="json")
+            keep_fixed_overrides(plan_json, existing[0].get(BUDGET_COLUMNS.PLAN_JSON.value) if existing else None)
             if existing:
                 (
                     client.table("fct_budgets")

@@ -29,6 +29,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.9.1',
+    date: '2026-12-26',
+    title: 'A clearer budget',
+    changes: [
+      { kind: 'new', text: 'Plan a different amount for a recurring payment or paycheck in one month only, with the pencil next to it. Claude can do it too.' },
+      { kind: 'improved', text: 'The budget’s totals are bigger and easier to read, and recurring payments are listed right away.' },
+    ],
+  },
+  {
     version: '3.9.0',
     date: '2026-12-25',
     title: 'Claude catches up with the app',

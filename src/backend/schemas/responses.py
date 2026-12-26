@@ -16,6 +16,7 @@ from .base import (
     ExpenseRowResponse,
     ExtractionData,
     FeatureFlagData,
+    FixedOverride,
     FixedRowResponse,
     ImportBatchData,
     IncomeRowResponse,
@@ -557,6 +558,9 @@ class BudgetResponse(BaseModel):
         default_factory=list,
         description="Recurring occurrences in the month (feature flag recurring_matching); their transactions "
                     "are left out of the plan rows' actuals and of unplanned_rows",
+    )
+    fixed_overrides: list[FixedOverride] = Field(
+        default_factory=list, description="One-off amounts saved in this month's budget"
     )
     success: bool = Field(..., description="Indicates if the request was successful")
     message: str = Field(..., description="Response message")
