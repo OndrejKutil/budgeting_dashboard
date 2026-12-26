@@ -999,22 +999,35 @@ export interface Merchant {
     aliases: string[];
 }
 
+export type MerchantKind = 'spent' | 'received' | 'invested';
+
+/** One kind of money at a merchant, for the page's year. Matches backend MerchantKindFigures. */
+export interface MerchantKindFigures {
+    total: number;
+    /** Percent of all money of this kind in the year; null when there is nothing to compare with. */
+    share: number | null;
+    /** Purchases, payments or transfers; refunds and withdrawals only lower the total. */
+    count: number;
+    per_month: number;
+    average: number | null;
+    average_last_year: number | null;
+}
+
 /** One merchant's page; amounts in the response's base_currency. Matches backend MerchantDetailData. */
 export interface MerchantDetail {
     name: string;
-    /** The year all figures are for: this one, or the last one with a purchase. */
+    /** The year all figures are for: this one, or the last one with activity. */
     year: number;
     usual_category: string | null;
-    spent: number;
-    /** Percent of all expenses in `year`; null when there is nothing to compare with. */
-    share_of_spending: number | null;
-    purchases: number;
-    purchases_per_month: number;
-    average_purchase: number | null;
-    average_purchase_last_year: number | null;
+    /** A kind the merchant has nothing of in `year` is null. */
+    spent: MerchantKindFigures | null;
+    received: MerchantKindFigures | null;
+    invested: MerchantKindFigures | null;
+    /** Received minus spent; only when the merchant has both. */
+    net: number | null;
     /** January up to the current month (all twelve for an earlier year). */
-    months: { month: number; amount: number }[];
-    latest: Transaction[];
+    months: { month: number; spent: number; received: number; invested: number }[];
+    latest: { kind: MerchantKind; transaction: Transaction }[];
     aliases: string[];
 }
 

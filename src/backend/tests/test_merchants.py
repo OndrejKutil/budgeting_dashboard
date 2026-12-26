@@ -106,22 +106,48 @@ def test_merchant_figures():
         _row("2026-04-01", -900, counted=-450, category="Eating out"),  # half is owed back
         _row("2026-05-01", -5000, type="exclude"),
     ])
-    assert (figures["year"], figures["usual_category"]) == (2026, "Groceries")
-    assert figures["spent"] == figures["expense"] == 200 + 250 - 50 + 450
-    assert (figures["purchases"], figures["purchases_per_month"]) == (3, 0.3)
-    assert (figures["average_purchase"], figures["average_purchase_last_year"]) == (283.33, 200.0)
-    assert [m["amount"] for m in figures["months"]] == [200, 0, 200, 450, 0, 0, 0, 0, 0, 0]
+    spent = figures["kinds"]["spent"]
+    assert (figures["year"], figures["usual_category"], list(figures["kinds"])) == (2026, "Groceries", ["spent"])
+    assert spent["total"] == spent["share_part"] == 200 + 250 - 50 + 450
+    assert (spent["count"], spent["per_month"]) == (3, 0.3)
+    assert (spent["average"], spent["average_last_year"]) == (283.33, 200.0)
+    assert [m["spent"] for m in figures["months"]] == [200, 0, 200, 450, 0, 0, 0, 0, 0, 0]
+    assert figures["net"] is None
 
 
 def test_a_merchant_not_visited_this_year_shows_its_last_year():
     figures = _figures([_row("2024-02-01", -120), _row("2024-12-01", -120)])
-    assert (figures["year"], figures["spent"], len(figures["months"])) == (2024, 240, 12)
-    assert figures["average_purchase_last_year"] is None
+    assert (figures["year"], figures["kinds"]["spent"]["total"], len(figures["months"])) == (2024, 240, 12)
+    assert figures["kinds"]["spent"]["average_last_year"] is None
 
 
-def test_a_merchant_without_purchases():
-    figures = _figures([_row("2026-02-01", 30000, type="income", category="Salary")])
-    assert (figures["spent"], figures["purchases"], figures["average_purchase"]) == (0, 0, None)
+def test_an_income_merchant_has_received_figures():
+    figures = _figures([
+        _row("2026-02-25", 30000, type="income", category="Salary"),
+        _row("2026-03-25", 32000, type="income", category="Salary"),
+    ])
+    assert list(figures["kinds"]) == ["received"]
+    assert (figures["kinds"]["received"]["total"], figures["kinds"]["received"]["count"]) == (62000, 2)
+    assert figures["kinds"]["received"]["average"] == 31000
+    assert [m["received"] for m in figures["months"]][:3] == [0, 30000, 32000]
+
+
+def test_a_merchant_with_income_and_expenses_gets_a_net_not_a_blend():
+    figures = _figures([
+        _row("2026-02-01", -640),
+        _row("2026-02-10", 1200, type="income", category="Paid back"),
+    ])
+    assert (figures["kinds"]["spent"]["total"], figures["kinds"]["received"]["total"], figures["net"]) == (640, 1200, 560)
+
+
+def test_investments_and_savings_are_not_spending():
+    figures = _figures([
+        _row("2026-02-01", -8000, type="investment", category="Investing"),
+        _row("2026-03-01", -2000, type="saving", category="Savings"),
+        _row("2026-04-01", 1000, type="investment", category="Investing"),  # a withdrawal
+    ])
+    assert list(figures["kinds"]) == ["invested"]
+    assert (figures["kinds"]["invested"]["total"], figures["kinds"]["invested"]["count"]) == (9000, 2)
     assert figures["usual_category"] is None
 
 

@@ -12,11 +12,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useUser } from '@/contexts/user-context';
 import { accountsApi, merchantsApi } from '@/lib/api/endpoints';
-import type { MerchantDetail } from '@/lib/api/types';
+import type { MerchantDetail, MerchantKind } from '@/lib/api/types';
 import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
 import { MonthBars } from './merchants/MonthBars';
+import { cn } from '@/lib/utils';
 import { RenameMerchantDialog } from './merchants/RenameMerchantDialog';
 import { currencySymbol, merchantUrl } from './transactions/helpers';
+
+const KINDS: MerchantKind[] = ['spent', 'received', 'invested'];
 
 function SectionTitle({ id, title, detail }: { id: string; title: string; detail?: ReactNode }) {
   return (
@@ -52,47 +55,86 @@ function MerchantSkeleton() {
   );
 }
 
+const KIND_TONE = { spent: undefined, received: 'positive', invested: undefined } as const;
+const KIND_BAR = { spent: 'bg-foreground/35', received: 'bg-success', invested: 'bg-[hsl(var(--chart-investment))]' } as const;
+const KIND_TEXT = { spent: 'text-destructive', received: 'text-success', invested: 'text-[hsl(var(--chart-investment))]' } as const;
+
+/** The kinds of money this merchant has in the page's year, in a fixed order. */
+function kindsOf(merchant: MerchantDetail): MerchantKind[] {
+  return KINDS.filter((kind) => merchant[kind] !== null);
+}
+
 function MerchantFigures({ merchant, currency }: { merchant: MerchantDetail; currency: string }) {
   const { t, formatNumber } = useUser();
-  const isThisYear = merchant.year === new Date().getFullYear();
-  const { share_of_spending: share, purchases_per_month: perMonth, average_purchase: average, average_purchase_last_year: before } = merchant;
+  const kinds = kindsOf(merchant);
+  const percent = (share: number) => formatNumber(share / 100, { style: 'percent', maximumFractionDigits: 1 });
+  const perMonth = (count: number, rate: number) => count > 0 && (
+    rate < 1 ? t('pages.merchants.perMonthLess') : t('pages.merchants.perMonth', { count: formatNumber(rate, { maximumFractionDigits: 0 }) })
+  );
+  const money = (value: number) => ({ value, parts: formatMoneyParts(value, currency) });
+  const shareNote = (kind: MerchantKind, share: number | null) => share !== null && t(
+    kind === 'spent' ? 'pages.merchants.shareOfSpending' : kind === 'received' ? 'pages.merchants.shareOfIncome' : 'pages.merchants.shareOfInvested',
+    { share: percent(share) },
+  );
+  const totalLabel = {
+    spent: t('pages.merchants.spentIn', { year: merchant.year }),
+    received: t('pages.merchants.receivedIn', { year: merchant.year }),
+    invested: t('pages.merchants.investedIn', { year: merchant.year }),
+  };
 
-  const metrics: Metric[] = [
-    {
-      key: 'spent',
-      label: t('pages.merchants.spentIn', { year: merchant.year }),
-      value: merchant.spent,
-      parts: formatMoneyParts(merchant.spent, currency),
-      note: share !== null && t('pages.merchants.shareOfSpending', {
-        share: formatNumber(share / 100, { style: 'percent', maximumFractionDigits: 1 }),
-      }),
-    },
-    {
-      key: 'purchases',
-      label: t('pages.merchants.purchases'),
-      value: merchant.purchases,
-      parts: [{ type: 'integer', value: formatNumber(merchant.purchases) }],
-      note: merchant.purchases > 0 && (
-        perMonth < 1
-          ? t('pages.merchants.perMonthLess')
-          : t('pages.merchants.perMonth', { count: formatNumber(perMonth, { maximumFractionDigits: 0 }) })
-      ),
-    },
-    {
-      key: 'average',
-      label: t('pages.merchants.averagePurchase'),
-      value: average ?? 0,
-      parts: average === null ? [{ type: 'literal', value: '–' }] : formatMoneyParts(average, currency),
-      note: before !== null && (
-        <SensitiveValue>
-          {isThisYear
-            ? t('pages.merchants.lastYear', { amount: formatMoneyWhole(before, currency) })
-            : t('pages.merchants.inYear', { amount: formatMoneyWhole(before, currency), year: merchant.year - 1 })}
-        </SensitiveValue>
-      ),
-    },
-  ];
-  return <MetricGrid metrics={metrics} size="lg" className="sm:grid-cols-3" formatAmount={(value) => formatMoneyWhole(value, currency)} />;
+  let metrics: Metric[];
+  if (kinds.length === 1) {
+    // One kind: its total, how often, and the average, like the page always had for spending.
+    const kind = kinds[0];
+    const f = merchant[kind]!;
+    const before = f.average_last_year;
+    const isThisYear = merchant.year === new Date().getFullYear();
+    metrics = [
+      { key: 'total', label: totalLabel[kind], ...money(f.total), tone: KIND_TONE[kind], note: shareNote(kind, f.share) },
+      {
+        key: 'count',
+        label: t(kind === 'spent' ? 'pages.merchants.purchases' : kind === 'received' ? 'pages.merchants.payments' : 'pages.merchants.transfers'),
+        value: f.count,
+        parts: [{ type: 'integer', value: formatNumber(f.count) }],
+        note: perMonth(f.count, f.per_month),
+      },
+      {
+        key: 'average',
+        label: t(kind === 'spent' ? 'pages.merchants.averagePurchase' : kind === 'received' ? 'pages.merchants.averagePayment' : 'pages.merchants.averageTransfer'),
+        value: f.average ?? 0,
+        parts: f.average === null ? [{ type: 'literal', value: '–' }] : formatMoneyParts(f.average, currency),
+        note: before !== null && (
+          <SensitiveValue>
+            {isThisYear
+              ? t('pages.merchants.lastYear', { amount: formatMoneyWhole(before, currency) })
+              : t('pages.merchants.inYear', { amount: formatMoneyWhole(before, currency), year: merchant.year - 1 })}
+          </SensitiveValue>
+        ),
+      },
+    ];
+  } else {
+    // Several kinds side by side, never added into one number; only received minus spent gets a Net.
+    metrics = kinds.map((kind) => {
+      const f = merchant[kind]!;
+      return {
+        key: kind,
+        label: totalLabel[kind],
+        ...money(f.total),
+        tone: KIND_TONE[kind],
+        note: shareNote(kind, f.share) || perMonth(f.count, f.per_month),
+      };
+    });
+    if (merchant.net !== null) {
+      metrics.push({
+        key: 'net',
+        label: t('pages.merchants.net'),
+        ...money(merchant.net),
+        note: t(merchant.net >= 0 ? 'pages.merchants.netReceived' : 'pages.merchants.netSpent'),
+      });
+    }
+  }
+  const columns = metrics.length >= 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : metrics.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3';
+  return <MetricGrid metrics={metrics} size="lg" className={columns} formatAmount={(value) => formatMoneyWhole(value, currency)} />;
 }
 
 function LatestPurchases({ merchant }: { merchant: MerchantDetail }) {
@@ -102,6 +144,7 @@ function LatestPurchases({ merchant }: { merchant: MerchantDetail }) {
     queryFn: async () => (await accountsApi.getAll()).data || [],
   });
   const thisYear = String(new Date().getFullYear());
+  const totalCount = KINDS.reduce((sum, kind) => sum + (merchant[kind]?.count ?? 0), 0);
 
   return (
     <section aria-labelledby="merchant-latest">
@@ -110,7 +153,7 @@ function LatestPurchases({ merchant }: { merchant: MerchantDetail }) {
         title={t('pages.merchants.latest')}
         detail={t('pages.merchants.latestCount', {
           shown: formatNumber(merchant.latest.length),
-          total: formatNumber(Math.max(merchant.purchases, merchant.latest.length)),
+          total: formatNumber(Math.max(totalCount, merchant.latest.length)),
         })}
       />
       <Table>
@@ -123,7 +166,7 @@ function LatestPurchases({ merchant }: { merchant: MerchantDetail }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {merchant.latest.map((purchase) => {
+          {merchant.latest.map(({ kind, transaction: purchase }) => {
             const account = accounts.find((a) => a.accounts_id_pk === purchase.account_id_fk);
             return (
               <TableRow key={purchase.id_pk}>
@@ -136,8 +179,10 @@ function LatestPurchases({ merchant }: { merchant: MerchantDetail }) {
                 </TableCell>
                 <TableCell>{purchase.notes}</TableCell>
                 <TableCell className="hidden text-muted-foreground sm:table-cell">{account?.account_name}</TableCell>
-                <TableCell className="whitespace-nowrap text-right tabular-nums text-destructive">
-                  <SensitiveValue>−{formatMoney(Math.abs(purchase.amount), account?.currency || 'CZK')}</SensitiveValue>
+                <TableCell className={cn('whitespace-nowrap text-right tabular-nums', KIND_TEXT[kind])}>
+                  <SensitiveValue>
+                    {purchase.amount < 0 ? '−' : '+'}{formatMoney(Math.abs(purchase.amount), account?.currency || 'CZK')}
+                  </SensitiveValue>
                 </TableCell>
               </TableRow>
             );
@@ -161,6 +206,7 @@ export default function MerchantPage() {
   });
 
   const now = new Date();
+  const barSeries = merchant ? kindsOf(merchant).map((kind) => ({ key: kind, className: KIND_BAR[kind], label: t(`pages.merchants.${kind}`) })) : [];
   return (
     <div>
       <BackLink to={TRANSACTIONS_PATH} label={t('nav.transactions')} />
@@ -203,6 +249,7 @@ export default function MerchantPage() {
             />
             <MonthBars
               months={merchant.months}
+              series={barSeries}
               currency={currency}
               currentMonth={merchant.year === now.getFullYear() ? now.getMonth() + 1 : null}
               ariaLabel={t('pages.merchants.byMonth')}
