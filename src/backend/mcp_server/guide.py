@@ -132,7 +132,12 @@ unless they ask: it would change their existing balance.""",
 A budget is a plan for one month: amounts per category, grouped into income, expenses (by
 spending type), savings and investments. get_budget(year, month) shows plan vs actual.
 Remaining = income - expenses - savings - investments. Transfer and exclude categories never
-count towards a budget. set_budget and delete_budget change a month's plan; ask the user first.""",
+count towards a budget. set_budget and delete_budget change a month's plan; ask the user first.
+Recurring payments are planned automatically (fixed_rows). When one differs for a single month (a
+shorter month's salary), pass fixed_overrides to set_budget with its recurring_id, occurrence_date
+and amount from fixed_rows. Don't edit the recurring payment or add a correcting row. A row with
+usual_amount already has a one-off amount. Passing fixed_overrides replaces all of the month's, so
+include the ones to keep; omit it to keep them all.""",
 
     "shared_costs": """\
 Sharing a cost means someone else owes the user a part of an expense, or the user owes someone.

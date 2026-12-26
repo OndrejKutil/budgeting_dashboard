@@ -884,6 +884,9 @@ class FixedRowResponse(BaseModel):
     actual_amount: Decimal | None = Field(None, description="The linked transaction's amount (positive), if linked")
     status: Literal["done", "due", "upcoming"] = Field(..., description="Linked, past its date/window, or still ahead")
     approximate: bool = Field(False, description="The planned amount is an estimate")
+    usual_amount: Decimal | None = Field(
+        None, description="The template's amount, only when a one-off amount replaces it in planned_amount"
+    )
 
 
 class UnplannedRowResponse(BaseModel):
@@ -917,9 +920,19 @@ class BudgetPlanRow(BaseModel):
                 data['category_ids'] = [cat_id]
         return data
 
+class FixedOverride(BaseModel):
+    """A one-off amount for one recurring occurrence, in this month's budget only"""
+    recurring_id: str = Field(..., description="The recurring payment")
+    occurrence_date: Date = Field(..., description="Which of its occurrences")
+    amount: Decimal = Field(..., ge=0, description="Planned amount this time (positive)")
+
+
 class BudgetPlan(BaseModel):
     """Schema for the entire budget plan JSON structure"""
     rows: list[BudgetPlanRow] = Field(..., description="List of budget plan rows")
+    fixed_overrides: list[FixedOverride] | None = Field(
+        None, description="One-off amounts for recurring payments. Left out of a save, the month keeps the ones it has"
+    )
 
 
 # ================================================================================================

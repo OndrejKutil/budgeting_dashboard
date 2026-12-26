@@ -1,3 +1,4 @@
+import type { FixedOverride } from './requests';
 /**
  * API Response Types
  * Wrapper interfaces for API responses.
@@ -325,6 +326,8 @@ export interface FixedRowResponse {
     /** done: linked to a transaction; due: its date or window has passed; upcoming: still ahead. */
     status: 'done' | 'due' | 'upcoming';
     approximate: boolean;
+    /** The template's amount, only when a one-off amount replaces it in planned_amount. */
+    usual_amount?: number | null;
 }
 
 export interface BudgetResponse {
@@ -336,6 +339,7 @@ export interface BudgetResponse {
     unplanned_rows?: UnplannedRowResponse[];
     /** With recurring matching on; their transactions are left out of the rows' actuals. */
     fixed_rows?: FixedRowResponse[];
+    fixed_overrides?: FixedOverride[];
     success: boolean;
     message: string;
 }

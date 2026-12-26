@@ -1,4 +1,4 @@
-import type { BudgetPlan, BudgetPlanRow } from '@/lib/api/types/requests';
+import type { BudgetPlan, BudgetPlanRow, FixedOverride } from '@/lib/api/types/requests';
 import type { BudgetResponse, BudgetRowResponse, FixedRowResponse, UnplannedRowResponse } from '@/lib/api/types/responses';
 import { formatMoney, formatMoneyWhole } from '@/lib/currency';
 
@@ -111,7 +111,7 @@ export interface BuiltPlan {
  * skipped silently so they don't block saving; any other invalid row blocks the whole save,
  * because dropping it would delete a previously saved line from the server.
  */
-export const buildPlan = (rows: RowsByGroup): BuiltPlan => {
+export const buildPlan = (rows: RowsByGroup, fixedOverrides?: FixedOverride[]): BuiltPlan => {
     const out: BudgetPlanRow[] = [];
     const sentIds: Record<BudgetGroup, string[]> = { income: [], expense: [], saving: [], investment: [] };
     let invalidCount = 0;
@@ -133,7 +133,7 @@ export const buildPlan = (rows: RowsByGroup): BuiltPlan => {
         }
     }
 
-    const plan = { rows: out };
+    const plan: BudgetPlan = { rows: out, fixed_overrides: fixedOverrides };
     return { plan, json: JSON.stringify(plan), sentIds, invalidCount };
 };
 
@@ -247,6 +247,8 @@ export interface FixedRow {
     name: string;
     date: string;
     planned: number;
+    /** The recurring payment's own amount, when a one-off amount replaces it this month. */
+    usual: number | null;
     actual: number | null;
     status: FixedRowResponse['status'];
     approximate: boolean;
@@ -261,13 +263,54 @@ export const fixedFromResponse = (bd: BudgetResponse | undefined): RowsOf<FixedR
             recurringId: f.recurring_id,
             name: f.name,
             date: f.occurrence_date,
-            planned: toNumber(f.planned_amount) ?? 0,
+            // The recurring payment's own amount; applyFixedOverrides puts one-off amounts on top.
+            planned: toNumber(f.usual_amount) ?? toNumber(f.planned_amount) ?? 0,
+            usual: null,
             actual: toNumber(f.actual_amount),
             status: f.status,
             approximate: f.approximate,
         });
     }
     return out;
+};
+
+export const overridesFromResponse = (bd: BudgetResponse): FixedOverride[] =>
+    (bd.fixed_overrides ?? []).map(o => ({ ...o, amount: Number(o.amount) }));
+
+/**
+ * Same rule as the backend: an override belongs to its occurrence; if the recurring payment's
+ * day was changed since, it still applies when the month has only one occurrence of it.
+ */
+const overrideFor = (f: FixedRow, all: FixedRow[], overrides: FixedOverride[]) => {
+    const mine = overrides.filter(o => o.recurring_id === f.recurringId);
+    return mine.find(o => o.occurrence_date === f.date)
+        ?? (all.filter(x => x.recurringId === f.recurringId).length === 1 ? mine[mine.length - 1] : undefined);
+};
+
+export const applyFixedOverrides = (fixed: RowsOf<FixedRow>, overrides: FixedOverride[]): RowsOf<FixedRow> => {
+    const all = BUDGET_GROUPS.flatMap(g => fixed[g]);
+    const out = {} as RowsOf<FixedRow>;
+    for (const g of BUDGET_GROUPS) {
+        out[g] = fixed[g].map(f => {
+            const o = overrideFor(f, all, overrides);
+            return o ? { ...f, planned: o.amount, usual: f.planned } : f;
+        });
+    }
+    return out;
+};
+
+/**
+ * The overrides with this occurrence set to `amount`; null (or the usual amount) removes it.
+ * `all` is the month's occurrences, needed to find an override saved under an older date.
+ */
+export const setFixedOverride = (
+    overrides: FixedOverride[], f: FixedRow, all: FixedRow[], amount: number | null,
+): FixedOverride[] => {
+    const old = overrideFor(f, all, overrides);
+    const rest = overrides.filter(o => o !== old);
+    const usual = f.usual ?? f.planned;
+    if (amount == null || Math.abs(amount - usual) < 0.005) return rest;
+    return [...rest, { recurring_id: f.recurringId, occurrence_date: f.date, amount }];
 };
 
 export const fixedPlanned = (rows: FixedRow[]) => rows.reduce((sum, f) => sum + f.planned, 0);

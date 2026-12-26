@@ -11,7 +11,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Check, ChevronRight, GripVertical, Plus, Repeat, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, GripVertical, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -36,6 +36,7 @@ import {
     type UnplannedRow,
 } from './budget-rows';
 import { pluralKey } from '@/lib/i18n/plural';
+import { interpolate } from '@/components/data/interpolate';
 
 export type RowPatch = Partial<Pick<LocalBudgetRow, 'name' | 'amount' | 'include_in_total' | 'category_ids' | 'tags' | 'fund_ids'>>;
 
@@ -60,6 +61,8 @@ interface SectionProps {
     onRemove: (id: string) => void;
     onReorder: (rows: LocalBudgetRow[]) => void;
     onAddUnplanned: (item: UnplannedRow) => void;
+    /** Set a recurring occurrence's amount for this month only; null goes back to the usual one. */
+    onFixedAmount: (item: FixedRow, amount: number | null) => void;
 }
 
 // Desktop column template, shared by the column header, section rows and item rows so they line up.
@@ -78,7 +81,7 @@ const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, () => window.m
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 const includedTotal = (rows: LocalBudgetRow[], pick: (r: LocalBudgetRow) => number | null) =>
-    rows.filter(r => r.include_in_total).reduce((sum, r) => sum + (pick(r) ?? 0), 0);
+    rows.filter(r => r.include_in_total && !isRowInvalid(r)).reduce((sum, r) => sum + (pick(r) ?? 0), 0);
 
 /** Column labels, drawn once above the sections (desktop only). */
 export function BudgetColumnHeader() {
@@ -119,7 +122,7 @@ export function BudgetSection(props: SectionProps) {
     const tracked = rows.filter(r => r.include_in_total && r.actual != null);
     // The group's actual is everything that happened in it: tracked rows plus what no row covers.
     const unplannedTotal = unplanned.reduce((sum, u) => sum + u.actual, 0);
-    const actual = includedTotal(tracked, r => r.actual) + unplannedTotal + fixedActual(fixed);
+    const actual = tracked.reduce((sum, r) => sum + (r.actual ?? 0), 0) + unplannedTotal + fixedActual(fixed);
     const hasActual = tracked.length > 0 || unplanned.length > 0 || fixed.some(f => f.actual != null);
     const trackedPlanned = includedTotal(tracked, r => parseAmount(r.amount) || 0) + fixedPlanned(fixed);
     const pctOfIncome = totalIncome > 0 ? planned / totalIncome : 0;
@@ -185,7 +188,7 @@ export function BudgetSection(props: SectionProps) {
             </div>
 
             <CollapsibleContent>
-                {fixed.length > 0 && <FixedGroup items={fixed} group={group} />}
+                {fixed.length > 0 && <FixedGroup items={fixed} group={group} onAmount={props.onFixedAmount} />}
                 {rows.length === 0 ? (
                     <div className="flex flex-wrap items-baseline gap-x-3 py-2.5 text-[0.84375rem] text-muted-foreground lg:pl-8">
                         <span>{t('pages.budgetMaker.noItems')}</span>
@@ -241,6 +244,7 @@ function SortableRow({ row, group, categories, tags, funds, onUpdate, onRemove, 
     const invalid = isRowInvalid(row);
     const nameInvalid = invalid && row.name.trim() === '';
     const amountInvalid = invalid && !nameInvalid;
+    const negative = parseAmount(row.amount) < 0;
 
     const handle = (
         <button
@@ -356,6 +360,9 @@ function SortableRow({ row, group, categories, tags, funds, onUpdate, onRemove, 
                     {t('metrics.includeInTotal')}
                 </label>
             </div>
+            )}
+            {negative && (
+                <p className="pb-1.5 pl-7 text-[0.8125rem] text-destructive lg:pl-8">{t('pages.budgetMaker.negativeAmount')}</p>
             )}
         </div>
     );
@@ -530,14 +537,59 @@ function UnplannedList({ items, onAdd }: { items: UnplannedRow[]; onAdd: (item: 
 }
 
 /**
- * "Fixed (from Recurring)": this month's recurring occurrences, one collapsed line with the
- * totals; expanding lists each occurrence with its status. Read-only, since the amounts come
- * from the Recurring page. Their transactions are left out of the rows below, so a row like
+ * The unlocked amount of one recurring occurrence. Enter or leaving the field saves, Esc
+ * cancels; an empty or negative amount never saves.
+ */
+function OneOffInput({ name, value, onDone }: { name: string; value: number; onDone: (amount: number | null) => void }) {
+    const { t } = useUser();
+    const { isPrivacyMode } = usePrivacyMode();
+    const [text, setText] = useState(String(value));
+    const ref = useRef<HTMLInputElement>(null);
+    const closed = useRef(false); // Enter and Esc also blur; only the first one counts
+    const amount = parseAmount(text);
+    const valid = text.trim() !== '' && Number.isFinite(amount) && amount >= 0;
+
+    useEffect(() => {
+        ref.current?.focus();
+        ref.current?.select();
+    }, []);
+
+    const done = (next: number | null) => {
+        if (closed.current) return;
+        closed.current = true;
+        onDone(next);
+    };
+
+    return (
+        <Input
+            ref={ref}
+            inputMode="decimal"
+            autoComplete="off"
+            value={text}
+            aria-label={t('pages.budgetMaker.oneOffAmount', { name })}
+            aria-invalid={!valid || undefined}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => done(valid ? amount : null)}
+            onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter' && valid) done(amount);
+                if (e.key === 'Escape') done(null);
+            }}
+            className={cn('h-8 text-right text-[0.875rem] tabular-nums', isPrivacyMode && 'focus:blur-none')}
+        />
+    );
+}
+
+/**
+ * "Fixed (from Recurring)": this month's recurring occurrences under one line with the totals,
+ * each with its status. Amounts come from the Recurring page and are locked; the pencil unlocks
+ * one row to plan a different amount for this month only. Their transactions are left out of the rows below, so a row like
  * "Sport" only counts what was spent on top of them.
  */
-function FixedGroup({ items, group }: { items: FixedRow[]; group: BudgetGroup }) {
+function FixedGroup({ items, group, onAmount }: { items: FixedRow[]; group: BudgetGroup; onAmount: SectionProps['onFixedAmount'] }) {
     const { currency, formatDate, t } = useUser();
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(true);
+    const [editing, setEditing] = useState<string | null>(null);
     const isDesktop = useIsDesktop();
     const planned = fixedPlanned(items);
     const actual = fixedActual(items);
@@ -597,36 +649,90 @@ function FixedGroup({ items, group }: { items: FixedRow[]; group: BudgetGroup })
             )}
             <CollapsibleContent>
                 <ul className="pb-2">
-                    {items.map(f => (
-                        <li
-                            key={f.key}
-                            className={cn(
-                                'text-[0.875rem]',
-                                isDesktop ? cn('py-1', GRID) : 'flex items-center gap-3 py-1.5 pl-6',
-                            )}
-                        >
-                            {isDesktop && <span />}
-                            <span className="flex min-w-0 items-center gap-1.5 lg:pl-6">
+                    {items.map(f => {
+                        const status = <span className={cn(f.status === 'due' && 'text-destructive')}>{statusText(f)}</span>;
+                        const oneOff = f.usual != null && (
+                            <>
+                                <span>
+                                    {' · '}
+                                    {interpolate(t('pages.budgetMaker.usually'), {
+                                        amount: <SensitiveValue>{money(f.usual, f.approximate)}</SensitiveValue>,
+                                    })}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => onAmount(f, null)}
+                                    aria-label={t('pages.budgetMaker.resetNamed', { name: f.name })}
+                                    className="ml-2 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                    {t('pages.budgetMaker.reset')}
+                                </button>
+                            </>
+                        );
+                        const name = (
+                            <span className="flex min-w-0 items-center gap-1.5">
                                 {f.status === 'done'
                                     ? <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
                                     : <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                                 <span className="truncate">{f.name}</span>
                             </span>
-                            <span className={cn(
-                                'truncate text-[0.8125rem]',
-                                f.status === 'due' ? 'text-destructive' : 'text-muted-foreground',
-                                !isDesktop && 'ml-auto',
-                            )}>
-                                {statusText(f)}
-                            </span>
-                            <SensitiveValue className="block whitespace-nowrap text-right tabular-nums">{money(f.planned, f.approximate)}</SensitiveValue>
-                            {isDesktop && (
+                        );
+                        const amount = editing === f.key ? (
+                            <OneOffInput
+                                name={f.name}
+                                value={f.planned}
+                                onDone={(next) => {
+                                    setEditing(null);
+                                    if (next != null) onAmount(f, next);
+                                }}
+                            />
+                        ) : (
+                            // A one-off has no "≈": it is the figure you typed.
+                            <SensitiveValue className="block whitespace-nowrap text-right tabular-nums">
+                                {money(f.planned, f.approximate && f.usual == null)}
+                            </SensitiveValue>
+                        );
+                        const edit = (
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t('pages.budgetMaker.changeAmountNamed', { name: f.name })}
+                                title={t('pages.budgetMaker.changeAmount')}
+                                className={cn(
+                                    'h-8 w-8 max-lg:h-10 max-lg:w-10 text-muted-foreground/70 hover:text-foreground',
+                                    'lg:[@media(hover:hover)]:opacity-0 lg:focus-visible:opacity-100 lg:group-hover/fixed:opacity-100',
+                                    editing === f.key && 'invisible',
+                                )}
+                                onClick={() => setEditing(f.key)}
+                            >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                        );
+
+                        return isDesktop ? (
+                            <li key={f.key} className={cn('group/fixed rounded text-[0.875rem] hover:bg-muted/40', GRID)}>
+                                <span />
+                                <span className="min-w-0 pl-6">{name}</span>
+                                <span className="min-w-0 truncate text-[0.8125rem] text-muted-foreground">{status}{oneOff}</span>
+                                {amount}
                                 <SensitiveValue className="block whitespace-nowrap text-right text-muted-foreground">
                                     {f.actual != null ? money(f.actual) : '–'}
                                 </SensitiveValue>
-                            )}
-                        </li>
-                    ))}
+                                <span />
+                                <span />
+                                {edit}
+                            </li>
+                        ) : (
+                            <li key={f.key} className="flex items-center gap-3 py-1 pl-6 text-[0.875rem]">
+                                <div className="min-w-0 flex-1">
+                                    {name}
+                                    <div className="pl-5 text-[0.8125rem] text-muted-foreground">{status}{oneOff}</div>
+                                </div>
+                                <div className={cn(editing === f.key && 'w-28')}>{amount}</div>
+                                {edit}
+                            </li>
+                        );
+                    })}
                 </ul>
             </CollapsibleContent>
         </Collapsible>

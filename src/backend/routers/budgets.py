@@ -9,7 +9,7 @@ from ..auth.auth import api_key_auth, get_current_user
 
 # supabase client
 from ..data.database import get_db_client
-from ..helper.calculations.budgets_calc import get_month_budget_view
+from ..helper.calculations.budgets_calc import get_month_budget_view, keep_fixed_overrides
 
 # helper
 from ..helper.columns import BUDGET_COLUMNS
@@ -120,7 +120,7 @@ async def update_budget(
     # Check if budget exists
     existing = (
         supabase.table("fct_budgets")
-        .select(BUDGET_COLUMNS.ID_PK.value)
+        .select(f"{BUDGET_COLUMNS.ID_PK.value},{BUDGET_COLUMNS.PLAN_JSON.value}")
         .eq(BUDGET_COLUMNS.MONTH.value, month)
         .eq(BUDGET_COLUMNS.YEAR.value, year)
         .limit(1)
@@ -135,9 +135,12 @@ async def update_budget(
         
     budget_id = existing.data[0].get(BUDGET_COLUMNS.ID_PK.value)
 
+    plan_json = budget_plan.model_dump(mode='json')
+    keep_fixed_overrides(plan_json, existing.data[0].get(BUDGET_COLUMNS.PLAN_JSON.value))
+
     # Prepare data for update
     data = {
-        BUDGET_COLUMNS.PLAN_JSON.value: budget_plan.model_dump(mode='json'),
+        BUDGET_COLUMNS.PLAN_JSON.value: plan_json,
         BUDGET_COLUMNS.UPDATED_AT.value: datetime.datetime.now().isoformat()
     }
     

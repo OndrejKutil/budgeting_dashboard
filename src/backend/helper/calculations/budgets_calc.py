@@ -9,7 +9,13 @@ from ...helper.columns import (
     TRANSACTION_TAGS_COLUMNS,
     TRANSACTIONS_COLUMNS,
 )
-from ...schemas.base import BudgetPlan, BudgetPlanRow, FixedRowResponse, UnplannedRowResponse
+from ...schemas.base import (
+    BudgetPlan,
+    BudgetPlanRow,
+    FixedOverride,
+    FixedRowResponse,
+    UnplannedRowResponse,
+)
 from ...schemas.responses import (
     BudgetResponse,
     BudgetSummaryResponse,
@@ -58,11 +64,13 @@ def get_month_budget_view(
         )
 
         plan_rows: list[BudgetPlanRow] = []
+        overrides: list[FixedOverride] = []
         if plan_response.data and len(plan_response.data) > 0:
             raw_plan = plan_response.data[0].get(BUDGET_COLUMNS.PLAN_JSON.value)
             if raw_plan:
                 plan_model = BudgetPlan(**raw_plan)
                 plan_rows = plan_model.rows
+                overrides = plan_model.fixed_overrides or []
 
         tag_ids_needed = list({tid for row in plan_rows if row.tags for tid in row.tags})
         # Tag and fund rows are summed per transaction; category-only rows use the category totals.
@@ -120,7 +128,8 @@ def get_month_budget_view(
             tx_tag_map=tx_tag_map if per_tx_needed else None,
         )
         _apply_month_actuals(view, plan_rows, tx_data, tx_tag_map, linked_ids)
-        view.fixed_rows = fixed_rows
+        view.fixed_rows = apply_fixed_overrides(fixed_rows, overrides)
+        view.fixed_overrides = overrides
         return view
 
     except Exception as e:
@@ -440,6 +449,40 @@ def _fetch_fixed_rows(
 
     rows = build_fixed_rows(templates, done, start, end, _today(), to_base)
     return rows, linked_ids
+
+
+def keep_fixed_overrides(plan_json: dict, saved: dict | None) -> None:
+    """
+    A save that says nothing about one-off amounts (copying a plan onto this month, an older
+    app) keeps the month's own. An empty list removes them.
+    """
+    if plan_json.get("fixed_overrides") is None:
+        plan_json["fixed_overrides"] = (saved or {}).get("fixed_overrides") or []
+
+
+def apply_fixed_overrides(
+    rows: list[FixedRowResponse], overrides: list[FixedOverride]
+) -> list[FixedRowResponse]:
+    """
+    Replace the planned amount of the occurrences that have a one-off amount; the template's
+    amount moves to usual_amount. An override whose date no longer matches (the template's day
+    was changed) still applies when the month has only one occurrence of that template.
+    """
+    occurrences: dict[str, int] = {}
+    for row in rows:
+        occurrences[row.recurring_id] = occurrences.get(row.recurring_id, 0) + 1
+    exact = {(o.recurring_id, o.occurrence_date): o.amount for o in overrides}
+    by_template = {o.recurring_id: o.amount for o in overrides}
+
+    result = []
+    for row in rows:
+        amount = exact.get((row.recurring_id, row.occurrence_date))
+        if amount is None and occurrences[row.recurring_id] == 1:
+            amount = by_template.get(row.recurring_id)
+        if amount is not None:
+            row = row.model_copy(update={"planned_amount": amount, "usual_amount": row.planned_amount})
+        result.append(row)
+    return result
 
 
 def build_fixed_rows(

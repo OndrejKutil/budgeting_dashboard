@@ -30,9 +30,11 @@ export interface Release {
 export const CHANGELOG: Release[] = [
   {
     version: '3.9.0',
-    date: '2026-12-23',
+    date: '2026-12-26',
     title: 'Claude catches up with the app',
     changes: [
+      { kind: 'new', text: 'Plan a different amount for a recurring payment or paycheck in one month only, with the pencil next to it. Claude can do it too.' },
+      { kind: 'improved', text: 'The budget’s totals are bigger and easier to read, and recurring payments are listed right away.' },
       { kind: 'new', text: 'Claude can now fill in and search merchants, sort your old notes into merchants, and rename or merge them. It keeps notes to a few words instead of long sentences.' },
       { kind: 'new', text: 'Claude can see who owes you, split an expense with someone, note what you owe, and record or undo a payback.' },
       { kind: 'new', text: 'Claude can read your investments and how they did, and add or update holdings you keep outside Trading 212.' },
