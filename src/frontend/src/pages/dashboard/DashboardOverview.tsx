@@ -123,8 +123,9 @@ export default function DashboardOverview() {
     // The average leaves one-offs out, so the figure compared with it does too.
     const usual = data.without_one_offs;
     const parts = (value: number) => formatMoneyParts(value, currency, 0);
+    const usualIncome = usual?.income ?? income;
     const ofIncome = (value: number) =>
-      income > 0 ? t('metrics.ofIncome', { rate: percentOf(value, income) }) : undefined;
+      usualIncome > 0 ? t('metrics.ofIncome', { rate: percentOf(value, usualIncome) }) : undefined;
 
     const leadMetrics: Metric[] = [
       {
@@ -162,7 +163,7 @@ export default function DashboardOverview() {
         label: t('metrics.saved'),
         value: saving,
         parts: parts(saving),
-        sub: ofIncome(saving),
+        sub: ofIncome(usual?.saving ?? saving),
         comparison: { average: average?.saving, value: usual?.saving, direction: 'higherIsBetter', unit: 'percent' },
       },
       {
@@ -170,7 +171,7 @@ export default function DashboardOverview() {
         label: t('metrics.invested'),
         value: investing,
         parts: parts(investing),
-        sub: ofIncome(investing),
+        sub: ofIncome(usual?.investment ?? investing),
         comparison: { average: average?.investment, value: usual?.investment, direction: 'higherIsBetter', unit: 'percent' },
       },
     ];
