@@ -12,11 +12,13 @@ interface OptionSwitchProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   /** The option's fields, shown while it is on. */
-  children: ReactNode;
+  children?: ReactNode;
+  /** Shows the fields while it is off, too. */
+  open?: boolean;
 }
 
 /** A row of the add form that switches an extra on, with its fields opening below it. */
-export function OptionSwitch({ id, icon: Icon, label, hint, checked, onCheckedChange, children }: OptionSwitchProps) {
+export function OptionSwitch({ id, icon: Icon, label, hint, checked, onCheckedChange, children, open = checked }: OptionSwitchProps) {
   return (
     <div className="border-t border-foreground/15">
       <div className="flex min-h-14 items-center gap-3.5">
@@ -37,7 +39,7 @@ export function OptionSwitch({ id, icon: Icon, label, hint, checked, onCheckedCh
           aria-describedby={`${id}-hint`}
         />
       </div>
-      {checked && <div className="pb-[1.125rem] pl-[2.0625rem]">{children}</div>}
+      {open && children && <div className="pb-[1.125rem] pl-[2.0625rem]">{children}</div>}
     </div>
   );
 }

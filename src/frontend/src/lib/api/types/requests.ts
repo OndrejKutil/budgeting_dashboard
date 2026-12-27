@@ -84,6 +84,8 @@ export interface CreateTransactionRequest {
     fund_withdrawal?: { savings_fund_id_fk: string; amount: number; notes: string | null };
     /** Left out keeps the current parts; an empty list removes them. */
     shared_parts?: SharedPartRequest[];
+    /** Leaves it out of averages, rates and comparisons. */
+    is_one_off?: boolean;
 }
 
 /**
@@ -100,6 +102,8 @@ export interface UpdateTransactionRequest {
     tags?: number[];
     /** Left out keeps the current parts; an empty list removes them. */
     shared_parts?: SharedPartRequest[];
+    /** Leaves it out of averages, rates and comparisons. */
+    is_one_off?: boolean;
 }
 
 // ================================================================================================

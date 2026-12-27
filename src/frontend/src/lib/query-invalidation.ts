@@ -17,6 +17,7 @@ const TRANSACTION_DERIVED_KEYS = [
   'spending-forecast',
   'yearly-analytics',
   'yearly-heatmap',
+  'yearly-worth',
   'cashflow',
   'emergency-fund',
   // Each auto-post notification embeds its transaction; deleting the transaction removes it.

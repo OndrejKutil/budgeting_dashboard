@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from '../client';
-import type { MonthlyAnalyticsResponse, YearlyAnalyticsResponse, EmergencyFundResponse, HeatmapResponse, SpendingForecastResponse } from '../types/responses';
+import type { MonthlyAnalyticsResponse, YearlyAnalyticsResponse, EmergencyFundResponse, HeatmapResponse, YearlyWorthResponse, SpendingForecastResponse } from '../types/responses';
 
 export const analyticsApi = {
     getMonthly: async (params?: { year?: number; month?: number; base_currency?: string }) => {
@@ -20,11 +20,17 @@ export const analyticsApi = {
         return response.data;
     },
 
-    getYearly: async (params?: { year?: number; base_currency?: string }) => {
+    /** Without one-offs unless `include_one_offs`. */
+    getYearly: async (params?: { year?: number; base_currency?: string; include_one_offs?: boolean }) => {
         const response = await apiClient.get<YearlyAnalyticsResponse>(
             '/yearly/analytics',
-            params as Record<string, string | number | undefined>
+            params as Record<string, string | number | boolean | undefined>
         );
+        return response.data;
+    },
+
+    getYearlyWorth: async (params: { year: number; base_currency?: string }) => {
+        const response = await apiClient.get<YearlyWorthResponse>('/yearly/worth', params);
         return response.data;
     },
 

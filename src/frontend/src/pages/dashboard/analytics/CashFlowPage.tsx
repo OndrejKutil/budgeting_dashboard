@@ -61,7 +61,8 @@ export default function CashFlowPage() {
           },
         };
       }
-      const response = await analyticsApi.getYearly({ year: selectedYearNumber, base_currency: currency });
+      // The picture of where the money went shows all of it, one-offs too.
+      const response = await analyticsApi.getYearly({ year: selectedYearNumber, base_currency: currency, include_one_offs: true });
       if (!response.success || !response.data) throw new Error(response.message || t('pages.cashFlow.loadFailed'));
       const d = response.data;
       return {

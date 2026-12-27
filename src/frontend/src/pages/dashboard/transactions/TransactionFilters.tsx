@@ -4,6 +4,7 @@ import { Search, SlidersHorizontal } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { AccountBalance } from '@/components/AccountSelect';
 import { MultiSelect, type MultiSelectGroup } from '@/components/MultiSelect';
@@ -52,6 +53,8 @@ interface TransactionFiltersProps {
   setYearFilter: (value: string) => void;
   monthFilter: string;
   setMonthFilter: (value: string) => void;
+  onlyOneOffs: boolean;
+  setOnlyOneOffs: (value: boolean) => void;
   selectedMonths: string[];
   anyFilterActive: boolean;
   onReset: () => void;
@@ -76,6 +79,7 @@ export function TransactionFilters(props: TransactionFiltersProps) {
     maxAmount, setMaxAmount,
     yearFilter, setYearFilter,
     setMonthFilter,
+    onlyOneOffs, setOnlyOneOffs,
     selectedMonths, anyFilterActive, onReset,
   } = props;
   const { t, formatMonth } = useUser();
@@ -187,6 +191,7 @@ export function TransactionFilters(props: TransactionFiltersProps) {
     (fundFilter !== 'all' ? 1 : 0) +
     (minAmount ? 1 : 0) +
     (maxAmount ? 1 : 0) +
+    (onlyOneOffs ? 1 : 0) +
     (yearFilter !== new Date().getFullYear().toString() ? 1 : 0);
 
   const moreFields = (
@@ -241,6 +246,10 @@ export function TransactionFilters(props: TransactionFiltersProps) {
           </SelectContent>
         </Select>
       </Field>
+      <div className="flex min-h-11 items-center justify-between gap-4">
+        <label htmlFor="filter-one-offs" className="flex-1 cursor-pointer text-sm">{t('pages.transactions.onlyOneOffs')}</label>
+        <Switch id="filter-one-offs" checked={onlyOneOffs} onCheckedChange={setOnlyOneOffs} />
+      </div>
     </div>
   );
 

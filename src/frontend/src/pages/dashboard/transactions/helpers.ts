@@ -160,6 +160,7 @@ export interface TransactionFormData {
   account_id_fk: string;
   savings_fund_id_fk: string;
   tags: number[];
+  is_one_off: boolean;
 }
 
 /** "2 500": grouped for reading, and still what parseDecimalInput reads back in any language. */
@@ -191,7 +192,7 @@ export function withdrawalAmount(payment: FundPayment, purchase: number, held: n
 }
 
 /** Every filter the Transactions page keeps in the URL (and remembers in sessionStorage). */
-export const TRANSACTION_FILTER_KEYS = ['q', 'category', 'account', 'merchant', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag'] as const;
+export const TRANSACTION_FILTER_KEYS = ['q', 'category', 'account', 'merchant', 'fund', 'type', 'min', 'max', 'year', 'month', 'tag', 'oneoff'] as const;
 
 /**
  * Forget the Transactions page's remembered filters. `useUrlState` restores a remembered value
@@ -203,8 +204,8 @@ export function forgetTransactionFilters(): void {
   TRANSACTION_FILTER_KEYS.forEach((key) => sessionStorage.removeItem(`${prefix}:${key}`));
 }
 
-/** URL of the Transactions page with exactly these filters (others at their defaults). */
-export function transactionsUrl(filters: Partial<Record<(typeof TRANSACTION_FILTER_KEYS)[number], string>>): string {
+/** URL of the Transactions page with exactly these filters (others at their defaults). `day` is one YYYY-MM-DD. */
+export function transactionsUrl(filters: Partial<Record<(typeof TRANSACTION_FILTER_KEYS)[number] | 'day', string>>): string {
   const params = new URLSearchParams();
   Object.entries(filters).forEach(([key, value]) => {
     if (value) params.set(key, value);
@@ -216,6 +217,12 @@ export function transactionsUrl(filters: Partial<Record<(typeof TRANSACTION_FILT
 /** Local calendar date as YYYY-MM-DD (transaction dates are plain dates, no time zone). */
 export function localDateKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** The other way round: YYYY-MM-DD as local midnight, so it never shows as the day before. */
+export function localDate(key: string): Date {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Date(year, month - 1, day);
 }
 
 /** Consecutive runs of the same date, in list order (the list is already newest first). */

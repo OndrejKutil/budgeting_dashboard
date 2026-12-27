@@ -26,6 +26,7 @@ import { MERCHANTS_KEY } from './merchants/helpers';
 import { useUndoableDelete } from './transactions/use-undoable-delete';
 import { draftsFrom, partsPayload, partsProblem, type SharedPartDraft } from './transactions/shared-parts';
 import { TransactionDialog } from './transactions/TransactionDialog';
+import { useOneOff } from './transactions/use-one-off';
 import { usePayback } from './transactions/use-payback';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
@@ -35,6 +36,7 @@ import {
   PartialTransferError,
   forgetTransactionFilters,
   isNegativeAmountInput,
+  localDate,
   parseDecimalInput,
   parseMonths,
   withdrawalAmount,
@@ -45,8 +47,23 @@ import {
 } from './transactions/helpers';
 import { pluralKey } from '@/lib/i18n/plural';
 
+function FilterPill({ label, onRemove }: { label: string; onRemove: () => void }) {
+  const { t } = useUser();
+  return (
+    <button
+      type="button"
+      onClick={onRemove}
+      aria-label={t('pages.transactions.removeFilter', { filter: label })}
+      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary px-4 text-sm text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {label}
+      <X className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+
 export default function TransactionsPage() {
-  const { formatCurrency, formatNumber, t, locale, currency: userCurrency } = useUser();
+  const { formatCurrency, formatDate, formatNumber, t, locale, currency: userCurrency } = useUser();
   const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -54,6 +71,9 @@ export default function TransactionsPage() {
   // "View them" after a statement import. Read straight from the URL (not useUrlState) so it is
   // never restored from session storage later, when the import may no longer exist.
   const importBatchId = searchParams.get('import') ?? '';
+  // One day, from the yearly heatmap. Also only in the URL; it takes over from the months and the year.
+  const dayParam = searchParams.get('day') ?? '';
+  const dayFilter = /^\d{4}-\d{2}-\d{2}$/.test(dayParam) && !importBatchId ? dayParam : '';
 
   // URL State Management
   const [page, setPage] = useUrlState<number>('page', 1);
@@ -69,6 +89,9 @@ export default function TransactionsPage() {
   const [monthFilter, setMonthFilter] = useUrlState<string>('month', 'all');
   const [tagFilter, setTagFilter] = useUrlState<string>('tag', 'all');
 
+  const [oneOffFilter, setOneOffFilter] = useUrlState<string>('oneoff', 'all');
+  const onlyOneOffs = oneOffFilter === 'yes';
+
   const debouncedSearch = useDebounce(searchQuery, 500);
   const debouncedMin = useDebounce(minAmount, 500);
   const debouncedMax = useDebounce(maxAmount, 500);
@@ -79,6 +102,12 @@ export default function TransactionsPage() {
     forgetTransactionFilters();
     setSearchParams(new URLSearchParams());
   };
+
+  const removeParam = (key: string) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    next.delete(key);
+    return next;
+  });
 
   // Derived state
   const offset = (page - 1) * ITEMS_PER_PAGE;
@@ -141,20 +170,21 @@ export default function TransactionsPage() {
     max_amount: parseDecimalInput(debouncedMax) ?? undefined,
     tag_id: tagFilter === 'all' ? undefined : tagFilter,
     import_batch_id: importBatchId || undefined,
+    one_off: onlyOneOffs || undefined,
     // Picked months are disjoint spans that can cross a year (Nov + Dec + Jan), which no
     // single range expresses — so when any are picked they are the whole date filter and
     // the year bounds drop out. The Year select only scopes the unfiltered case.
     // An import usually spans more than the selected year, so it replaces the date filter too.
-    start_date: selectedMonths.length || importBatchId ? undefined : `${yearFilter}-01-01`,
-    end_date: selectedMonths.length || importBatchId ? undefined : `${yearFilter}-12-31`,
-    months: selectedMonths.length && !importBatchId ? selectedMonths.join(',') : undefined,
+    start_date: dayFilter || (selectedMonths.length || importBatchId ? undefined : `${yearFilter}-01-01`),
+    end_date: dayFilter || (selectedMonths.length || importBatchId ? undefined : `${yearFilter}-12-31`),
+    months: selectedMonths.length && !importBatchId && !dayFilter ? selectedMonths.join(',') : undefined,
   };
 
   // The year counts as a filter once it leaves its default: it now lives behind "More", so a
   // changed year has to be visible (and resettable) from the bar.
   const anyFilterActive = Boolean(
     categoryFilter !== 'all' || accountFilter !== 'all' || merchantFilter !== 'all' || fundFilter !== 'all' || typeFilter !== 'all' ||
-    tagFilter !== 'all' || monthFilter !== 'all' || minAmount || maxAmount || searchQuery || importBatchId ||
+    tagFilter !== 'all' || monthFilter !== 'all' || minAmount || maxAmount || searchQuery || importBatchId || dayFilter || onlyOneOffs ||
     yearFilter !== new Date().getFullYear().toString(),
   );
 
@@ -187,6 +217,8 @@ export default function TransactionsPage() {
       month: monthFilter,
       tag: tagFilter,
       importBatch: importBatchId,
+      oneOff: onlyOneOffs,
+      day: dayFilter,
     }],
     queryFn: () => transactionsApi.getAll({
       limit: ITEMS_PER_PAGE,
@@ -261,6 +293,7 @@ export default function TransactionsPage() {
     account_id_fk: '',
     savings_fund_id_fk: '',
     tags: [],
+    is_one_off: false,
   });
 
   const [fundPayment, setFundPayment] = useState<FundPayment>(NO_FUND_PAYMENT);
@@ -313,6 +346,15 @@ export default function TransactionsPage() {
     accountMap[formData.account_id_fk]?.currency,
   );
 
+  const oneOff = useOneOff({
+    open: isCreateModalOpen || !!selectedTransaction,
+    available: mode !== 'transfer' && !payback.suggestion && !['exclude', 'transfer'].includes(formCategoryType ?? ''),
+    transaction: selectedTransaction,
+    formData,
+    categoryMap,
+    accountMap,
+  });
+
   // Reset page when filters change. Every filter belongs here, not just a few: narrowing
   // the set while on page 5 otherwise leaves you staring at an empty list with no hint
   // that the results are one page back — and multi-select makes narrowing a lot easier.
@@ -321,17 +363,21 @@ export default function TransactionsPage() {
       setPage(1);
     }
   }, [ // eslint-disable-line react-hooks/exhaustive-deps
-    categoryFilter, accountFilter, merchantFilter, fundFilter, typeFilter, tagFilter, importBatchId,
+    categoryFilter, accountFilter, merchantFilter, fundFilter, typeFilter, tagFilter, importBatchId, dayFilter, oneOffFilter,
     yearFilter, monthFilter, debouncedSearch, debouncedMin, debouncedMax,
   ]);
 
   const handleDelete = (transaction: Transaction) => deleteWithUndo(transaction.id_pk);
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateTransactionRequest) => transactionsApi.create(payload),
-    onSuccess: () => {
+    mutationFn: async (payload: CreateTransactionRequest) => {
+      await transactionsApi.create(payload);
+      return oneOff.saveAlso();
+    },
+    onSuccess: (alsoMarked) => {
       invalidateTransactionData(queryClient);
       notify.success(t('pages.transactions.created'));
+      if (!alsoMarked) notify.error(t('pages.transactions.oneOffAlsoFailed'));
       closeModal();
     },
     onError: (err: Error | ApiError) => {
@@ -340,8 +386,11 @@ export default function TransactionsPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: UpdateTransactionRequest }) => transactionsApi.update(id, payload),
-    onSuccess: () => {
+    mutationFn: async ({ id, payload }: { id: string; payload: UpdateTransactionRequest }) => {
+      await transactionsApi.update(id, payload);
+      return oneOff.saveAlso();
+    },
+    onSuccess: (alsoMarked) => {
       if (ackPostingId) {
         recurringApi.ackNotification(ackPostingId)
           .catch(() => undefined) // Best effort: an undismissed notice just expires on its own.
@@ -349,6 +398,7 @@ export default function TransactionsPage() {
       }
       invalidateTransactionData(queryClient);
       notify.success(t('pages.transactions.updated'));
+      if (!alsoMarked) notify.error(t('pages.transactions.oneOffAlsoFailed'));
       closeModal();
     },
     onError: (err: Error | ApiError) => {
@@ -513,6 +563,7 @@ export default function TransactionsPage() {
       notes: formData.notes || null,
       savings_fund_id_fk: formData.savings_fund_id_fk || null,
       tags: formData.tags,
+      is_one_off: formData.is_one_off && oneOff.available,
       ...(parts
         ? { shared_parts: partsPayload(parts) }
         : selectedTransaction?.shared_parts?.length ? { shared_parts: [] } : {}),
@@ -580,6 +631,7 @@ export default function TransactionsPage() {
       account_id_fk: transaction.account_id_fk,
       savings_fund_id_fk: transaction.savings_fund_id_fk || '',
       tags: transaction.tags?.map(t => t.tags_id_pk) || [],
+      is_one_off: transaction.is_one_off ?? false,
     });
   };
 
@@ -623,6 +675,7 @@ export default function TransactionsPage() {
       account_id_fk: transaction.account_id_fk,
       savings_fund_id_fk: transaction.savings_fund_id_fk || '',
       tags: transaction.tags?.map(t => t.tags_id_pk) || [],
+      is_one_off: false,
     });
 
     setIsCreateModalOpen(true);
@@ -650,6 +703,7 @@ export default function TransactionsPage() {
       account_id_fk: '',
       savings_fund_id_fk: '',
       tags: [],
+      is_one_off: false,
     });
   };
 
@@ -752,8 +806,23 @@ export default function TransactionsPage() {
         setMonthFilter={setMonthFilter}
         selectedMonths={selectedMonths}
         anyFilterActive={anyFilterActive}
+        onlyOneOffs={onlyOneOffs}
+        setOnlyOneOffs={on => setOneOffFilter(on ? 'yes' : 'all')}
         onReset={clearFilters}
       />
+
+      {/* Filters that aren't controls in the row above. */}
+      {(dayFilter || onlyOneOffs) && (
+        <div className="flex flex-wrap gap-2.5">
+          {dayFilter && (
+            <FilterPill
+              label={formatDate(localDate(dayFilter), { day: 'numeric', month: 'long', year: 'numeric' })}
+              onRemove={() => removeParam('day')}
+            />
+          )}
+          {onlyOneOffs && <FilterPill label={t('pages.transactions.oneOffs')} onRemove={() => setOneOffFilter('all')} />}
+        </div>
+      )}
 
       <SortNotesLink />
 
@@ -762,11 +831,7 @@ export default function TransactionsPage() {
           {t('pages.transactions.importFilterActive')}
           <button
             type="button"
-            onClick={() => setSearchParams((prev) => {
-              const next = new URLSearchParams(prev);
-              next.delete('import');
-              return next;
-            })}
+            onClick={() => removeParam('import')}
             className="inline-flex items-center gap-1 rounded-sm text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -832,6 +897,7 @@ export default function TransactionsPage() {
         payback={payback.suggestion}
         onLinkPayback={handleLinkPayback}
         onDismissPayback={payback.dismiss}
+        oneOff={oneOff}
       />
 
       <ManageTagsDialog

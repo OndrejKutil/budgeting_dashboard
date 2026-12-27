@@ -178,6 +178,8 @@ export default function MonthlyAnalyticsPage() {
 
   // ---- Figures, each compared with its six-month average ----------------------------------------
   const average = data.six_month_average;
+  // The average leaves one-offs out, so the figure compared with it does too.
+  const usual = data.without_one_offs;
   const income = whole(data.income);
   const expenses = whole(data.expenses);
   const saved = whole(data.savings);
@@ -193,14 +195,14 @@ export default function MonthlyAnalyticsPage() {
       label: t('metrics.income'),
       value: income,
       parts: parts(income),
-      comparison: { average: average?.income, direction: 'higherIsBetter', unit: 'percent' },
+      comparison: { average: average?.income, value: usual?.income, direction: 'higherIsBetter', unit: 'percent' },
     },
     {
       key: 'expenses',
       label: t('metrics.expenses'),
       value: expenses,
       parts: parts(expenses),
-      comparison: { average: average?.expenses, direction: 'lowerIsBetter', unit: 'percent' },
+      comparison: { average: average?.expenses, value: usual?.expense, direction: 'lowerIsBetter', unit: 'percent' },
     },
     {
       key: 'saved',
@@ -208,7 +210,7 @@ export default function MonthlyAnalyticsPage() {
       value: saved,
       parts: parts(saved),
       sub: ofIncome(data.savings_rate),
-      comparison: { average: average?.savings, direction: 'higherIsBetter', unit: 'percent' },
+      comparison: { average: average?.savings, value: usual?.saving, direction: 'higherIsBetter', unit: 'percent' },
     },
     {
       key: 'invested',
@@ -216,14 +218,14 @@ export default function MonthlyAnalyticsPage() {
       value: invested,
       parts: parts(invested),
       sub: ofIncome(data.investment_rate),
-      comparison: { average: average?.investments, direction: 'higherIsBetter', unit: 'percent' },
+      comparison: { average: average?.investments, value: usual?.investment, direction: 'higherIsBetter', unit: 'percent' },
     },
     {
       key: 'profit',
       label: t('metrics.profit'),
       value: profit,
       parts: parts(profit),
-      comparison: { average: average?.profit, direction: 'higherIsBetter', unit: 'amount' },
+      comparison: { average: average?.profit, value: usual?.profit, direction: 'higherIsBetter', unit: 'amount' },
     },
     {
       key: 'cashflow',
@@ -231,7 +233,7 @@ export default function MonthlyAnalyticsPage() {
       value: cashflow,
       parts: parts(cashflow),
       accent: true,
-      comparison: { average: average?.cashflow, direction: 'higherIsBetter', unit: 'amount' },
+      comparison: { average: average?.cashflow, value: usual?.net_cash_flow, direction: 'higherIsBetter', unit: 'amount' },
     },
   ];
 

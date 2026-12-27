@@ -42,6 +42,8 @@ type TransactionFilterParams = {
     tag_id?: string;
     /** Only the transactions created by one statement import. */
     import_batch_id?: string;
+    /** true = only one-offs, false = only the others. */
+    one_off?: boolean;
     /**
      * Comma-separated YYYY-MM list. Disjoint months (Jan + Mar) are not a date range, so
      * they ride alongside start_date/end_date rather than replacing them.
@@ -93,6 +95,15 @@ export const transactionsApi = {
         const response = await apiClient.put<{ success: boolean; message: string; data: Transaction[] }>(
             `/transactions/${transactionId}`,
             transaction
+        );
+        return response.data;
+    },
+
+    /** Mark several transactions as one-offs, or take the mark off. */
+    markOneOff: async (transactionIds: string[], isOneOff: boolean) => {
+        const response = await apiClient.put<{ success: boolean; message: string }>(
+            '/transactions/one-off',
+            { transaction_ids: transactionIds, is_one_off: isOneOff }
         );
         return response.data;
     },
