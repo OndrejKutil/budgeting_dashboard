@@ -20,6 +20,7 @@ from ...schemas.base import (
     MonthlySixMonthAverage,
     RunRateForecast,
     SpendingTypeBreakdownData,
+    TotalsWithoutOneOffs,
 )
 
 # The six-month window, the first-transaction rule and the paged fetch are shared with the
@@ -31,6 +32,7 @@ from .summary_calc import (
     _fetch_summary_transactions,
     _month_rows,
     _months_with_history,
+    regular_rows,
 )
 
 # Create logger for this module
@@ -203,7 +205,8 @@ def _calculate_monthly_totals(df: pl.DataFrame) -> MonthlyTotals:
 
 def _calculate_run_rate(df: pl.DataFrame, year: int, month: int) -> RunRateForecast:
     """
-    Calculate daily run-rate and month-end forecast.
+    Calculate daily run-rate and month-end forecast. One-offs count as spent, but not as the pace
+    that continues.
     """
     total_days = calendar.monthrange(year, month)[1]
     today = date.today()
@@ -225,7 +228,10 @@ def _calculate_run_rate(df: pl.DataFrame, year: int, month: int) -> RunRateForec
     
     avg_daily = 0.0
     if days_elapsed > 0:
-        avg_daily = expenses_so_far / days_elapsed
+        regular = regular_rows(df)
+        avg_daily = (
+            regular.filter(pl.col('category_type') == 'expense').select(pl.col('abs_amount').sum()).item() or 0.0
+        ) / days_elapsed
         
     projected = expenses_so_far + (avg_daily * days_remaining)
     
@@ -482,13 +488,16 @@ def _monthly_analytics(access_token: str, year: int, month: int, base_currency: 
 
     # 4. Calculate Metrics
     totals = _calculate_monthly_totals(current_df)
-    prev_totals = _calculate_monthly_totals(previous_df)
-    six_month_average = _calculate_six_month_average(all_df, _months_with_history(window, first_data_date))
+    # The totals show everything; averages, rates and comparisons leave one-offs out.
+    regular_df = regular_rows(current_df)
+    regular_totals = _calculate_monthly_totals(regular_df)
+    prev_totals = _calculate_monthly_totals(regular_rows(previous_df))
+    six_month_average = _calculate_six_month_average(regular_rows(all_df), _months_with_history(window, first_data_date))
 
     run_rate = _calculate_run_rate(current_df, year, month)
     day_split = _calculate_day_split(current_df)
     concentration = _calculate_concentration(current_df)
-    comparison = _calculate_comparison(totals, prev_totals)
+    comparison = _calculate_comparison(regular_totals, prev_totals)
 
     daily_heatmap = _calculate_daily_spending_heatmap(current_df)
 
@@ -500,8 +509,8 @@ def _monthly_analytics(access_token: str, year: int, month: int, base_currency: 
     spending_type_breakdown = _calculate_spending_type_breakdown(current_df)
 
     # Calculate rates
-    savings_rate = round((totals.savings / totals.income * 100), 2) if totals.income > 0 else 0.0
-    investment_rate = round((totals.investments / totals.income * 100), 2) if totals.income > 0 else 0.0
+    savings_rate = round((regular_totals.savings / regular_totals.income * 100), 2) if regular_totals.income > 0 else 0.0
+    investment_rate = round((regular_totals.investments / regular_totals.income * 100), 2) if regular_totals.income > 0 else 0.0
 
     return MonthlyAnalyticsData(
         year=year,
@@ -520,6 +529,14 @@ def _monthly_analytics(access_token: str, year: int, month: int, base_currency: 
         category_concentration=concentration,
         comparison=comparison,
         six_month_average=six_month_average,
+        without_one_offs=TotalsWithoutOneOffs(
+            income=regular_totals.income,
+            expense=regular_totals.expenses,
+            saving=regular_totals.savings,
+            investment=regular_totals.investments,
+            profit=regular_totals.profit,
+            net_cash_flow=regular_totals.cashflow,
+        ) if regular_df.height < current_df.height else None,
         daily_spending_heatmap=daily_heatmap,
         income_breakdown=income_breakdown,
         expenses_breakdown=expenses_breakdown,

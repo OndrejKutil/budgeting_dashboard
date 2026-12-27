@@ -2,6 +2,7 @@ from datetime import date as Date
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
@@ -47,6 +48,9 @@ class TransactionRequest(BaseModel):
         None, max_length=50,
         description="Who owes a part of this expense. On update: left out keeps the parts, an empty list removes them",
     )
+    is_one_off: bool = Field(
+        False, description="Leave it out of averages, rates and comparisons. On update: left out keeps the mark"
+    )
 
     model_config = ConfigDict(
         # Allow Decimal to be serialized as float in JSON
@@ -80,6 +84,12 @@ class CreateTransactionRequest(TransactionRequest):
     fund_withdrawal: FundWithdrawalRequest | None = Field(
         None, description="Also record a withdrawal from a savings fund on the same account and day, linked to this purchase"
     )
+
+
+class OneOffRequest(BaseModel):
+    """PUT /transactions/one-off"""
+    transaction_ids: list[UUID] = Field(..., min_length=1, max_length=200)
+    is_one_off: bool
 
 
 class RenameMerchantRequest(BaseModel):

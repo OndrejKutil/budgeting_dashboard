@@ -182,6 +182,7 @@ def test_search_flattens_rows_and_reports_truncation(fake):
     assert first == {
         "id": "1", "date": "2026-01-05", "amount": -100.0, "currency": "CZK", "notes": "note 1",
         "merchant": None, "counted_amount": -100.0, "category": "Food", "category_type": "expense", "account": "Main", "savings_fund": None, "tags": [],
+        "is_one_off": False,
     }
 
 

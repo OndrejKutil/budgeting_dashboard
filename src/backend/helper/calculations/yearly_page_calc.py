@@ -22,7 +22,13 @@ from ...schemas.base import (
 )
 from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
 from ..transaction_filters import fetch_all_pages
-from .summary_calc import _fetch_summary_transactions
+from .summary_calc import _fetch_summary_transactions, regular_rows
+from .yearly_comparison_calc import (
+    compare_categories,
+    compare_totals,
+    comparison_window,
+    tag_and_merchant_totals,
+)
 
 # Create logger for this module
 logger = logging.getLogger(__name__)
@@ -81,9 +87,14 @@ def _get_year_date_range(year: int) -> tuple[date, date]:
     return start_date, end_date
 
 
+# Read by tag_and_merchant_totals from the plain rows; the dataframes don't need them.
+_TAGS_EMBED = "fct_transaction_tags"
+_YEARLY_EXTRA_FIELDS = (TRANSACTIONS_COLUMNS.MERCHANT.value, f"{_TAGS_EMBED}(dim_tags(tags_id_pk,tag_name))")
+
+
 def _fetch_yearly_transactions(access_token: str, start_date: date, end_date: date) -> list[dict]:
     """Every transaction of a date range, paged: a busy year passes PostgREST's 1000-row cap."""
-    return _fetch_summary_transactions(access_token, start_date, end_date)
+    return _fetch_summary_transactions(access_token, start_date, end_date, _YEARLY_EXTRA_FIELDS)
 
 
 def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
@@ -275,15 +286,18 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
             elif row['spending_type'] == 'Fun':
                 monthly_data[m].fun_expense = row['abs_amount']
                 
-    # 8. Future
+    # 8. Future: net savings, investments and expenses of that type. A month that took more out of
+    # savings than it put in has put nothing aside.
     future_rows = (
-        df.filter(pl.col('spending_type') == 'Future')
+        df.filter((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Future'))
           .group_by('month_name')
           .agg(pl.col('abs_amount').sum())
     )
     for row in future_rows.iter_rows(named=True):
         if row['month_name'] in monthly_data:
             monthly_data[row['month_name']].future_expense = row['abs_amount']
+    for data in monthly_data.values():
+        data.future_expense = max(0.0, data.future_expense + data.savings_w_withdrawals + data.investment)
 
     return monthly_data
 
@@ -309,7 +323,9 @@ def _calculate_yearly_totals(df: pl.DataFrame) -> YearlyTotals:
     total_core_expense = get_sum((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Core'))
     total_necessary_expense = get_sum((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Necessary'))
     total_fun_expense = get_sum((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Fun'))
-    total_future_expense = get_sum(pl.col('spending_type') == 'Future')
+    total_future_expense = total_savings_w_withdrawals + total_investment + get_sum(
+        (pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Future')
+    )
 
     profit = total_income_wo_savings_funds - total_expense - total_investment
     
@@ -395,12 +411,18 @@ def _calculate_highlights(monthly_data: dict[str, MonthlyDataPoint]) -> YearlyHi
     best_cashflow = MonthMetric(month="N/A", value=0.0)
     highest_expenses = MonthMetric(month="N/A", value=0.0)
     best_savings_rate = MonthMetric(month="N/A", value=0.0)
-    
+    most_saved = MonthMetric(month="N/A", value=0.0)
+
     max_cf = -float('inf')
     max_exp = -float('inf')
     max_sr = -float('inf')
     
     for month, data in monthly_data.items():
+        if not (data.income or data.expense or data.saving or data.investment):
+            continue  # nothing happened, or it is still to come
+        if most_saved.month == "N/A" or data.savings_w_withdrawals > most_saved.value:
+            most_saved = MonthMetric(month=month, value=round(data.savings_w_withdrawals, 2))
+
         # Cashflow: Income - Expense - Invest - Saving (roughly)
         # Using pre-calculated components for simplicity.
         # Cashflow = Income (net) - Expenses - Investments - Savings (net)
@@ -423,7 +445,8 @@ def _calculate_highlights(monthly_data: dict[str, MonthlyDataPoint]) -> YearlyHi
     return YearlyHighlights(
         highest_cashflow_month=best_cashflow,
         highest_expense_month=highest_expenses,
-        highest_savings_rate_month=best_savings_rate
+        highest_savings_rate_month=best_savings_rate,
+        most_saved_month=most_saved,
     )
 
 def _calculate_trend_directions(monthly_metrics: dict) -> TrendDirectionMetrics:
@@ -482,7 +505,8 @@ def _calculate_trend_directions(monthly_metrics: dict) -> TrendDirectionMetrics:
 
 def _calculate_spending_balance(totals: YearlyTotals) -> YearlySpendingBalance:
     """Calculate share of Core, Necessary, Fun, Future spending."""
-    total = totals.core_expense + totals.necessary_expense + totals.fun_expense + totals.future_expense
+    future = max(0.0, totals.future_expense)
+    total = totals.core_expense + totals.necessary_expense + totals.fun_expense + future
     
     if total == 0:
         return YearlySpendingBalance(core_share_pct=0.0, necessary_share_pct=0.0, fun_share_pct=0.0, future_share_pct=0.0)
@@ -491,19 +515,44 @@ def _calculate_spending_balance(totals: YearlyTotals) -> YearlySpendingBalance:
         core_share_pct=round((totals.core_expense / total) * 100, 1),
         necessary_share_pct=round((totals.necessary_expense / total) * 100, 1),
         fun_share_pct=round((totals.fun_expense / total) * 100, 1),
-        future_share_pct=round((totals.future_expense / total) * 100, 1)
+        future_share_pct=round((future / total) * 100, 1)
     )
 
 # ================================================================================================
 #                                   Main Analytics Functions
 # ================================================================================================
 
-def _yearly_analytics(access_token: str, year: int, base_currency: str = 'CZK') -> YearlyAnalyticsData:
-    """Calculate comprehensive yearly analytics for a specific year."""
+def _yearly_analytics(
+    access_token: str,
+    year: int,
+    base_currency: str = 'CZK',
+    include_one_offs: bool = False,
+    today: date | None = None,
+) -> YearlyAnalyticsData:
+    """
+    Calculate comprehensive yearly analytics for a specific year, and how it compares with the one
+    before. Transactions marked as one-offs are left out everywhere unless include_one_offs.
+    """
     start_date, end_date = _get_year_date_range(year)
-    transactions = _fetch_yearly_transactions(access_token, start_date, end_date)
-    df = _prepare_transactions_dataframe(transactions)
-    df = _apply_currency_conversion(df, base_currency)
+    transactions = _fetch_yearly_transactions(access_token, start_date.replace(year=year - 1), end_date)
+    this_year = [t for t in transactions if t[TRANSACTIONS_COLUMNS.DATE.value] >= start_date.isoformat()]
+    one_off = TRANSACTIONS_COLUMNS.IS_ONE_OFF.value
+    one_off_count = sum(bool(t.get(one_off)) for t in this_year)
+    tags, top_merchants = tag_and_merchant_totals(
+        [t for t in this_year if include_one_offs or not t.get(one_off)], base_currency
+    )
+
+    all_df = _prepare_transactions_dataframe([
+        {k: v for k, v in t.items() if k not in (TRANSACTIONS_COLUMNS.MERCHANT.value, _TAGS_EMBED)} for t in transactions
+    ])
+    all_df = _apply_currency_conversion(all_df, base_currency)
+    if not include_one_offs:
+        all_df = regular_rows(all_df)
+    df = all_df.filter(pl.col('date_parsed') >= start_date)
+    previous_df = all_df.filter(pl.col('date_parsed') < start_date)
+    window = comparison_window(
+        year, today or date.today(), min((t[TRANSACTIONS_COLUMNS.DATE.value] for t in transactions), default=None)
+    )
 
     monthly_data = _initialize_monthly_data()
     monthly_data = _calculate_monthly_aggregations(df, monthly_data)
@@ -516,6 +565,16 @@ def _yearly_analytics(access_token: str, year: int, base_currency: str = 'CZK') 
     highlights = _calculate_highlights(monthly_data)
     trend_directions = _calculate_trend_directions(monthly_arrays)
     balance = _calculate_spending_balance(totals)
+    comparison = None
+    if window:
+        df_to_date = df.filter(pl.col('date_parsed') <= window.until)
+        previous_df = previous_df.filter(pl.col('date_parsed') <= window.previous_until)
+        comparison = compare_totals(
+            window, _calculate_yearly_totals(df_to_date).model_dump(), _calculate_yearly_totals(previous_df).model_dump()
+        )
+        categories = compare_categories(df_to_date, previous_df)
+    else:
+        categories = compare_categories(df, None)
 
     return YearlyAnalyticsData(
         year=year,
@@ -536,6 +595,12 @@ def _yearly_analytics(access_token: str, year: int, base_currency: str = 'CZK') 
         highlights=highlights,
         trend_directions=trend_directions,
         spending_balance=balance,
+        includes_one_offs=include_one_offs,
+        one_off_count=one_off_count,
+        comparison=comparison,
+        categories=categories,
+        tags=tags,
+        top_merchants=top_merchants,
         
         months=monthly_arrays['months'],
         monthly_income=monthly_arrays['monthly_income'],
@@ -573,7 +638,8 @@ def _fetch_emergency_fund_transactions(access_token: str, start_date: date, end_
             COUNTED_AMOUNT_AS_AMOUNT,
             TRANSACTIONS_COLUMNS.DATE.value,
             TRANSACTIONS_COLUMNS.NOTES.value,
-            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value
+            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value,
+            TRANSACTIONS_COLUMNS.IS_ONE_OFF.value,
         ])
         query = user_supabase_client.table('fct_transactions').select(
             f"{emergency_fields}, dim_categories_users(type, category_name, spending_type), dim_savings_funds(fund_name), dim_accounts(currency)"
@@ -807,11 +873,11 @@ def _yearly_heatmap(access_token: str, year: int, base_currency: str = 'CZK') ->
 
 
 def _emergency_fund_analysis(access_token: str, year: int, base_currency: str = 'CZK') -> EmergencyFundData:
-    """Calculate emergency fund requirements based on core expenses."""
+    """Calculate emergency fund requirements based on core expenses, one-offs left out."""
     start_date, end_date = _get_year_date_range(year)
     transactions = _fetch_emergency_fund_transactions(access_token, start_date, end_date)
     df = _prepare_emergency_fund_dataframe(transactions)
-    df = _apply_currency_conversion(df, base_currency)
+    df = regular_rows(_apply_currency_conversion(df, base_currency))
 
     # 1. Fetch Current Savings
     current_savings = _fetch_savings_funds_balance(access_token)

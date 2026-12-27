@@ -101,7 +101,9 @@ def register(mcp: MCPServer) -> None:
         The app's monthly analytics for one month: income, expenses, savings, investments,
         profit, cash flow, savings rate, breakdowns by category and spending type (Core,
         Necessary, Fun, Future), daily spending, a month-end forecast, and comparisons with the
-        previous month and the 6-month average.
+        previous month and the 6-month average. The month's totals include transactions marked as
+        one-offs; the rates, comparisons and averages leave them out (without_one_offs has the
+        totals they are based on).
 
         expenses/savings/investments are positive magnitudes here. Transfers between the
         user's own accounts are left out. Use it for "how did I do in March" questions.
@@ -118,11 +120,18 @@ def register(mcp: MCPServer) -> None:
         ctx: Context,
         year: Year = None,
         currency: Currency = DEFAULT_CURRENCY,
+        include_one_offs: Annotated[
+            bool, Field(description="Count transactions marked as one-offs too; false shows how the year normally went")
+        ] = False,
     ) -> YearlyAnalyticsData:
         """
-        The app's yearly analytics: yearly totals, month-by-month series (income, expenses,
-        savings, investments, savings rate), totals per category, highlights (best/worst
-        months) and trend directions. Use it for whole-year questions and month-to-month trends.
+        The app's yearly analytics: yearly totals, how they and every expense category compare with
+        the same days of the year before, spending by tag (trips) and top merchants, month-by-month
+        series (income, expenses, savings, investments, savings rate) and highlights (best/worst
+        months). Use it for whole-year questions, "what changed since last year" and trends.
+
+        Transactions the user marked as one-offs are left out unless include_one_offs is true;
+        one_off_count says how many there are. Say so when you quote a total without them.
 
         Monthly series are lists aligned with `months` (January first).
         """
@@ -131,7 +140,7 @@ def register(mcp: MCPServer) -> None:
         year = year or date.today().year
 
         with db_errors("load the year overview", user):
-            return _yearly_analytics(user.access_token, year, currency)
+            return _yearly_analytics(user.access_token, year, currency, include_one_offs)
 
     @mcp.tool(annotations=READ_ONLY)
     def get_budget(

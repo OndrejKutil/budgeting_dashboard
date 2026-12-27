@@ -61,6 +61,7 @@ class TransactionData(BaseModel):
         None, description="The user's own part: amount without what others owe or paid back. Budgets and analytics use it"
     )
     shared_parts: list[SharedPart] | None = Field(None, description="Who owes the user a part of this transaction")
+    is_one_off: bool = Field(False, description="Marked as a one-off: counts in totals, left out of averages, rates and comparisons")
 
     model_config = ConfigDict(
         # Allow Decimal to be serialized as float in JSON
@@ -184,6 +185,19 @@ class SixMonthAverage(BaseModel):
     net_cash_flow: float = Field(..., description="Average monthly net cash flow")
 
 
+class TotalsWithoutOneOffs(BaseModel):
+    """
+    A period's totals without the transactions marked as one-offs. Averages, rates and comparisons
+    are about these; compare an average with these and not with the full totals.
+    """
+    income: float
+    expense: float
+    saving: float
+    investment: float
+    profit: float
+    net_cash_flow: float
+
+
 class SummaryData(BaseModel):
     """Schema for financial summary data"""
     total_income: float = Field(..., description="Total income amount")
@@ -208,7 +222,8 @@ class SummaryData(BaseModel):
         default_factory=list,
         description="Average cumulative expenses by day of month over the previous six calendar months, one value per day of the requested month. Each month is padded with its final value and the sum divided by the months counted, so the series never decreases. Empty without history or when the request is not exactly one whole calendar month",
     )
-    six_month_average: SixMonthAverage | None = Field(None, description="Average monthly totals over the previous six months; null without history or when the request is not exactly one whole calendar month")
+    six_month_average: SixMonthAverage | None = Field(None, description="Average monthly totals over the previous six months, one-offs left out; null without history or when the request is not exactly one whole calendar month")
+    without_one_offs: TotalsWithoutOneOffs | None = Field(None, description="The totals above without one-offs; null when the period has none")
     
 
     
@@ -529,7 +544,8 @@ class MonthlyAnalyticsData(BaseModel):
     day_split: DaySplit = Field(..., description="Weekday vs Weekend spending split")
     category_concentration: CategoryConcentration = Field(..., description="Category concentration insights")
     comparison: MonthlyPeriodComparison = Field(..., description="Comparison with previous month")
-    six_month_average: MonthlySixMonthAverage | None = Field(None, description="Average of the six months before this one; null when the user has no history before this month")
+    six_month_average: MonthlySixMonthAverage | None = Field(None, description="Average of the six months before this one, one-offs left out; null when the user has no history before this month")
+    without_one_offs: TotalsWithoutOneOffs | None = Field(None, description="The totals above without one-offs; null when the month has none")
 
     daily_spending_heatmap: list[DailySpendingData] = Field(..., description="Daily spending data for heatmap")
     # breakdown: List[CategoryBreakdownData] # REMOVED
@@ -583,6 +599,7 @@ class YearlyHighlights(BaseModel):
     highest_cashflow_month: MonthMetric = Field(..., description="Month with highest cashflow")
     highest_expense_month: MonthMetric = Field(..., description="Month with highest expenses")
     highest_savings_rate_month: MonthMetric = Field(..., description="Month with highest savings rate")
+    most_saved_month: MonthMetric = Field(..., description="Month with the most saved, withdrawals taken off")
 
 class TrendDirectionItem(BaseModel):
     """Schema for a single trend direction metric"""
@@ -603,6 +620,73 @@ class YearlySpendingBalance(BaseModel):
     fun_share_pct: float = Field(..., description="Share of Fun expenses (%)")
     future_share_pct: float = Field(..., description="Share of Future expenses (%)")
 
+class YearlyChange(BaseModel):
+    """One figure against the same part of the year before"""
+    previous: float = Field(..., description="The figure in the year before")
+    change: float = Field(..., description="This year's figure minus that one")
+    change_pct: float | None = Field(None, description="Change in percent; null when the figure before was zero or negative")
+
+
+class YearlyComparison(BaseModel):
+    """
+    The year against the same days of the year before, both up to today for the current year.
+    One-offs are left out of both, or counted in both, like in the rest of the answer.
+    """
+    year: int = Field(..., description="The year before")
+    until: Date = Field(..., description="Last day compared, in the year before; it starts on January 1")
+    income: YearlyChange
+    expense: YearlyChange
+    saving: YearlyChange
+    investment: YearlyChange
+    profit: YearlyChange
+    net_cash_flow: YearlyChange
+
+
+class YearlyCategory(BaseModel):
+    """What one expense category cost this year and the year before"""
+    category_id: int | None = Field(None, description="Category id, for linking to its transactions")
+    name: str
+    total: float
+    previous: float | None = Field(None, description="The same part of the year before; null when the years can't be compared")
+
+
+class YearlyTag(BaseModel):
+    """What was spent under one tag. A transaction with two tags counts under both"""
+    tag_id: int
+    name: str
+    total: float = Field(..., description="Own part of the spending, refunds taken off")
+    count: int = Field(..., description="Number of transactions")
+
+
+class YearlyMerchant(BaseModel):
+    """What was spent at one merchant"""
+    name: str
+    total: float = Field(..., description="Own part of the spending, refunds taken off")
+    count: int = Field(..., description="Number of transactions")
+
+
+class YearlyOneOff(BaseModel):
+    """The largest one-off of the year"""
+    label: str = Field(..., description="Its note, merchant or category")
+    amount: float = Field(..., description="Signed: positive is money in")
+    date: Date
+
+
+class YearlyWorthData(BaseModel):
+    """
+    What the user owned on each day of a year. Daily closing values; the first day is December 31
+    of the year before, or the day of the first transaction when that is later.
+    """
+    year: int
+    currency: str
+    dates: list[Date]
+    cash: list[float] = Field(..., description="All accounts together, savings funds included")
+    investments: list[float | None] = Field(..., description="Trading 212 and typed-in holdings; null before the first known value")
+    starts_known: bool = Field(..., description="The first day covers everything, so last minus first is the change over the year")
+    has_investments: bool
+    largest_one_off: YearlyOneOff | None = None
+
+
 class YearlyAnalyticsData(BaseModel):
     """Schema for yearly analytics data"""
     year: int = Field(..., description="Year of the analytics")
@@ -613,7 +697,7 @@ class YearlyAnalyticsData(BaseModel):
     total_core_expense: float = Field(..., description="Total core expenses for the year")
     total_necessary_expense: float = Field(0.0, description="Total necessary expenses for the year")
     total_fun_expense: float = Field(..., description="Total fun expenses for the year")
-    total_future_expense: float = Field(..., description="Total future expenses for the year")
+    total_future_expense: float = Field(..., description="Put aside for the future: net savings, investments and expenses of type Future")
     profit: float = Field(..., description="Profit (income - expenses)")
     net_cash_flow: float = Field(..., description="Net cash flow")
     savings_rate: float = Field(..., description="Savings rate as percentage of income")
@@ -623,6 +707,12 @@ class YearlyAnalyticsData(BaseModel):
     highlights: YearlyHighlights = Field(..., description="Yearly highlights")
     trend_directions: TrendDirectionMetrics = Field(..., description="Trend direction metrics")
     spending_balance: YearlySpendingBalance = Field(..., description="Spending balance summary")
+    includes_one_offs: bool = Field(..., description="Whether transactions marked as one-offs count in the figures here")
+    one_off_count: int = Field(..., description="How many transactions of the year are marked as one-offs")
+    comparison: YearlyComparison | None = Field(None, description="Against the year before; null when that year wasn't recorded from its start")
+    categories: list[YearlyCategory] = Field(default_factory=list, description="Expense categories of either year, the largest first")
+    tags: list[YearlyTag] = Field(default_factory=list, description="Spending by tag, the largest first")
+    top_merchants: list[YearlyMerchant] = Field(default_factory=list, description="The merchants with the most spending, the largest first")
     
     months: list[str] = Field(..., description="Month names")
     monthly_income: list[float] = Field(..., description="Monthly income amounts")
@@ -634,7 +724,7 @@ class YearlyAnalyticsData(BaseModel):
         default_factory=list, description="Monthly necessary expense amounts"
     )
     monthly_fun_expense: list[float] = Field(..., description="Monthly fun expense amounts")
-    monthly_future_expense: list[float] = Field(..., description="Monthly future expense amounts")
+    monthly_future_expense: list[float] = Field(..., description="Put aside each month, like total_future_expense; 0 in a month that took more out than it put in")
     monthly_savings_rate: list[float] = Field(..., description="Monthly savings rate percentages")
     monthly_investment_rate: list[float] = Field(..., description="Monthly investment rate percentages")
     by_category: dict[str, float] = Field(..., description="Breakdown by category")

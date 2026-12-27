@@ -10,7 +10,13 @@ from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel, Field
 
 # schemas
-from ...schemas.base import CategoryInsight, PeriodComparison, SixMonthAverage, SummaryData
+from ...schemas.base import (
+    CategoryInsight,
+    PeriodComparison,
+    SixMonthAverage,
+    SummaryData,
+    TotalsWithoutOneOffs,
+)
 from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
 from ..transaction_filters import fetch_all_pages
 
@@ -113,10 +119,12 @@ def _fetch_first_transaction_date(access_token: str) -> date | None:
 def _fetch_summary_transactions(
     access_token: str, 
     start_date: date | None, 
-    end_date: date | None
+    end_date: date | None,
+    extra_fields: tuple[str, ...] = (),
 ) -> list[dict]:
     """
-    Fetch transactions from the database with optional date filtering.
+    Fetch transactions from the database with optional date filtering. `extra_fields` are more
+    columns or embeds to select.
     """
     from ...data.database import get_db_client
     try:
@@ -130,7 +138,9 @@ def _fetch_summary_transactions(
             COUNTED_AMOUNT_AS_AMOUNT,
             TRANSACTIONS_COLUMNS.DATE.value,
             TRANSACTIONS_COLUMNS.NOTES.value,
-            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value
+            TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value,
+            TRANSACTIONS_COLUMNS.IS_ONE_OFF.value,
+            *extra_fields,
         ])
         query = user_supabase_client.table("fct_transactions").select(
             f"{summary_fields}, dim_categories_users(type, category_name, spending_type), dim_accounts(currency)"
@@ -152,6 +162,14 @@ def _fetch_summary_transactions(
         logger.error(f'Database query failed for summary transactions: {str(e)}')
         logger.info(f'Query parameters - start_date: {start_date}, end_date: {end_date}')
         raise ConnectionError('Failed to fetch transactions from database. Please check your connection or try again later.')
+
+
+def regular_rows(df: pl.DataFrame) -> pl.DataFrame:
+    """The rows that averages, rates and comparisons use: everything not marked as a one-off."""
+    column = TRANSACTIONS_COLUMNS.IS_ONE_OFF.value
+    if column not in df.columns:
+        return df
+    return df.filter(~pl.col(column).cast(pl.Boolean).fill_null(False))
 
 
 def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
@@ -487,18 +505,21 @@ def _calculate_enriched_summary(
     empty; _summary_calc only supplies it for a request that is exactly one whole calendar month.
     """
     current_totals = _calculate_summary_totals(current_df)
-    previous_totals = _calculate_summary_totals(previous_df)
-    
-    comparison = _calculate_period_comparison(current_totals, previous_totals)
+    # The totals show everything; what they are compared by leaves one-offs out on both sides.
+    regular_df = regular_rows(current_df)
+    regular_totals = _calculate_summary_totals(regular_df)
+    previous_totals = _calculate_summary_totals(regular_rows(previous_df))
+
+    comparison = _calculate_period_comparison(regular_totals, previous_totals)
     
     # Rates
     savings_rate = 0.0
-    if current_totals.income > 0:
-        savings_rate = round((current_totals.saving / current_totals.income), 4)
+    if regular_totals.income > 0:
+        savings_rate = round((regular_totals.saving / regular_totals.income), 4)
         
     investment_rate = 0.0
-    if current_totals.income > 0:
-        investment_rate = round((current_totals.investment / current_totals.income), 4)
+    if regular_totals.income > 0:
+        investment_rate = round((regular_totals.investment / regular_totals.income), 4)
         
 
     daily_cumulative: list[float] = []
@@ -510,8 +531,9 @@ def _calculate_enriched_summary(
         daily_cumulative = _cumulative_expense_by_day(
             history_df, month_start, _elapsed_days(month_start, today or date.today())
         )
-        average_cumulative = _average_cumulative_expense(history_df, window, _days_in_month(month_start))
-        six_month_average = _calculate_six_month_average(history_df, window)
+        regular_history = regular_rows(history_df)
+        average_cumulative = _average_cumulative_expense(regular_history, window, _days_in_month(month_start))
+        six_month_average = _calculate_six_month_average(regular_history, window)
 
     return SummaryData(
         total_income=current_totals.income,
@@ -527,6 +549,9 @@ def _calculate_enriched_summary(
         daily_cumulative_expense=daily_cumulative,
         average_daily_cumulative_expense=average_cumulative,
         six_month_average=six_month_average,
+        without_one_offs=(
+            TotalsWithoutOneOffs(**regular_totals.model_dump()) if regular_df.height < current_df.height else None
+        ),
     )
 
 

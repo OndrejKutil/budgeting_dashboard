@@ -13,7 +13,7 @@ from ..helper.category_guidance import CATEGORY_MATCHING_GUIDANCE
 
 GuideTopic = Literal[
     "overview", "categories", "merchants", "funds", "transfers", "balances", "budgets",
-    "shared_costs", "investments", "import",
+    "shared_costs", "one_offs", "investments", "import",
 ]
 
 GUIDE: dict[str, str] = {
@@ -32,6 +32,8 @@ Budgeting Dashboard tracks one person's money.
 - Recurring items are expected regular payments (list_recurring).
 - Shared costs: parts of expenses other people owe the user, and what the user owes them
   (get_guide('shared_costs')).
+- One-offs: transactions the user marked as unusual, left out of averages, rates and
+  comparisons (get_guide('one_offs')).
 - Investments: Trading 212 holdings synced by the app plus holdings typed in by hand
   (get_guide('investments')).
 - Imports: every bank-file, screenshot or AI import is one batch the user can undo
@@ -157,6 +159,22 @@ Sharing a cost means someone else owes the user a part of an expense, or the use
 
 Only expenses can be shared, the parts can't add up to more than the expense, and a part that was
 already paid back can't shrink below what was paid. Always show the split and wait for a yes.""",
+
+    "one_offs": """\
+A transaction can be marked as a one-off (is_one_off): something unusual that would distort what
+is normal for the user, such as a building savings payout, a sold car or a new laptop.
+
+- It stays in every record, total, budget and balance. Averages, savings and investment rates,
+  comparisons with other periods and the spending forecast leave it out.
+- When a large one-off income was moved on to savings or investments the same day, mark those
+  transactions too. Otherwise the savings rate counts the saving without the income it came from.
+- A purchase paid from a savings fund: mark the withdrawal together with the purchase.
+- Set it with create_transactions or update_transaction; find marked ones with
+  search_transactions(one_off=true). get_year_overview leaves them out unless
+  include_one_offs=true.
+
+Marking is the user's decision. Suggest it when a single transaction explains a strange average,
+and wait for a yes. A regular but expensive payment (yearly insurance) is not a one-off.""",
 
     "investments": """\
 The Investments page shows holdings from two places in one currency: Trading 212 (synced by the

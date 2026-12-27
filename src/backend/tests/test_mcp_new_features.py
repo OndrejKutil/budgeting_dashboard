@@ -236,3 +236,17 @@ def test_short_notes_are_asked_for_everywhere_a_model_reads(db):
     notes = tools["create_transactions"].input_schema["$defs"]["NewTransaction"]["properties"]["notes"]["description"]
     assert "never a sentence" in notes
     assert "list_notes_to_sort" in str(call("get_guide", {"topic": "merchants"}))
+
+
+# ================================================================================================
+#                                           One-offs
+# ================================================================================================
+
+def test_one_off_mark_is_set_shown_and_kept_by_other_edits(db):
+    saved = call("create_transactions", {"transactions": [
+        {"account_id": CHECKING, "date": "2026-03-03", "amount": "-8000", "category_id": GROCERIES, "is_one_off": True},
+    ]})["result"][0]
+    assert saved["is_one_off"] is True
+
+    assert call("update_transaction", {"transaction_id": saved["id"], "notes": "laptop"})["is_one_off"] is True
+    assert call("update_transaction", {"transaction_id": saved["id"], "is_one_off": False})["is_one_off"] is False

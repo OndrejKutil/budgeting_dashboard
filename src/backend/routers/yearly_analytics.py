@@ -17,13 +17,19 @@ from ..helper.calculations.yearly_page_calc import (
     _yearly_analytics,
     _yearly_heatmap,
 )
+from ..helper.calculations.yearly_worth_calc import yearly_worth
 
 # rate limiting
 from ..helper.rate_limiter import RATE_LIMITS, limiter
 
 # schemas
 from ..schemas.base import DailySpendingData, EmergencyFundData, YearlyAnalyticsData
-from ..schemas.responses import EmergencyFundResponse, HeatmapResponse, YearlyAnalyticsResponse
+from ..schemas.responses import (
+    EmergencyFundResponse,
+    HeatmapResponse,
+    YearlyAnalyticsResponse,
+    YearlyWorthResponse,
+)
 
 # ================================================================================================
 #                                   Settings and Configuration
@@ -51,13 +57,16 @@ async def get_yearly_analytics(
     user: dict[str, str] = Depends(get_current_user),
     year: int = Query(datetime.now().year, description='Year for analytics'),
     base_currency: str = Query('CZK', description='Currency to convert all amounts into'),
+    include_one_offs: bool = Query(False, description='Count transactions marked as one-offs too'),
 ) -> YearlyAnalyticsResponse:
     '''
-    Get comprehensive yearly analytics including totals, monthly breakdown, and trends.
+    Get comprehensive yearly analytics: totals, monthly breakdown and a comparison with the year before.
     '''
         
     try:
-        analytics_data: YearlyAnalyticsData = _yearly_analytics(user['access_token'], year, base_currency)
+        analytics_data: YearlyAnalyticsData = _yearly_analytics(
+            user['access_token'], year, base_currency, include_one_offs
+        )
 
         return YearlyAnalyticsResponse(
             data=analytics_data,
@@ -177,3 +186,30 @@ async def get_yearly_heatmap(
     except Exception as e:
         logger.error(f'Unexpected error in get_yearly_heatmap: {str(e)}')
         raise fastapi.HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail='Failed to generate yearly heatmap')
+
+
+@router.get('/worth', response_model=YearlyWorthResponse)
+@limiter.limit(RATE_LIMITS["heavy"])
+async def get_yearly_worth(
+    request: Request,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user),
+    year: int = Query(datetime.now().year, ge=2000, le=2100, description='Year'),
+    base_currency: str = Query('CZK', description='Currency to convert all amounts into'),
+) -> YearlyWorthResponse:
+    '''
+    What the user owned on each day of the year: accounts with savings, and investments.
+    data is null for a year with nothing recorded.
+    '''
+    try:
+        return YearlyWorthResponse(
+            data=yearly_worth(user['access_token'], user['user_id'], year, base_currency),
+            success=True,
+            message=f'Yearly worth for {year} retrieved successfully',
+        )
+    except ConnectionError as e:
+        logger.error(f'Database connection failed: {str(e)}')
+        raise fastapi.HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail='Database connection failed. Please try again later.')
+    except Exception as e:
+        logger.error(f'Unexpected error in get_yearly_worth: {str(e)}')
+        raise fastapi.HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail='Failed to load what you own')

@@ -54,6 +54,10 @@ class NewTransaction(ImportRow):
         description="Only what the merchant and category don't already say, in a few words "
                     "('birthday gift', 'May rent'). Leave out when there is nothing to add; never a sentence.",
     )
+    is_one_off: bool = Field(
+        default=False,
+        description="Leave it out of averages, rates and comparisons. Only when the user says so. See get_guide('one_offs').",
+    )
 
 
 class SavedTransaction(BaseModel):
@@ -65,6 +69,7 @@ class SavedTransaction(BaseModel):
     savings_fund_id: str | None
     merchant: str | None = None
     notes: str | None
+    is_one_off: bool = False
     tag_ids: list[int] | None = None
 
 
@@ -78,6 +83,7 @@ def _saved(row: dict[str, Any], tag_ids: list[int] | None = None) -> SavedTransa
         savings_fund_id=row.get(TX.SAVINGS_FUND_ID.value),
         merchant=row.get(TX.MERCHANT.value),
         notes=row.get(TX.NOTES.value),
+        is_one_off=bool(row.get(TX.IS_ONE_OFF.value)),
         tag_ids=tag_ids,
     )
 
@@ -148,6 +154,7 @@ def register(mcp: MCPServer) -> None:
                         TX.MERCHANT.value: resolve_merchant(book, t.merchant),
                         TX.NOTES.value: t.notes,
                         TX.SAVINGS_FUND_ID.value: t.savings_fund_id,
+                        TX.IS_ONE_OFF.value: t.is_one_off,
                     }
                     for t in transactions
                 ])
@@ -175,6 +182,9 @@ def register(mcp: MCPServer) -> None:
         savings_fund_id: Annotated[str | None, Field(description="Move it into this savings fund")] = None,
         remove_savings_fund: Annotated[bool, Field(description="Take it out of its savings fund")] = False,
         tag_ids: Annotated[list[int] | None, Field(description="Replaces all its tags; [] removes them", max_length=10)] = None,
+        is_one_off: Annotated[
+            bool | None, Field(description="Mark it as a one-off, or take the mark off. See get_guide('one_offs')")
+        ] = None,
     ) -> SavedTransaction:
         """
         Change one transaction. Only the fields you pass change. Show the user the change
@@ -229,6 +239,8 @@ def register(mcp: MCPServer) -> None:
                 changes[TX.NOTES.value] = notes or None
             if savings_fund_id is not None or remove_savings_fund:
                 changes[TX.SAVINGS_FUND_ID.value] = merged.savings_fund_id
+            if is_one_off is not None:
+                changes[TX.IS_ONE_OFF.value] = is_one_off
             if not changes and tag_ids is None:
                 raise ToolError("Nothing to change: pass at least one field.")
 
