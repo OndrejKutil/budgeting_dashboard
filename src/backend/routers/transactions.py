@@ -38,7 +38,7 @@ from ..helper.shared_costs_store import (
 )
 from ..helper.transaction_filters import apply_common_filters, fetch_all_pages, summarise_amounts
 from ..schemas.base import TagData, TransactionData
-from ..schemas.requests import CreateTransactionRequest, TransactionRequest
+from ..schemas.requests import CreateTransactionRequest, OneOffRequest, TransactionRequest
 from ..schemas.responses import (
     DescriptionIndexResponse,
     TransactionsResponse,
@@ -123,6 +123,7 @@ async def get_transactions_summary(
     merchant: str | None = Query(None, description="Exact merchant names, percent-encoded and comma-separated"),
     months: str | None = Query(None, description="Comma-separated YYYY-MM list; matches any of them"),
     import_batch_id: str | None = Query(None, description="Only transactions from this statement import"),
+    one_off: bool | None = Query(None, description="Only transactions marked as one-offs (true) or only the others (false)"),
     base_currency: str = Query("CZK", description="Currency to convert all amounts into"),
     by_day: bool = Query(False, description="Also return day_totals: the net per date, transfers excluded"),
 ) -> TransactionSummaryResponse:
@@ -159,7 +160,7 @@ async def get_transactions_summary(
         query = apply_common_filters(
             query, start_date, end_date, category_id, account_id,
             savings_fund_id, category_type, min_amount, max_amount, search, tag_id,
-            months=months, import_batch_id=import_batch_id, merchant=merchant,
+            months=months, import_batch_id=import_batch_id, merchant=merchant, one_off=one_off,
         )
 
         rows = fetch_all_pages(query.order(TRANSACTIONS_COLUMNS.ID.value))
@@ -296,6 +297,7 @@ async def get_all_data(
     merchant: str | None = Query(None, description="Exact merchant names, percent-encoded and comma-separated"),
     months: str | None = Query(None, description="Comma-separated YYYY-MM list; matches any of them"),
     import_batch_id: str | None = Query(None, description="Only transactions from this statement import"),
+    one_off: bool | None = Query(None, description="Only transactions marked as one-offs (true) or only the others (false)"),
     limit: int | None = Query(100, ge=1, le=1000, description="Number of items to return (max 1000)"),
     offset: int | None = Query(0, ge=0, description="Number of items to skip")
 ) -> TransactionsResponse:
@@ -321,6 +323,7 @@ async def get_all_data(
             TRANSACTIONS_COLUMNS.SAVINGS_FUND_ID.value,
             TRANSACTIONS_COLUMNS.LINKED_TRANSACTION_ID.value,
             TRANSACTIONS_COLUMNS.COUNTED_AMOUNT.value,
+            TRANSACTIONS_COLUMNS.IS_ONE_OFF.value,
             SHARED_PARTS_EMBED,
         ])
 
@@ -347,7 +350,7 @@ async def get_all_data(
         query = apply_common_filters(
             query, start_date, end_date, category_id, account_id,
             savings_fund_id, category_type, min_amount, max_amount, search, tag_id,
-            months=months, import_batch_id=import_batch_id, merchant=merchant,
+            months=months, import_batch_id=import_batch_id, merchant=merchant, one_off=one_off,
         )
 
         # Within a day the last added comes first. Rows saved together (a purchase and the withdrawal
@@ -567,6 +570,40 @@ async def create_transaction(
         )
 
 
+# Before /{transaction_id}, which would match it too.
+@router.put("/one-off", response_model=TransactionSuccessResponse)
+@limiter.limit(RATE_LIMITS["write"])
+async def mark_one_off(
+    request: Request,
+    body: OneOffRequest,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user)
+) -> TransactionSuccessResponse:
+    """
+    Mark several transactions as one-offs, or take the mark off. Nothing else on them changes.
+    """
+    try:
+        client = get_db_client(user["access_token"])
+        changed = (
+            client.table("fct_transactions")
+            .update({TRANSACTIONS_COLUMNS.IS_ONE_OFF.value: body.is_one_off})
+            .in_(TRANSACTIONS_COLUMNS.ID.value, [str(i) for i in body.transaction_ids])
+            .execute()
+        ).data or []
+        return TransactionSuccessResponse(
+            success=True,
+            message=f"{len(changed)} transactions updated successfully",
+            data=[TransactionData(**item) for item in changed],
+        )
+
+    except Exception as e:
+        logger.error(f"Marking one-offs failed: {str(e)}")
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update the transactions"
+        )
+
+
 @router.put("/{transaction_id}", response_model=TransactionSuccessResponse)
 @limiter.limit(RATE_LIMITS["write"])
 async def update_transaction(
@@ -585,9 +622,10 @@ async def update_transaction(
 
         data = _transaction_row(transaction_data, user["user_id"])
         tag_ids = transaction_data.tags or []
-        # A client from before the merchant field doesn't send it; that must not erase it.
-        if "merchant" not in transaction_data.model_fields_set:
-            del data[TRANSACTIONS_COLUMNS.MERCHANT.value]
+        # A client from before one of these fields doesn't send it; that must not erase it.
+        for column in (TRANSACTIONS_COLUMNS.MERCHANT.value, TRANSACTIONS_COLUMNS.IS_ONE_OFF.value):
+            if column not in transaction_data.model_fields_set:
+                del data[column]
         parts_plan = plan_shared_parts(
             user_supabase_client, transaction_data.shared_parts, amount=transaction_data.amount,
             account_id=transaction_data.account_id_fk, category_id=transaction_data.category_id_fk,

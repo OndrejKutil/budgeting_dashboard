@@ -119,6 +119,8 @@ export interface Transaction {
     /** The user's own part (amount without what others owe or paid back). */
     counted_amount?: number | null;
     shared_parts?: SharedPart[] | null;
+    /** Marked by the user: counts in totals, left out of averages, rates and comparisons. */
+    is_one_off?: boolean;
 }
 
 // ================================================================================================
@@ -277,8 +279,20 @@ export interface SummaryData {
     daily_cumulative_expense: number[];
     /** Average cumulative expenses over the previous six months, one value per day of the month. Empty without history. */
     average_daily_cumulative_expense: number[];
-    /** Null without history. */
+    /** Null without history. One-offs are left out. */
     six_month_average: SixMonthAverage | null;
+    /** The totals without one-offs, for comparing with the average; null when there are none. */
+    without_one_offs: TotalsWithoutOneOffs | null;
+}
+
+/** A period's totals without the transactions marked as one-offs. */
+export interface TotalsWithoutOneOffs {
+    income: number;
+    expense: number;
+    saving: number;
+    investment: number;
+    profit: number;
+    net_cash_flow: number;
 }
 
 // ================================================================================================
@@ -439,7 +453,10 @@ export interface MonthlyAnalytics {
     day_split: DaySplit;
     category_concentration: CategoryConcentration;
     comparison: MonthlyPeriodComparison;
+    /** One-offs are left out. */
     six_month_average: MonthlySixMonthAverage | null;
+    /** The totals without one-offs, for comparing with the average; null when there are none. */
+    without_one_offs: TotalsWithoutOneOffs | null;
     daily_spending_heatmap: DailySpendingData[];
     income_breakdown: CategoryBreakdownData[];
     expenses_breakdown: CategoryBreakdownData[];
@@ -467,6 +484,69 @@ export interface YearlyHighlights {
     highest_cashflow_month: MonthMetric;
     highest_expense_month: MonthMetric;
     highest_savings_rate_month: MonthMetric;
+    most_saved_month: MonthMetric;
+}
+
+/** One yearly figure against the same part of the year before. */
+export interface YearlyChange {
+    previous: number;
+    change: number;
+    /** Null when the figure before was zero or negative. */
+    change_pct: number | null;
+}
+
+/** The year against the same days of the year before (both up to today for the current year). */
+export interface YearlyComparison {
+    year: number;
+    /** Last day compared, in the year before; it starts on January 1. */
+    until: string;
+    income: YearlyChange;
+    expense: YearlyChange;
+    saving: YearlyChange;
+    investment: YearlyChange;
+    profit: YearlyChange;
+    net_cash_flow: YearlyChange;
+}
+
+/** What one expense category cost this year and in the same part of the year before. */
+export interface YearlyCategory {
+    category_id: number | null;
+    name: string;
+    total: number;
+    /** Null when the years can't be compared. */
+    previous: number | null;
+}
+
+export interface YearlyTag {
+    tag_id: number;
+    name: string;
+    total: number;
+    count: number;
+}
+
+export interface YearlyMerchant {
+    name: string;
+    total: number;
+    count: number;
+}
+
+/**
+ * What the user owned on each day of a year. The first day is December 31 of the year before,
+ * or the day of the first transaction when that is later.
+ */
+export interface YearlyWorthData {
+    year: number;
+    currency: string;
+    dates: string[];
+    /** All accounts together, savings funds included. */
+    cash: number[];
+    /** Null before the first known value. */
+    investments: (number | null)[];
+    /** The first day covers everything, so last minus first is the change over the year. */
+    starts_known: boolean;
+    has_investments: boolean;
+    /** Signed: a positive amount is money in. */
+    largest_one_off: { label: string; amount: number; date: string } | null;
 }
 
 /**
@@ -517,6 +597,16 @@ export interface YearlyAnalyticsData {
     highlights: YearlyHighlights;
     trend_directions: TrendDirectionMetrics;
     spending_balance: YearlySpendingBalance;
+    /** Whether one-offs count in the figures here. */
+    includes_one_offs: boolean;
+    one_off_count: number;
+    /** Null when the year before wasn't recorded from its start. */
+    comparison: YearlyComparison | null;
+    /** Expense categories of either year, the largest first. */
+    categories: YearlyCategory[];
+    /** Spending by tag, the largest first. */
+    tags: YearlyTag[];
+    top_merchants: YearlyMerchant[];
     months: string[];
     monthly_income: number[];
     monthly_expense: number[];

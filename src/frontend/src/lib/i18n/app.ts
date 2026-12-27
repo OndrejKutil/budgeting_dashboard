@@ -98,10 +98,6 @@ export const app = area({
     transfer: 'Transfer',
   },
   states: {
-    growing: 'Growing',
-    declining: 'Declining',
-    stable: 'Stable',
-    creeping: 'Creeping',
     inactive: 'Inactive',
     noDataAvailable: 'No data available',
     netOutflowHint: 'Net outflow - consider adding contributions',
@@ -381,10 +377,6 @@ export const app = area({
     transfer: 'Převod',
   },
   states: {
-    growing: 'Roste',
-    declining: 'Klesá',
-    stable: 'Stabilní',
-    creeping: 'Roste',
     inactive: 'Neaktivní',
     noDataAvailable: 'Data nejsou k dispozici',
     netOutflowHint: 'Čistý odtok - zvažte přidání příspěvků',

@@ -181,7 +181,8 @@ function Chip({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode 
 /** Whether the row has anything for "Linked to" (see LinkedTo). */
 function hasLinks(transaction: Transaction): boolean {
   return !!(
-    transaction.paid_from_fund_id
+    transaction.is_one_off
+    || transaction.paid_from_fund_id
     || (transaction.savings_fund_id_fk && !isFundWithdrawal(transaction))
     || transaction.linked_purchase
     || transaction.shared_parts?.some((part) => part.open_amount > 0)
@@ -190,7 +191,7 @@ function hasLinks(transaction: Transaction): boolean {
 
 /**
  * What a row belongs with: the fund that paid for a purchase or that the money went to, the
- * purchase a withdrawal paid for, and who still owes a part.
+ * purchase a withdrawal paid for, and who still owes a part. Also says when it is a one-off.
  */
 function LinkedTo({
   transaction,
@@ -227,6 +228,11 @@ function LinkedTo({
           </SensitiveValue>
         </Chip>
       ))}
+      {transaction.is_one_off && (
+        <span className="inline-flex items-center rounded-full border border-border px-2.5 py-[0.1875rem] text-xs leading-4 text-muted-foreground">
+          {t('pages.transactions.oneOff')}
+        </span>
+      )}
     </div>
   );
 }

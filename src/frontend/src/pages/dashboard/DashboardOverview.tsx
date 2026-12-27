@@ -120,9 +120,12 @@ export default function DashboardOverview() {
     const left = whole(data.net_cash_flow);
 
     const average = data.six_month_average;
+    // The average leaves one-offs out, so the figure compared with it does too.
+    const usual = data.without_one_offs;
     const parts = (value: number) => formatMoneyParts(value, currency, 0);
+    const usualIncome = usual?.income ?? income;
     const ofIncome = (value: number) =>
-      income > 0 ? t('metrics.ofIncome', { rate: percentOf(value, income) }) : undefined;
+      usualIncome > 0 ? t('metrics.ofIncome', { rate: percentOf(value, usualIncome) }) : undefined;
 
     const leadMetrics: Metric[] = [
       {
@@ -130,14 +133,14 @@ export default function DashboardOverview() {
         label: t('metrics.cashFlow'),
         value: left,
         parts: parts(left),
-        comparison: { average: average?.net_cash_flow, direction: 'higherIsBetter', unit: 'amount' },
+        comparison: { average: average?.net_cash_flow, value: usual?.net_cash_flow, direction: 'higherIsBetter', unit: 'amount' },
       },
       {
         key: 'profit',
         label: t('metrics.profit'),
         value: profit,
         parts: parts(profit),
-        comparison: { average: average?.profit, direction: 'higherIsBetter', unit: 'amount' },
+        comparison: { average: average?.profit, value: usual?.profit, direction: 'higherIsBetter', unit: 'amount' },
       },
     ];
     const detailMetrics: Metric[] = [
@@ -146,30 +149,30 @@ export default function DashboardOverview() {
         label: t('metrics.income'),
         value: income,
         parts: parts(income),
-        comparison: { average: average?.income, direction: 'higherIsBetter', unit: 'percent' },
+        comparison: { average: average?.income, value: usual?.income, direction: 'higherIsBetter', unit: 'percent' },
       },
       {
         key: 'expenses',
         label: t('metrics.expenses'),
         value: expense,
         parts: parts(expense),
-        comparison: { average: average?.expense, direction: 'lowerIsBetter', unit: 'percent' },
+        comparison: { average: average?.expense, value: usual?.expense, direction: 'lowerIsBetter', unit: 'percent' },
       },
       {
         key: 'saved',
         label: t('metrics.saved'),
         value: saving,
         parts: parts(saving),
-        sub: ofIncome(saving),
-        comparison: { average: average?.saving, direction: 'higherIsBetter', unit: 'percent' },
+        sub: ofIncome(usual?.saving ?? saving),
+        comparison: { average: average?.saving, value: usual?.saving, direction: 'higherIsBetter', unit: 'percent' },
       },
       {
         key: 'invested',
         label: t('metrics.invested'),
         value: investing,
         parts: parts(investing),
-        sub: ofIncome(investing),
-        comparison: { average: average?.investment, direction: 'higherIsBetter', unit: 'percent' },
+        sub: ofIncome(usual?.investment ?? investing),
+        comparison: { average: average?.investment, value: usual?.investment, direction: 'higherIsBetter', unit: 'percent' },
       },
     ];
 

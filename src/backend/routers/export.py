@@ -52,7 +52,7 @@ async def export_transactions_csv(
         rows = fetch_all_pages(
             client.table("fct_transactions")
             .select(
-                "id_pk, date, amount, merchant, notes, created_at, "
+                "id_pk, date, amount, merchant, notes, is_one_off, created_at, "
                 "dim_categories_users(category_name, type, spending_type), "
                 "dim_accounts(account_name, type), "
                 "dim_savings_funds(fund_name)"
@@ -77,6 +77,7 @@ async def export_transactions_csv(
             "account_name",
             "account_type",
             "savings_fund_name",
+            "one_off",
             "created_at",
         ])
 
@@ -97,6 +98,7 @@ async def export_transactions_csv(
                 account.get("account_name", ""),
                 account.get("type", ""),
                 fund.get("fund_name", ""),
+                "yes" if row.get("is_one_off") else "",
                 row.get("created_at", ""),
             ])
 

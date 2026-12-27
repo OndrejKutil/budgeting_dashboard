@@ -91,6 +91,7 @@ def apply_common_filters(
     months: str | None = None,
     import_batch_id: str | None = None,
     merchant: str | None = None,
+    one_off: bool | None = None,
 ):
     """Apply all shared filter conditions to a query builder."""
     if start_date:
@@ -132,6 +133,8 @@ def apply_common_filters(
         query = query.in_(TRANSACTIONS_COLUMNS.MERCHANT.value, [unquote(name) for name in merchants])
     if tag_ids := split_csv(tag_id):
         query = query.in_("fct_transaction_tags.tag_id_fk", tag_ids)
+    if one_off is not None:
+        query = query.eq(TRANSACTIONS_COLUMNS.IS_ONE_OFF.value, one_off)
     if import_batch_id:
         try:
             uuid.UUID(import_batch_id)

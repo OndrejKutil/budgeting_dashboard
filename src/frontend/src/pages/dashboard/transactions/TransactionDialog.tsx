@@ -29,7 +29,9 @@ import { formatMoneyShort } from '@/lib/currency';
 import { suggestFor } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
 import { DescriptionField } from './DescriptionField';
+import { OneOffSection } from './OneOffSection';
 import { PayFromFund } from './PayFromFund';
+import type { OneOffMarking } from './use-one-off';
 import {
   CATEGORY_TYPE_LABEL_KEY,
   CATEGORY_TYPE_ORDER,
@@ -88,6 +90,7 @@ interface TransactionDialogProps {
   payback: PaybackSuggestion | null;
   onLinkPayback: (payback: PaybackSuggestion) => void;
   onDismissPayback: () => void;
+  oneOff: OneOffMarking;
 }
 
 export function TransactionDialog({
@@ -123,6 +126,7 @@ export function TransactionDialog({
   payback,
   onLinkPayback,
   onDismissPayback,
+  oneOff,
 }: TransactionDialogProps) {
   const { t, formatDate, formatNumber, currency: userCurrency } = useUser();
   const isTransfer = mode === 'transfer';
@@ -627,7 +631,7 @@ export function TransactionDialog({
               </Field>
             )}
 
-            {(canPayFromFund || canShare) && (
+            {(canPayFromFund || canShare || oneOff.available) && (
               <div className="border-b border-foreground/15">
                 {canPayFromFund && (
                   <PayFromFund
@@ -650,6 +654,13 @@ export function TransactionDialog({
                     total={Math.abs(amount ?? 0)}
                     currency={sourceCurrency}
                     error={errors.sharedParts}
+                  />
+                )}
+                {oneOff.available && (
+                  <OneOffSection
+                    checked={formData.is_one_off}
+                    onCheckedChange={on => setFormData(prev => ({ ...prev, is_one_off: on }))}
+                    marking={oneOff}
                   />
                 )}
               </div>

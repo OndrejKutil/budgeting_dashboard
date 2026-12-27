@@ -48,6 +48,10 @@ Merchants = Annotated[
     list[str] | None,
     Field(description="Only these merchants, exact names as list_merchants shows them (e.g. ['Billa'])"),
 ]
+OneOff = Annotated[
+    bool | None,
+    Field(description="true = only transactions marked as one-offs, false = only the others. See get_guide('one_offs')"),
+]
 MinAmount = Annotated[
     float | None,
     Field(description="Minimum signed amount in the account's currency (expenses are negative)"),
@@ -74,6 +78,7 @@ def _build_query(
     min_amount: float | None,
     max_amount: float | None,
     merchants: list[str] | None = None,
+    one_off: bool | None = None,
 ):
     """A filtered fct_transactions query with category, account, fund and tag names embedded."""
     # `!inner` turns an embed into an inner join, which is what lets apply_common_filters
@@ -111,6 +116,7 @@ def _build_query(
         search=text,
         tag_id=csv(tag_ids),
         merchant=merchant_csv,
+        one_off=one_off,
     )
 
 
@@ -151,6 +157,7 @@ class Transaction(BaseModel):
     account: str | None
     savings_fund: str | None
     tags: list[str]
+    is_one_off: bool = Field(description="Marked as a one-off: left out of averages, rates and comparisons")
 
 
 class TransactionSearchResult(BaseModel):
@@ -202,6 +209,7 @@ def register(mcp: MCPServer) -> None:
         tag_ids: TagIds = None,
         text: Text = None,
         merchants: Merchants = None,
+        one_off: OneOff = None,
         min_amount: MinAmount = None,
         max_amount: MaxAmount = None,
         sort: Annotated[
@@ -225,12 +233,15 @@ def register(mcp: MCPServer) -> None:
         with db_errors("search transactions", user):
             query = _build_query(
                 user.access_token,
-                [TX.ID.value, TX.DATE.value, TX.AMOUNT.value, TX.COUNTED_AMOUNT.value, TX.MERCHANT.value, TX.NOTES.value],
+                [
+                    TX.ID.value, TX.DATE.value, TX.AMOUNT.value, TX.COUNTED_AMOUNT.value, TX.MERCHANT.value,
+                    TX.NOTES.value, TX.IS_ONE_OFF.value,
+                ],
                 count=True,
                 start_date=start_date, end_date=end_date, category_ids=category_ids,
                 category_types=category_types, account_ids=account_ids,
                 savings_fund_ids=savings_fund_ids, tag_ids=tag_ids, text=text,
-                min_amount=min_amount, max_amount=max_amount, merchants=merchants,
+                min_amount=min_amount, max_amount=max_amount, merchants=merchants, one_off=one_off,
             )
             if sort in ("newest", "oldest"):
                 descending = sort == "newest"
@@ -258,6 +269,7 @@ def register(mcp: MCPServer) -> None:
                 account=account.get("account_name"),
                 savings_fund=_embedded(row, "dim_savings_funds").get("fund_name"),
                 tags=_tag_names(row),
+                is_one_off=bool(row.get(TX.IS_ONE_OFF.value)),
             ))
 
         return TransactionSearchResult(
@@ -283,6 +295,7 @@ def register(mcp: MCPServer) -> None:
         tag_ids: TagIds = None,
         text: Text = None,
         merchants: Merchants = None,
+        one_off: OneOff = None,
         min_amount: MinAmount = None,
         max_amount: MaxAmount = None,
         currency: Currency = DEFAULT_CURRENCY,
@@ -311,7 +324,7 @@ def register(mcp: MCPServer) -> None:
                 start_date=start_date, end_date=end_date, category_ids=category_ids,
                 category_types=category_types, account_ids=account_ids,
                 savings_fund_ids=savings_fund_ids, tag_ids=tag_ids, text=text,
-                min_amount=min_amount, max_amount=max_amount, merchants=merchants,
+                min_amount=min_amount, max_amount=max_amount, merchants=merchants, one_off=one_off,
             )
             # Every matching row, paged past the 1000-row cap; id order keeps pages disjoint.
             rows = fetch_all_pages(query.order(TX.ID.value))

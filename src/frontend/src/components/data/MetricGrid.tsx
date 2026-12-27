@@ -17,6 +17,8 @@ export interface MetricComparison {
    * percentage would be meaningless.
    */
   unit: 'percent' | 'amount';
+  /** What to compare instead of the shown amount: the same figure without one-offs, which averages leave out. */
+  value?: number;
 }
 
 export interface Metric {
@@ -143,7 +145,7 @@ export function MetricGrid({ metrics, className, size = 'md', formatAmount }: Me
           {metric.note !== undefined ? (
             <p className="mt-1 min-h-[1.25rem] text-[0.8125rem] text-muted-foreground">{metric.note}</p>
           ) : (
-            comparisonLine(metric.value, metric.comparison)
+            comparisonLine(metric.comparison?.value ?? metric.value, metric.comparison)
           )}
         </div>
       ))}

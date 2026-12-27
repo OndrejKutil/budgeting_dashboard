@@ -17,6 +17,7 @@ import type {
     MonthlyAnalytics,
     SpendingForecastData,
     YearlyAnalyticsData,
+    YearlyWorthData,
     EmergencyFundData,
     DailySpendingData,
     DividendCalculationResult,
@@ -255,6 +256,13 @@ export interface YearlyAnalyticsResponse {
  */
 export interface EmergencyFundResponse {
     data: EmergencyFundData;
+    success: boolean;
+    message: string;
+}
+
+/** What the user owned through a year; data is null when nothing was recorded by its end */
+export interface YearlyWorthResponse {
+    data: YearlyWorthData | null;
     success: boolean;
     message: string;
 }

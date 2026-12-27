@@ -47,6 +47,7 @@ from .base import (
     TransactionData,
     UnplannedRowResponse,
     YearlyAnalyticsData,
+    YearlyWorthData,
 )
 
 # ================================================================================================
@@ -343,6 +344,13 @@ class MonthlyAnalyticsResponse(BaseModel):
             }
         }
     )
+
+
+class YearlyWorthResponse(BaseModel):
+    """Response schema for what the user owned over a year"""
+    data: YearlyWorthData | None = Field(None, description="Null when nothing was recorded by the end of that year")
+    success: bool = Field(..., description="Indicates if the request was successful")
+    message: str = Field(..., description="Response message")
 
 
 class YearlyAnalyticsResponse(BaseModel):
