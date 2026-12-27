@@ -71,6 +71,9 @@ const NOTES = {
   10: ['Running shoes', 'IKEA', 'Books', 'Birthday gift'],
 };
 
+// Notes above whose transactions carry a tag (position in TAGS).
+const TAGGED_NOTES = { 'Birthday gift': 2, 'Train to Brno': 1, Bowling: 3 };
+
 // Notes above that name a shop become the merchant of the transaction.
 const MERCHANTS = new Set(['Albert', 'Lidl', 'Billa', 'Tesco', 'Bolt', 'Pho Saigon', 'IKEA', 'Spotify', 'Netflix']);
 
@@ -106,7 +109,7 @@ const TX = (() => {
       id_pk: `t-${String(n).padStart(4, '0')}`, user_id_fk: USER_ID, account_id_fk: account, category_id_fk: cat,
       amount: Math.round(amount), date, notes: null, created_at: `${date}T12:00:00Z`, savings_fund_id_fk: null,
       import_batch_id_fk: null, tags: [], linked_transaction_id_fk: null, linked_purchase: null, paid_from_fund_id: null,
-      counted_amount: Math.round(amount), shared_parts: null, merchant: null,
+      counted_amount: Math.round(amount), shared_parts: null, merchant: null, is_one_off: false,
       ...extra, ...(isMerchant && { merchant: extra.notes, notes: null }),
     });
   };
@@ -125,7 +128,7 @@ const TX = (() => {
         for (let i = 0; i < k; i++) {
           const day = 1 + Math.floor(r() * 28);
           const notes = NOTES[cat][Math.floor(r() * NOTES[cat].length)];
-          const tags = cat === 10 && notes === 'Birthday gift' ? [TAGS[2]] : [];
+          const tags = TAGGED_NOTES[notes] ? [TAGS[TAGGED_NOTES[notes]]] : [];
           add(y, m, day, cat, -(lo + r() * (hi - lo)) * seasonal, r() < 0.12 ? 'a-cash' : 'a-main', { notes, tags });
         }
       }
@@ -135,6 +138,10 @@ const TX = (() => {
       add(y, m, 11, 14, -8000, 'a-broker', { notes: 'ETF purchase' });
     }
   }
+  // One-offs: a payout with what was put away the same day, and a big purchase.
+  add(TY, 6, 4, 2, 120000, 'a-main', { notes: 'Insurance payout', is_one_off: true });
+  add(TY, 6, 4, 12, -90000, 'a-save', { notes: 'Payout to savings', is_one_off: true });
+  add(TY, 8, 21, 10, -14900, 'a-main', { notes: 'New sofa', is_one_off: true });
   // A purchase paid from a fund with its withdrawal, and one that somebody owes half of.
   add(TY, TM, TD, 10, -2506, 'a-main', { merchant: 'Nandej.cz', notes: 'Ski goggles', paid_from_fund_id: 'f-travel' });
   add(TY, TM, TD, 16, 2500, 'a-main', {
@@ -161,11 +168,18 @@ function totals(txs) {
   const investment = by('investment');
   return {
     income, expense, saving, investment,
-    profit: income - expense,
+    profit: income - expense - investment,
     cashflow: income - expense - saving - investment,
     savingsRate: income ? round((saving / income) * 100, 1) : 0,
     investmentRate: income ? round((investment / income) * 100, 1) : 0,
   };
+}
+
+/** The totals to compare with averages; null when the period has no one-offs. */
+function withoutOneOffs(txs) {
+  if (!txs.some((t) => t.is_one_off)) return null;
+  const { income, expense, saving, investment, profit, cashflow } = totals(txs.filter((t) => !t.is_one_off));
+  return { income, expense, saving, investment, profit, net_cash_flow: cashflow };
 }
 
 function breakdown(txs, type) {
@@ -181,9 +195,9 @@ function breakdown(txs, type) {
 const monthTx = (y, m) => TX.filter((t) => inMonth(t, y, m));
 const prevMonth = (y, m) => (m === 1 ? [y - 1, 12] : [y, m - 1]);
 
-function cumulativeExpense(y, m, upTo) {
+function cumulativeExpense(y, m, upTo, oneOffs = true) {
   const days = upTo ?? daysIn(y, m);
-  const txs = monthTx(y, m).filter((t) => typeOf(t) === 'expense');
+  const txs = monthTx(y, m).filter((t) => typeOf(t) === 'expense' && (oneOffs || !t.is_one_off));
   let acc = 0;
   return Array.from({ length: days }, (_, i) => {
     acc += sum(txs.filter((t) => Number(t.date.slice(8)) === i + 1).map((t) => Math.abs(t.amount)));
@@ -196,7 +210,7 @@ function sixMonthAverage(y, m) {
   let [yy, mm] = [y, m];
   for (let i = 0; i < 6; i++) {
     [yy, mm] = prevMonth(yy, mm);
-    rows.push(totals(monthTx(yy, mm)));
+    rows.push(totals(monthTx(yy, mm).filter((t) => !t.is_one_off)));
   }
   const avg = (k) => round(sum(rows.map((r) => r[k])) / rows.length, 2);
   return { rows, avg };
@@ -259,7 +273,7 @@ function summary(params) {
     const vals = [];
     for (let k = 0; k < 6; k++) {
       [yy, mm] = prevMonth(yy, mm);
-      const c = cumulativeExpense(yy, mm);
+      const c = cumulativeExpense(yy, mm, undefined, false);
       vals.push(c[Math.min(i, c.length - 1)]);
     }
     return round(sum(vals) / vals.length, 2);
@@ -283,6 +297,7 @@ function summary(params) {
         months_counted: rows.length, income: avg('income'), expense: avg('expense'), saving: avg('saving'),
         investment: avg('investment'), profit: avg('profit'), net_cash_flow: avg('cashflow'),
       },
+      without_one_offs: withoutOneOffs(txs),
     },
   });
 }
@@ -322,6 +337,7 @@ function monthly(params) {
       },
       category_concentration: { top_3_share_pct: round((sum(top3.map((c) => c.total)) / (cur.expense || 1)) * 100, 1), top_3_categories: top3 },
       comparison: { ...d('income', 'income'), ...d('expenses', 'expense'), ...d('savings', 'saving'), ...d('investments', 'investment'), ...d('profit', 'profit'), ...d('cashflow', 'cashflow') },
+      without_one_offs: withoutOneOffs(txs),
       six_month_average: {
         months_counted: 6, income: avg('income'), expenses: avg('expense'), savings: avg('saving'), investments: avg('investment'),
         profit: avg('profit'), cashflow: avg('cashflow'), savings_rate: avg('savingsRate'),
@@ -388,15 +404,32 @@ function forecast(params) {
 function yearly(params) {
   const y = Number(params.get('year') ?? TY);
   const months = Array.from({ length: y === TY ? TM : 12 }, (_, i) => i + 1);
-  const per = months.map((m) => ({ m, t: totals(monthTx(y, m)), txs: monthTx(y, m) }));
-  const all = totals(TX.filter((t) => t.date.startsWith(`${y}-`)));
+  const everything = params.get('include_one_offs') === 'true';
+  const counts = (t) => everything || !t.is_one_off;
+  const per = months.map((m) => { const txs = monthTx(y, m).filter(counts); return { m, t: totals(txs), txs }; });
+  const all = totals(per.flatMap((p) => p.txs));
   const spend = (txs, s) => sum(txs.filter((t) => typeOf(t) === 'expense' && catById.get(t.category_id_fk).spending_type === s).map((t) => Math.abs(t.amount)));
   const core = per.map((p) => round(spend(p.txs, 'Core'), 2));
   const necessary = per.map((p) => round(spend(p.txs, 'Necessary'), 2));
   const fun = per.map((p) => round(spend(p.txs, 'Fun'), 2));
   const future = per.map((p) => round(p.t.saving + p.t.investment, 2));
   const best = (arr) => { const i = arr.indexOf(Math.max(...arr)); return { month: SHORT[months[i] - 1], value: arr[i] }; };
-  const yearTx = TX.filter((t) => t.date.startsWith(`${y}-`));
+  const yearTx = TX.filter((t) => t.date.startsWith(`${y}-`) && counts(t));
+  const until = y === TY ? iso(y - 1, TM, TD) : iso(y - 1, 12, 31);
+  const beforeTx = TX.filter((t) => t.date.startsWith(`${y - 1}-`) && t.date <= until && counts(t));
+  const before = totals(beforeTx);
+  const change = (key) => ({ previous: before[key], change: round(all[key] - before[key], 2), change_pct: before[key] > 0 ? round((all[key] / before[key] - 1) * 100, 1) : null });
+  const spent = (txs, category) => round(sum(txs.filter((t) => t.category_id_fk === category.categories_id_pk).map((t) => -t.amount)), 2);
+  const categories = CATEGORIES.filter((c) => c.type === 'expense')
+    .map((c) => ({ category_id: c.categories_id_pk, name: c.category_name, total: spent(yearTx, c), previous: beforeTx.length ? spent(beforeTx, c) : null }))
+    .sort((a, b) => b.total - a.total);
+  // Rows of [key, amount] added up, the largest first.
+  const ranked = (rows) => {
+    const byKey = new Map();
+    for (const [key, amount] of rows) { const e = byKey.get(key) ?? { total: 0, count: 0 }; e.total = round(e.total - amount, 2); e.count += 1; byKey.set(key, e); }
+    return [...byKey].sort((a, b) => b[1].total - a[1].total);
+  };
+  const expenses = yearTx.filter((t) => typeOf(t) === 'expense');
   const rec = (type) => Object.fromEntries(breakdown(yearTx, type).map((c) => [c.category, c.total]));
   const coreCats = Object.fromEntries(breakdown(yearTx.filter((t) => ['Core', 'Necessary'].includes(catById.get(t.category_id_fk).spending_type)), 'expense').map((c) => [c.category, c.total]));
   const totalCore = sum(core); const totalNec = sum(necessary); const totalFun = sum(fun); const totalFuture = sum(future);
@@ -410,12 +443,23 @@ function yearly(params) {
         highest_cashflow_month: best(per.map((p) => p.t.cashflow)),
         highest_expense_month: best(per.map((p) => p.t.expense)),
         highest_savings_rate_month: best(per.map((p) => p.t.savingsRate)),
+        most_saved_month: best(per.map((p) => p.t.saving)),
       },
       trend_directions: {
         income_trend: { direction: 'stable', avg_monthly_change_pct: 1.2 },
         savings_rate_trend: { direction: 'growing', avg_monthly_change_pct: 2.8 },
         core_expense_trend: { direction: 'declining', avg_monthly_change_pct: -1.4 },
       },
+      includes_one_offs: everything,
+      one_off_count: TX.filter((t) => t.date.startsWith(`${y}-`) && t.is_one_off).length,
+      comparison: beforeTx.length ? {
+        year: y - 1, until, income: change('income'), expense: change('expense'), saving: change('saving'),
+        investment: change('investment'), profit: change('profit'), net_cash_flow: change('cashflow'),
+      } : null,
+      categories,
+      tags: ranked(expenses.flatMap((t) => t.tags.map((tag) => [tag.tags_id_pk, t.amount])))
+        .map(([id, e]) => ({ tag_id: id, name: TAGS.find((tag) => tag.tags_id_pk === id).tag_name, ...e })),
+      top_merchants: ranked(expenses.filter((t) => t.merchant).map((t) => [t.merchant, t.amount])).slice(0, 6).map(([name, e]) => ({ name, ...e })),
       spending_balance: { core_share_pct: round((totalCore / all3) * 100, 1), necessary_share_pct: round((totalNec / all3) * 100, 1), fun_share_pct: round((totalFun / all3) * 100, 1), future_share_pct: round((totalFuture / all3) * 100, 1) },
       months: months.map((m) => SHORT[m - 1]),
       monthly_income: per.map((p) => p.t.income), monthly_expense: per.map((p) => p.t.expense),
@@ -458,6 +502,25 @@ function heatmap(params) {
   return ok({ data: [...map].sort().map(([day, amount]) => ({ day, amount: round(amount, 2) })) });
 }
 
+// Made-up balances that only move with the generated transactions, plus the one-off of the year.
+function yearlyWorth(params) {
+  const y = Number(params.get('year') ?? TY);
+  if (y < TY - 1) return ok({ data: null });
+  const dates = [iso(y - 1, 12, 31)];
+  for (let m = 1; m <= 12; m++) for (let d = 1; d <= daysIn(y, m); d++) if (iso(y, m, d) <= TODAY_ISO) dates.push(iso(y, m, d));
+  const at = (date, opening, own) => round(opening + sum(TX.filter((t) => t.date <= date && own(t)).map((t) => (own === invested ? -t.amount : t.amount))), 2);
+  const invested = (t) => typeOf(t) === 'investment';
+  const kept = (t) => ['income', 'expense', 'investment'].includes(typeOf(t));
+  const oneOff = TX.find((t) => t.is_one_off && typeOf(t) === 'income' && t.date.startsWith(`${y}-`));
+  return ok({
+    data: {
+      year: y, currency: 'CZK', dates, cash: dates.map((d) => at(d, 60000, kept)), investments: dates.map((d) => at(d, 20000, invested)),
+      starts_known: true, has_investments: true,
+      largest_one_off: oneOff ? { label: oneOff.notes, amount: oneOff.amount, date: oneOff.date } : null,
+    },
+  });
+}
+
 function transactions(params) {
   let txs = TX;
   const f = (k) => params.get(k);
@@ -467,6 +530,7 @@ function transactions(params) {
   if (f('category_id')) txs = txs.filter((t) => f('category_id').split(',').map(Number).includes(t.category_id_fk));
   if (f('savings_fund_id')) txs = txs.filter((t) => t.savings_fund_id_fk === f('savings_fund_id'));
   if (f('category_type')) txs = txs.filter((t) => f('category_type').split(',').includes(typeOf(t)));
+  if (f('one_off')) txs = txs.filter((t) => t.is_one_off === (f('one_off') === 'true'));
   if (f('search')) txs = txs.filter((t) => `${t.merchant ?? ''} ${t.notes ?? ''}`.toLowerCase().includes(f('search').toLowerCase()));
   if (f('merchant')) txs = txs.filter((t) => f('merchant').split(',').map(decodeURIComponent).includes(t.merchant));
   const offset = Number(f('offset') ?? 0);
@@ -741,6 +805,7 @@ export function respond(method, path, params) {
     case '/yearly/analytics': return yearly(params);
     case '/yearly/emergency-fund': return emergency(params);
     case '/yearly/heatmap': return heatmap(params);
+    case '/yearly/worth': return yearlyWorth(params);
     case '/net-worth': return netWorth();
     case '/budgets': return budget(params);
     case '/transactions/years': return ok({ years: [TY, TY - 1] });

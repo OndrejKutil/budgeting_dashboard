@@ -1,7 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { DailySpendingData } from '@/lib/api/types/base';
 import { useUser } from '@/contexts/user-context';
+import { formatMoneyWhole } from '@/lib/currency';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
+import { forgetTransactionFilters, localDate, transactionsUrl } from '@/pages/dashboard/transactions/helpers';
 
 interface Props {
     data: DailySpendingData[];
@@ -15,6 +18,9 @@ const LABEL_OFFSET_Y = 20;
 const LABEL_OFFSET_X = 28;
 const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+/** How far the arrow keys move: weeks are columns, days are rows. */
+const KEY_STEP: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+
 function getIntensity(amount: number, p25: number, p50: number, p75: number): 1 | 2 | 3 | 4 {
     if (amount <= p25) return 1;
     if (amount <= p50) return 2;
@@ -22,9 +28,13 @@ function getIntensity(amount: number, p25: number, p50: number, p75: number): 1 
     return 4;
 }
 
+/** Spending on every day of the year. Picking a day shows its amount and links to its transactions. */
 export function YearlyHeatmap({ data, year }: Props) {
-    const { formatCurrency, formatDate, formatMonth, t } = useUser();
+    const { formatDate, formatMonth, t, currency } = useUser();
     const wrapRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    // The day with the most spending is picked at first: the one people wonder about.
+    const [picked, setPicked] = useState(() => data.reduce((top, day) => (day.amount > top.amount ? day : top)).day);
     const [tooltip, setTooltip] = useState<{ x: number; y: number; day: string; amount: number } | null>(null);
 
     const { grid, numWeeks, monthLabels } = useMemo(() => {
@@ -67,6 +77,24 @@ export function YearlyHeatmap({ data, year }: Props) {
         return { grid: cells, numWeeks: weeks, monthLabels: labels };
     }, [data, year, formatMonth]);
 
+    const pickedIndex = grid.findIndex((cell) => cell.date === picked);
+    const pickedCell = grid[pickedIndex];
+
+    // On a phone the year is wider than the screen: start at the picked day.
+    useEffect(() => {
+        const box = scrollRef.current;
+        if (box) box.scrollLeft = (pickedIndex / grid.length) * box.scrollWidth - box.clientWidth / 2;
+        // Only at first; later the picked day is under the finger already.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const handleKey = (event: KeyboardEvent) => {
+        const next = grid[pickedIndex + (KEY_STEP[event.key] ?? 0)];
+        if (!KEY_STEP[event.key] || !next) return;
+        event.preventDefault();
+        setPicked(next.date);
+    };
+
     const svgWidth = LABEL_OFFSET_X + numWeeks * STEP;
     const svgHeight = LABEL_OFFSET_Y + 7 * STEP + 4;
 
@@ -83,61 +111,84 @@ export function YearlyHeatmap({ data, year }: Props) {
     };
 
     return (
-        <div ref={wrapRef} className="relative w-full overflow-x-auto">
-            <svg
-                viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                width={svgWidth}
-                height={svgHeight}
-                style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
-                className="font-sans select-none"
+        <div ref={wrapRef} className="relative mt-5">
+            <div
+                ref={scrollRef}
+                role="group"
+                aria-label={t('pages.yearlyAnalytics.heatmapLabel')}
+                tabIndex={0}
+                onKeyDown={handleKey}
+                className="overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-                {/* Month labels */}
-                {monthLabels.map(({ month, col }) => (
-                    <text
-                        key={month}
-                        x={LABEL_OFFSET_X + col * STEP}
-                        y={LABEL_OFFSET_Y - 6}
-                        fontSize={9}
-                        fill="hsl(var(--muted-foreground))"
-                    >
-                        {month}
-                    </text>
-                ))}
-
-                {/* Day-of-week labels (Mon, Wed, Fri) */}
-                {DAY_LABELS.map((label, row) =>
-                    row % 2 === 1 ? (
+                <svg
+                    viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                    width="100%"
+                    aria-hidden="true"
+                    style={{ minWidth: svgWidth, height: 'auto', display: 'block' }}
+                    className="font-sans select-none"
+                >
+                    {/* Month labels */}
+                    {monthLabels.map(({ month, col }) => (
                         <text
-                            key={row}
-                            x={LABEL_OFFSET_X - 6}
-                            y={LABEL_OFFSET_Y + row * STEP + CELL_SIZE - 2}
-                            fontSize={8}
-                            textAnchor="end"
+                            key={month}
+                            x={LABEL_OFFSET_X + col * STEP}
+                            y={LABEL_OFFSET_Y - 6}
+                            fontSize={9}
                             fill="hsl(var(--muted-foreground))"
                         >
-                            {label}
+                            {month}
                         </text>
-                    ) : null
-                )}
+                    ))}
 
-                {/* Cells */}
-                {grid.map((cell) => (
-                    <rect
-                        key={cell.date}
-                        x={LABEL_OFFSET_X + cell.col * STEP}
-                        y={LABEL_OFFSET_Y + cell.row * STEP}
-                        width={CELL_SIZE}
-                        height={CELL_SIZE}
-                        rx={2}
-                        ry={2}
-                        fill={expenseColor(cell.intensity)}
-                        onMouseEnter={(e) => handleHover(e, cell.date, cell.amount)}
-                        onMouseMove={(e) => handleHover(e, cell.date, cell.amount)}
-                        onMouseLeave={() => setTooltip(null)}
-                        className="cursor-default"
-                    />
-                ))}
-            </svg>
+                    {/* Day-of-week labels (Mon, Wed, Fri) */}
+                    {DAY_LABELS.map((label, row) =>
+                        row % 2 === 1 ? (
+                            <text
+                                key={row}
+                                x={LABEL_OFFSET_X - 6}
+                                y={LABEL_OFFSET_Y + row * STEP + CELL_SIZE - 2}
+                                fontSize={8}
+                                textAnchor="end"
+                                fill="hsl(var(--muted-foreground))"
+                            >
+                                {label}
+                            </text>
+                        ) : null
+                    )}
+
+                    {/* Cells */}
+                    {grid.map((cell) => (
+                        <rect
+                            key={cell.date}
+                            x={LABEL_OFFSET_X + cell.col * STEP}
+                            y={LABEL_OFFSET_Y + cell.row * STEP}
+                            width={CELL_SIZE}
+                            height={CELL_SIZE}
+                            rx={2}
+                            ry={2}
+                            fill={expenseColor(cell.intensity)}
+                            onMouseEnter={(e) => handleHover(e, cell.date, cell.amount)}
+                            onMouseMove={(e) => handleHover(e, cell.date, cell.amount)}
+                            onMouseLeave={() => setTooltip(null)}
+                            onClick={() => setPicked(cell.date)}
+                            className="cursor-pointer"
+                        />
+                    ))}
+                    {pickedCell && (
+                        <rect
+                            x={LABEL_OFFSET_X + pickedCell.col * STEP - 1.5}
+                            y={LABEL_OFFSET_Y + pickedCell.row * STEP - 1.5}
+                            width={CELL_SIZE + 3}
+                            height={CELL_SIZE + 3}
+                            rx={3}
+                            fill="none"
+                            stroke="hsl(var(--foreground))"
+                            strokeWidth={1.5}
+                            pointerEvents="none"
+                        />
+                    )}
+                </svg>
+            </div>
 
             {/* HTML tooltip — positioned in CSS pixels so it tracks correctly regardless of SVG scaling */}
             {tooltip && (
@@ -149,25 +200,44 @@ export function YearlyHeatmap({ data, year }: Props) {
                     }}
                 >
                     <p className="text-[0.75rem] text-muted-foreground">
-                        {formatDate(tooltip.day, { weekday: 'short', month: 'short', day: 'numeric' })}
+                        {formatDate(localDate(tooltip.day), { weekday: 'short', month: 'short', day: 'numeric' })}
                     </p>
                     <p className="text-xs tabular-nums text-foreground">
-                        {tooltip.amount > 0 ? <SensitiveValue>{formatCurrency(tooltip.amount)}</SensitiveValue> : '—'}
+                        {tooltip.amount > 0 ? <SensitiveValue>{formatMoneyWhole(tooltip.amount, currency)}</SensitiveValue> : '—'}
                     </p>
                 </div>
             )}
 
-            {/* Legend */}
-            <div className="mt-3 flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
-                <span>{t('pages.yearlyAnalytics.heatmapLess')}</span>
-                {([0, 1, 2, 3, 4] as const).map((i) => (
-                    <span
-                        key={i}
-                        className="inline-block rounded-[2px]"
-                        style={{ width: CELL_SIZE, height: CELL_SIZE, background: expenseColor(i) }}
-                    />
-                ))}
-                <span>{t('pages.yearlyAnalytics.heatmapMore')}</span>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+                {pickedCell && (
+                    <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1" aria-live="polite">
+                        <span className="text-muted-foreground">
+                            {formatDate(localDate(picked), { weekday: 'long', month: 'long', day: 'numeric' })}
+                        </span>
+                        <span className="text-[1.25rem] font-light tabular-nums">
+                            <SensitiveValue>{formatMoneyWhole(pickedCell.amount, currency)}</SensitiveValue>
+                        </span>
+                        <Link
+                            to={transactionsUrl({ year: String(year), day: picked })}
+                            onClick={forgetTransactionFilters}
+                            className="inline-flex min-h-8 items-center rounded-sm underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                            {t('pages.yearlyAnalytics.seeTransactions')}
+                        </Link>
+                    </p>
+                )}
+                {/* Legend */}
+                <div className="flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
+                    <span>{t('pages.yearlyAnalytics.heatmapLess')}</span>
+                    {([0, 1, 2, 3, 4] as const).map((i) => (
+                        <span
+                            key={i}
+                            className="inline-block rounded-[2px]"
+                            style={{ width: CELL_SIZE, height: CELL_SIZE, background: expenseColor(i) }}
+                        />
+                    ))}
+                    <span>{t('pages.yearlyAnalytics.heatmapMore')}</span>
+                </div>
             </div>
         </div>
     );

@@ -29,6 +29,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.10.0',
+    date: '2026-12-27',
+    title: 'A year you can read',
+    changes: [
+      { kind: 'new', text: 'Mark a transaction as a one-off, like a payout or a big purchase. It stays in your records and totals but no longer distorts averages, rates and comparisons. Claude can do it too.' },
+      { kind: 'improved', text: 'The Yearly page compares everything with the same part of last year and shows which categories went up or down the most.' },
+      { kind: 'new', text: 'The Yearly page also shows how what you own changed through the year, what your trips and tags cost, and the merchants you spent the most at.' },
+      { kind: 'improved', text: 'Click a category, tag, merchant or a day on the Yearly page to see the transactions behind it.' },
+    ],
+  },
+  {
     version: '3.9.1',
     date: '2026-12-26',
     title: 'A clearer budget',
