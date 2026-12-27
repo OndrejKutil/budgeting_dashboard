@@ -694,7 +694,7 @@ class YearlyAnalyticsData(BaseModel):
     total_expense: float = Field(..., description="Total expenses for the year")
     total_saving: float = Field(..., description="Total savings for the year")
     total_investment: float = Field(..., description="Total investments for the year")
-    total_core_expense: float = Field(..., description="Total core expenses for the year")
+    total_core_expense: float = Field(..., description="Total core expenses of the months analyzed")
     total_necessary_expense: float = Field(0.0, description="Total necessary expenses for the year")
     total_fun_expense: float = Field(..., description="Total fun expenses for the year")
     total_future_expense: float = Field(..., description="Put aside for the future: net savings, investments and expenses of type Future")
@@ -781,25 +781,28 @@ class YearlyAnalyticsData(BaseModel):
 
 
 class EmergencyFundData(BaseModel):
-    """Schema for emergency fund analysis data"""
+    """
+    Emergency fund analysis. A past year is averaged whole, the current one over the last twelve
+    finished months.
+    """
     year: int = Field(..., description="Year of the analysis")
     
     # Core Expenses (Existing)
     average_monthly_core_expenses: float = Field(..., description="Average monthly core expenses")
-    total_core_expenses: float = Field(..., description="Total core expenses for the year")
+    total_core_expenses: float = Field(..., description="Total core expenses of the months analyzed")
     three_month_core_target: float = Field(..., description="Target amount for 3-month core emergency fund")
     six_month_core_target: float = Field(..., description="Target amount for 6-month core emergency fund")
     core_category_breakdown: dict[str, float] = Field(..., description="Breakdown of core expenses by category")
     
     # Core + Necessary Expenses (New)
     average_monthly_core_necessary: float = Field(..., description="Average monthly core + necessary expenses")
-    total_core_necessary: float = Field(..., description="Total core + necessary expenses for the year")
+    total_core_necessary: float = Field(..., description="Total core + necessary expenses of the months analyzed")
     three_month_core_necessary_target: float = Field(..., description="Target amount for 3-month core + necessary emergency fund")
     six_month_core_necessary_target: float = Field(..., description="Target amount for 6-month core + necessary emergency fund")
     
     # All Expenses (New - sans Future)
     average_monthly_all_expenses: float = Field(..., description="Average monthly all expenses (excluding future)")
-    total_all_expenses: float = Field(..., description="Total all expenses for the year (excluding future)")
+    total_all_expenses: float = Field(..., description="Total all expenses of the months analyzed (excluding future)")
     three_month_all_target: float = Field(..., description="Target amount for 3-month all expenses emergency fund")
     six_month_all_target: float = Field(..., description="Target amount for 6-month all expenses emergency fund")
     

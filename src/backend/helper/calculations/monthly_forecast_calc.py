@@ -75,7 +75,7 @@ def _split_payments(
     """
     (payments up to today, payments known to come later this month), in base_currency.
 
-    Amounts are absolute, refunds included, because that is how the page adds up expenses: the
+    Spending is positive and refunds are negative, the way the page adds up expenses: the
     forecast has to continue from the same figure. One-offs of past months are left out, so they
     aren't expected again; one of this month counts as spent and, like a planned payment, says
     nothing about the rest of the month.
@@ -136,7 +136,7 @@ def _split_payments(
         payment = model.Payment(
             date=date.fromisoformat(row[TRANSACTIONS_COLUMNS.DATE.value]),
             category=row["dim_categories_users"][CATEGORIES_COLUMNS.NAME.value],
-            amount=abs(float(row[TRANSACTIONS_COLUMNS.COUNTED_AMOUNT.value]))
+            amount=-float(row[TRANSACTIONS_COLUMNS.COUNTED_AMOUNT.value])  # a refund comes off
             * get_rate(currencies.get(row[TRANSACTIONS_COLUMNS.ACCOUNT_ID.value]), base_currency),
             planned=row[TRANSACTIONS_COLUMNS.ID.value] in planned_ids or one_off,
         )

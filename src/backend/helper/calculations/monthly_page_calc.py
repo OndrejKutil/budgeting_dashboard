@@ -32,6 +32,7 @@ from .summary_calc import (
     _fetch_summary_transactions,
     _month_rows,
     _months_with_history,
+    net_amount,
     regular_rows,
 )
 
@@ -80,7 +81,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
             'spending_type': pl.Series(dtype=pl.Utf8),
             'savings_funds': pl.Series(dtype=pl.Utf8),
             'date_parsed': pl.Series(dtype=pl.Date),
-            'abs_amount': pl.Series(dtype=pl.Float64),
+            'net_amount': pl.Series(dtype=pl.Float64),
             'currency': pl.Series(dtype=pl.Utf8),
         })
 
@@ -149,14 +150,14 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
     # Derived columns
     df = df.with_columns([
         pl.col('date').str.to_date().alias('date_parsed'),
-        pl.col('amount').abs().alias('abs_amount')
+        net_amount().alias('net_amount')
     ])
     
     return cast(pl.DataFrame, df)
 
 
 def _apply_currency_conversion(df: pl.DataFrame, base_currency: str) -> pl.DataFrame:
-    """Multiply amount and abs_amount by exchange rates so all values are in base_currency."""
+    """Multiply amount and net_amount by exchange rates so all values are in base_currency."""
     if df.is_empty() or 'currency' not in df.columns:
         return df
     from ..exchange_rates import get_rate
@@ -164,7 +165,7 @@ def _apply_currency_conversion(df: pl.DataFrame, base_currency: str) -> pl.DataF
     rates = pl.Series('_rate', [get_rate(c, base_currency) for c in currencies], dtype=pl.Float64)
     return df.with_columns([
         (pl.col('amount') * rates).alias('amount'),
-        (pl.col('abs_amount') * rates).alias('abs_amount'),
+        (pl.col('net_amount') * rates).alias('net_amount'),
     ])
 
 
@@ -182,12 +183,12 @@ def _calculate_monthly_totals(df: pl.DataFrame) -> MonthlyTotals:
     savings_fund_income = income_df.filter(pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY).select(pl.col('amount').sum()).item() or 0.0
     total_income_wo_savings_funds = total_income - savings_fund_income
 
-    # Expenses, savings, investments (absolute)
-    total_expenses = df.filter(pl.col('category_type') == 'expense').select(pl.col('abs_amount').sum()).item() or 0.0
-    total_savings = df.filter(pl.col('category_type') == 'saving').select(pl.col('abs_amount').sum()).item() or 0.0
-    # Net savings = (Total Savings (abs)) - (Withdrawals (positive))
+    # Expenses, savings, investments: money out, less what came back
+    total_expenses = df.filter(pl.col('category_type') == 'expense').select(pl.col('net_amount').sum()).item() or 0.0
+    total_savings = df.filter(pl.col('category_type') == 'saving').select(pl.col('net_amount').sum()).item() or 0.0
+    # Net savings = (Total Savings) - (Withdrawals (positive))
     total_savings_w_withdrawals = total_savings - savings_fund_income
-    total_investments = df.filter(pl.col('category_type') == 'investment').select(pl.col('abs_amount').sum()).item() or 0.0
+    total_investments = df.filter(pl.col('category_type') == 'investment').select(pl.col('net_amount').sum()).item() or 0.0
     
     # Profit and Cashflow
     # Profit = Clean Income - Expenses - Investments
@@ -224,13 +225,13 @@ def _calculate_run_rate(df: pl.DataFrame, year: int, month: int) -> RunRateForec
     # Calculate expenses so far
     expenses_so_far = 0.0
     if not df.is_empty():
-         expenses_so_far = df.filter(pl.col('category_type') == 'expense').select(pl.col('abs_amount').sum()).item() or 0.0
+         expenses_so_far = df.filter(pl.col('category_type') == 'expense').select(pl.col('net_amount').sum()).item() or 0.0
     
     avg_daily = 0.0
     if days_elapsed > 0:
         regular = regular_rows(df)
         avg_daily = (
-            regular.filter(pl.col('category_type') == 'expense').select(pl.col('abs_amount').sum()).item() or 0.0
+            regular.filter(pl.col('category_type') == 'expense').select(pl.col('net_amount').sum()).item() or 0.0
         ) / days_elapsed
         
     projected = expenses_so_far + (avg_daily * days_remaining)
@@ -274,7 +275,7 @@ def _calculate_day_split(df: pl.DataFrame) -> DaySplit:
     def calc_avg(sub_df):
         if sub_df.is_empty():
             return 0.0
-        total = sub_df.select(pl.col('abs_amount').sum()).item() or 0.0
+        total = sub_df.select(pl.col('net_amount').sum()).item() or 0.0
         # Count unique days
         n_days = sub_df.select(pl.col('date_parsed').n_unique()).item()
         return total / n_days if n_days > 0 else 0.0
@@ -295,14 +296,14 @@ def _calculate_concentration(df: pl.DataFrame) -> CategoryConcentration:
         return CategoryConcentration(top_3_share_pct=0.0, top_3_categories=[])
         
     expenses = df.filter(pl.col('category_type') == 'expense')
-    total_expenses = expenses.select(pl.col('abs_amount').sum()).item() or 0.0
+    total_expenses = expenses.select(pl.col('net_amount').sum()).item() or 0.0
     
     if total_expenses == 0:
          return CategoryConcentration(top_3_share_pct=0.0, top_3_categories=[])
          
     cat_breakdown = (
         expenses.group_by('category_name')
-        .agg(pl.col('abs_amount').sum().alias('total'))
+        .agg(pl.col('net_amount').sum().alias('total'))
         .sort('total', descending=True)
         .head(3)
     )
@@ -391,7 +392,7 @@ def _calculate_daily_spending_heatmap(df: pl.DataFrame) -> list[DailySpendingDat
     daily_spending = (
         df.filter(pl.col('category_type') == 'expense')
           .group_by('date_parsed')
-          .agg(pl.col('abs_amount').sum())
+          .agg(pl.col('net_amount').sum())
           .sort('date_parsed')
     )
     
@@ -401,7 +402,7 @@ def _calculate_daily_spending_heatmap(df: pl.DataFrame) -> list[DailySpendingDat
             result.append(
                 DailySpendingData(
                     day=row['date_parsed'].isoformat(),
-                    amount=round(row['abs_amount'], 2)
+                    amount=round(row['net_amount'], 2)
                 )
             )
     return result
@@ -418,7 +419,7 @@ def _calculate_category_breakdown(df: pl.DataFrame, cat_type: str = 'expense') -
     category_data = (
         df.filter(pl.col('category_type') == cat_type)
           .group_by('category_name')
-          .agg(pl.col('abs_amount').sum())
+          .agg(pl.col('net_amount').sum())
     )
     
     if category_data.is_empty():
@@ -427,7 +428,7 @@ def _calculate_category_breakdown(df: pl.DataFrame, cat_type: str = 'expense') -
     return [
         CategoryBreakdownData(
             category=str(row['category_name']),
-            total=round(row['abs_amount'], 2)
+            total=round(row['net_amount'], 2)
         )
         for row in category_data.iter_rows(named=True)
     ]
@@ -450,7 +451,7 @@ def _calculate_spending_type_breakdown(df: pl.DataFrame) -> list[SpendingTypeBre
     ]
     
     for type_name, condition in configs:
-        amount = df.filter(condition).select(pl.col('abs_amount').sum()).item()
+        amount = df.filter(condition).select(pl.col('net_amount').sum()).item()
         if amount and amount > 0:
             breakdown.append(
                 SpendingTypeBreakdownData(

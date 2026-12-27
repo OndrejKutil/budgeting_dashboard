@@ -67,9 +67,10 @@ merchant yet, so offer this after an import.""",
 
     "categories": f"""\
 Category types:
-- income: real money coming in (salary, refunds, gifts received). "Savings Funds Withdrawal" is
+- income: real money coming in (salary, gifts received). "Savings Funds Withdrawal" is
   the income category for taking money back out of a fund.
-- expense: real spending.
+- expense: real spending. A refund goes here too, as a positive amount in the category of the
+  purchase: it comes off the spending.
 - saving: money put aside, usually into a savings fund ("Emergency Fund Saving", "Monthly Saving").
 - investment: money sent to investing (broker deposits, pension contributions, crypto).
 - exclude: left out of income and spending. Used for moves between the user's own accounts

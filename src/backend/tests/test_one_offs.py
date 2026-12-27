@@ -61,6 +61,48 @@ def test_month_keeps_totals_and_leaves_one_offs_out_of_the_rest(monkeypatch):
     assert data.without_one_offs and (data.without_one_offs.income, data.without_one_offs.saving) == (1000, 200)
 
 
+def test_refunds_come_off_spending(monkeypatch):
+    rows = [
+        tx("2026-03-01", 1000, "income", "Salary"), tx("2026-03-02", -300, "expense"), tx("2026-03-04", 100, "expense"),
+        tx("2026-03-05", -500, "saving", "Fund"), tx("2026-03-06", 200, "saving", "Fund"),
+    ]
+    monkeypatch.setattr(monthly_page_calc, "_fetch_summary_transactions", lambda *a: rows)
+    monkeypatch.setattr(monthly_page_calc, "_fetch_first_transaction_date", lambda token: D(2026, 3, 1))
+    month = monthly_page_calc._monthly_analytics("t", 2026, 3)
+    assert (month.expenses, month.savings, month.profit, month.cashflow) == (200, 300, 800, 500)
+    assert [(c.category, c.total) for c in month.expenses_breakdown] == [("Food", 200)]
+    assert [(s.type, s.amount) for s in month.spending_type_breakdown if s.amount] == [("Core", 200)]
+
+    df = _prepare_transactions_dataframe(rows)
+    overview = _calculate_enriched_summary(df, df.clear())
+    assert (overview.total_expense, overview.total_saving, overview.profit) == (200, 300, 800)
+
+
+@pytest.mark.parametrize("year, today, expected", [
+    (2026, D(2027, 1, 1), (D(2026, 1, 1), D(2026, 12, 31))),
+    (2027, D(2027, 1, 1), (D(2026, 1, 1), D(2026, 12, 31))),
+    (2026, D(2026, 12, 27), (D(2025, 12, 1), D(2026, 11, 30))),
+])
+def test_emergency_fund_months(year, today, expected):
+    assert yearly_page_calc._emergency_fund_months(year, today) == expected
+
+
+def test_emergency_fund_is_filled_on_the_first_day_of_the_year(monkeypatch):
+    rows = [
+        tx("2026-11-05", -400, "expense"), tx("2026-12-05", -700, "expense"), tx("2026-12-09", 100, "expense"),
+        tx("2027-01-01", -50, "expense"),
+    ]
+    monkeypatch.setattr(yearly_page_calc, "_fetch_emergency_fund_transactions",
+                        lambda token, start, end: [t for t in rows if start.isoformat() <= t["date"] <= end.isoformat()])
+    data = yearly_page_calc._emergency_fund_analysis("t", 2027, today=D(2027, 1, 1))
+    assert (data.average_monthly_core_expenses, data.months_analyzed) == (500, 2)
+
+    # Somebody who started this month sees what they have so far.
+    del rows[:3]
+    data = yearly_page_calc._emergency_fund_analysis("t", 2027, today=D(2027, 1, 1))
+    assert (data.average_monthly_core_expenses, data.months_analyzed) == (50, 1)
+
+
 def test_month_projection_counts_a_one_off_once(monkeypatch):
     class Today(datetime.date):
         @classmethod
@@ -139,8 +181,9 @@ def test_year_is_compared_with_the_same_days_of_the_year_before(yearly):
     assert (data.comparison.income.change, data.comparison.income.change_pct) == (500, 50)
     # Nothing was saved the year before, so there is no percentage.
     assert (data.comparison.saving.change, data.comparison.saving.change_pct) == (300, None)
-    # The refund adds up like in the page's Expenses.
-    assert [(c.name, c.total, c.previous) for c in data.categories] == [("Food", 320, 200), ("Car", 0, 300)]
+    # The refund comes off, in the page's Expenses too.
+    assert (data.total_expense, data.expense_by_category, data.monthly_expense[0]) == (200, {"Food": 200}, 200)
+    assert [(c.name, c.total, c.previous) for c in data.categories] == [("Food", 200, 200), ("Car", 0, 300)]
     assert data.categories[1].category_id == sum(map(ord, "Car"))
 
 
