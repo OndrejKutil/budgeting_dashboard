@@ -95,8 +95,3 @@ export function forecast(input: { value: number; deposit: number; years: number;
   assumedFactors ??= growthFactors(EXPECTED_RETURN, VOLATILITY, MAX_YEARS * 12);
   return simulate(assumedFactors, input);
 }
-
-/** Exact middle result of a lump sum without deposits. */
-export function medianLumpSum(value: number, years: number, volatility: number, expected = EXPECTED_RETURN): number {
-  return value * Math.exp(years * (Math.log(1 + expected) - (volatility * volatility) / 2));
-}

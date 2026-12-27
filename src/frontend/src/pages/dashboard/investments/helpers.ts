@@ -1,7 +1,7 @@
 import type { IndexKey, InvestmentHolding, InvestmentSpan } from '@/lib/api/types';
 import type { DashboardTranslationKey } from '@/lib/i18n';
 
-export const TABS = ['overview', 'performance', 'holdings', 'forecast', 'whatif', 'tax'] as const;
+export const TABS = ['overview', 'performance', 'holdings', 'forecast', 'modeling', 'tax'] as const;
 export type Tab = (typeof TABS)[number];
 export const isTab = (value: string | null): value is Tab => (TABS as readonly (string | null)[]).includes(value);
 
@@ -10,7 +10,7 @@ export const TAB_LABEL_KEY: Record<Tab, DashboardTranslationKey> = {
   performance: 'pages.investments.tabPerformance',
   holdings: 'pages.investments.tabHoldings',
   forecast: 'pages.investments.tabForecast',
-  whatif: 'pages.investments.tabWhatIf',
+  modeling: 'pages.investments.tabModeling',
   tax: 'pages.investments.tabTax',
 };
 

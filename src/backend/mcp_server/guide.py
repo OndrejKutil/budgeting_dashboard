@@ -191,6 +191,10 @@ app, read-only) and holdings the user typed in (another broker, a pension fund).
 - set_holding_targets: target share per holding (0-100, all must add up to 100) and the index a
   holding follows.
 
+- model_investment (with search_stocks for tickers): what a basket of stocks or ETFs would be
+  worth had it been bought 1-10 years ago, next to the same money split like the user's
+  portfolio, an all-world index and a savings account. It is the past, not a forecast.
+
 Money paid to a broker is an investment-type transaction (get_guide('categories')); holdings are
 tracked separately and don't change account balances. Never promise returns or give advice beyond
 what the numbers show.""",
