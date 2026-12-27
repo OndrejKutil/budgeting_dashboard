@@ -84,6 +84,7 @@ export function YearlyWorth({ worth }: { worth: YearlyWorthData }) {
               <YAxis hide domain={[(min: number) => Math.min(0, min), (max: number) => (noted && !roomy ? max * 1.35 : max)]} />
               <Tooltip
                 contentStyle={TOOLTIP_STYLE}
+                itemStyle={{ color: 'hsl(var(--popover-foreground))' }}
                 labelFormatter={(index) => formatDate(dayOf(Number(index)), { day: 'numeric', month: 'long' })}
                 formatter={(value: number, name: string) => [<SensitiveValue key="value">{money(value)}</SensitiveValue>, name]}
               />
