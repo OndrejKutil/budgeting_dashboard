@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from ..auth.auth import api_key_auth, get_current_user
 from ..data.database import get_db_client
+from ..helper import modeling_service, stock_prices
 from ..helper.index_history import build_index_history, convert_series
 from ..helper.market_data import (
     BENCHMARKS,
@@ -15,9 +16,17 @@ from ..helper.market_data import (
     load_benchmark_prices,
     load_fx_history,
 )
+from ..helper.modeling import NotEnoughHistory
 from ..helper.rate_limiter import RATE_LIMITS, limiter
 from ..schemas.base import IndexHistoryData
+from ..schemas.modeling import (
+    ModelRequest,
+    ModelResponse,
+    StockMatch,
+    StockSearchResponse,
+)
 from ..schemas.responses import IndexHistoryResponse
+from .investments import _load_overview
 
 logger = logging.getLogger(__name__)
 
@@ -73,4 +82,56 @@ def get_index_history(
         logger.info(f"Error: {str(e)}")
         raise fastapi.HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to load past index prices."
+        )
+
+
+_PRICES_UNAVAILABLE = "Stock prices didn't load. Try again in a moment."
+
+
+@router.get("/stock-search", response_model=StockSearchResponse)
+@limiter.limit(RATE_LIMITS["standard"])
+def search_stocks(
+    request: Request,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user),
+    q: str = Query(..., min_length=1, max_length=40, description="Part of a name or ticker"),
+) -> StockSearchResponse:
+    """Stocks and ETFs that can be added to a model."""
+    try:
+        found = stock_prices.search(q)
+    except (stock_prices.PricesUnavailable, stock_prices.UnknownSymbol):
+        raise fastapi.HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=_PRICES_UNAVAILABLE)
+    matches = [StockMatch.model_validate(result, from_attributes=True) for result in found]
+    return StockSearchResponse(data=matches, success=True, message="Search finished.")
+
+
+@router.post("/model", response_model=ModelResponse)
+@limiter.limit(RATE_LIMITS["standard"])
+def model_investment(
+    request: Request,
+    payload: ModelRequest,
+    api_key: str = Depends(api_key_auth),
+    user: dict[str, str] = Depends(get_current_user),
+) -> ModelResponse:
+    """What a basket of stocks would be worth had it been bought some years ago. Stores nothing."""
+    try:
+        db = get_db_client(user["access_token"])
+        owned = _load_overview(db, user["access_token"], user["user_id"], payload.currency).holdings
+        data = modeling_service.build_model(db, payload, owned)
+        return ModelResponse(data=data, success=True, message="Model calculated.")
+    except stock_prices.UnknownSymbol:
+        raise fastapi.HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No prices for one of the stocks.")
+    except stock_prices.PricesUnavailable:
+        raise fastapi.HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=_PRICES_UNAVAILABLE)
+    except modeling_service.UnsupportedCurrency as e:
+        raise fastapi.HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+    except NotEnoughHistory:
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Not enough past prices to compare these."
+        )
+    except Exception as e:
+        logger.error("Failed to calculate a model")
+        logger.info(f"Error: {str(e)}")
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to calculate the model."
         )

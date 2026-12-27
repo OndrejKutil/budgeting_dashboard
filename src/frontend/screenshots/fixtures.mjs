@@ -786,8 +786,29 @@ function indexHistory() {
   return { currency: 'CZK', months, levels, crashes };
 }
 
+/** Five years of made-up monthly values for the Modeling tab. */
+function model() {
+  const months = Array.from({ length: 61 }, (_, i) => {
+    const d = new Date(Date.UTC(2021, 8 + i, 1));
+    return d.toISOString().slice(0, 7);
+  });
+  const outcome = (seed, growth, swing, yearly, fall) => {
+    const random = rng(seed);
+    let value = 30000;
+    const values = months.map((_, i) => (i === 0 ? value : (value *= 1 + growth + (random() - 0.5) * swing)));
+    return { values: values.map(Math.round), paid: 30000, yearly_return: yearly, worst_fall: fall };
+  };
+  return {
+    currency: 'CZK', months, monthly: false, limited_by: null, stocks: [],
+    idea: outcome(7, 0.012, 0.09, 0.158, 0.27), portfolio: outcome(11, 0.009, 0.06, 0.108, 0.16),
+    left_out: ['MWEQ'], all_world: outcome(13, 0.008, 0.05, 0.098, 0.15),
+    savings: outcome(1, 0.00327, 0, 0.04, 0), savings_rate: 0.04,
+  };
+}
+
 export function respond(method, path, params) {
   const p = path.replace(/\/+$/, '') || '/';
+  if (p === '/investments/model') return ok({ data: model() });
   if (method !== 'GET') return ok({ data: null });
 
   const person = PEOPLE.find((x) => p.startsWith(`/shared-costs/people/${x.person_id}`));

@@ -47,8 +47,8 @@ export function InvestmentsHeader({ data, tab, onAdd, onConnect }: InvestmentsHe
   });
 
   const canConnect = available && !connected;
-  // Forecast, What if and Tax only count with the holdings, so there the page stays quiet.
-  const quiet = data.holdings.length > 0 && (tab === 'forecast' || tab === 'whatif' || tab === 'tax');
+  // Forecast, Modeling and Tax only count with the holdings, so there the page stays quiet.
+  const quiet = data.holdings.length > 0 && (tab === 'forecast' || tab === 'modeling' || tab === 'tax');
 
   return (
     <header className="flex min-h-11 items-center justify-between gap-x-6 gap-y-3">

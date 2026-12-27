@@ -16,7 +16,9 @@ export function useInvestmentView() {
   // Only for this page: never written to the profile.
   const [currencyParam, setCurrencyParam] = useUrlState<string>('currency', '');
 
-  const tabParam = searchParams.get('tab');
+  // Modeling was called What if; old links keep working.
+  const rawTab = searchParams.get('tab');
+  const tabParam = rawTab === 'whatif' ? 'modeling' : rawTab;
   const tab: Tab = isTab(tabParam) ? tabParam : 'overview';
 
   /** Link to a tab (or to "What to buy next") that keeps the period and the currency. */

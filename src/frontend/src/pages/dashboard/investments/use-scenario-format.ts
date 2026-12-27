@@ -5,13 +5,13 @@ import { pluralForm } from '@/lib/i18n/plural';
 
 const minus = (text: string) => text.replace('-', '−');
 
-/** Number formats shared by the forecast and what-if tabs, for amounts in one currency. */
+/** Number formats shared by the forecast and modeling tabs, for amounts in one currency. */
 export function useScenarioFormat(currency: string) {
   const { t, locale, formatNumber } = useUser();
 
   return useMemo(() => {
-    const plural = (base: 'yearCount' | 'compareIntro', count: number, params?: Record<string, string>) => {
-      return t(`pages.investmentScenarios.${base}${pluralForm(locale, count)}`, { count, ...params });
+    const plural = (base: 'yearCount', count: number) => {
+      return t(`pages.investmentScenarios.${base}${pluralForm(locale, count)}`, { count });
     };
     const signed = (value: number, text: string) => (value > 0 ? `+${text}` : minus(text));
 

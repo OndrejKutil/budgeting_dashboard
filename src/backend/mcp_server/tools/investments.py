@@ -15,8 +15,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from ...data.database import get_db_client
+from ...helper import modeling_service, stock_prices
 from ...helper.columns import HOLDING_SETTINGS_COLUMNS, HOLDINGS_COLUMNS
 from ...helper.investments import merge_settings, targets_add_up
+from ...helper.modeling import NotEnoughHistory
 from ...helper.moves_like import guess_moves_like
 from ...schemas.investments import (
     Currency as HoldingCurrency,
@@ -28,6 +30,7 @@ from ...schemas.investments import (
     InvestmentsData,
     PerformanceData,
 )
+from ...schemas.modeling import ModelData, ModelItem, ModelRequest, StockMatch
 from ..auth import get_mcp_user
 from ._common import (
     DEFAULT_CURRENCY,
@@ -143,6 +146,50 @@ def register(mcp: MCPServer) -> None:
                 risk_free_rate=None, connection=connection,
             )
             return PerformanceData(**data).model_copy(update={"series": [], "benchmarks": []})
+
+    @mcp.tool(annotations=READ_ONLY)
+    def search_stocks(
+        ctx: Context, query: Annotated[str, Field(min_length=1, max_length=40, description="Part of a name or ticker")]
+    ) -> list[StockMatch]:
+        """Find the ticker of a stock or ETF, for model_investment."""
+        get_mcp_user(ctx)
+        try:
+            found = stock_prices.search(query)
+        except (stock_prices.PricesUnavailable, stock_prices.UnknownSymbol) as e:
+            raise ToolError("Stock prices didn't load. Try again in a moment.") from e
+        return [StockMatch.model_validate(result, from_attributes=True) for result in found]
+
+    @mcp.tool(annotations=READ_ONLY)
+    def model_investment(
+        ctx: Context,
+        items: Annotated[list[ModelItem], Field(min_length=1, max_length=15, description="The stocks and the money in each")],
+        years: Annotated[int, Field(ge=1, le=10, description="How long ago they were bought")] = 5,
+        monthly: Annotated[bool, Field(description="Buy in equal parts every month")] = False,
+        currency: Currency = DEFAULT_CURRENCY,
+        savings_rate: Annotated[float | None, Field(ge=0, le=0.3, description="Savings interest, 0.04 = 4 %")] = None,
+    ) -> ModelData:
+        """
+        What a basket of stocks or ETFs would be worth today had it been bought `years` ago, next to
+        the same money split like the user's portfolio, in an all-world index, and in a savings
+        account. The past only, before tax and fees. Stores nothing.
+        """
+        user = get_mcp_user(ctx)
+        request = ModelRequest.model_validate({
+            "items": items, "years": years, "monthly": monthly,
+            "currency": check_currency(currency), "savings_rate": savings_rate,
+        })
+        try:
+            db = get_db_client(user.access_token)
+            owned = _load_overview(db, user.access_token, user.user_id, request.currency).holdings
+            return modeling_service.build_model(db, request, owned)
+        except stock_prices.UnknownSymbol as e:
+            raise ToolError("No prices for one of the symbols. Find it with search_stocks.") from e
+        except stock_prices.PricesUnavailable as e:
+            raise ToolError("Stock prices didn't load. Try again in a moment.") from e
+        except modeling_service.UnsupportedCurrency as e:
+            raise ToolError(str(e)) from e
+        except NotEnoughHistory as e:
+            raise ToolError("Not enough past prices to compare these.") from e
 
     @mcp.tool(annotations=READ_ONLY)
     def get_holding(ctx: Context, holding_id: HoldingId) -> HoldingDetails:

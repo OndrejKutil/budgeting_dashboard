@@ -107,3 +107,43 @@ export interface TaxOverview {
     reading: boolean;
   };
 }
+
+/** GET /investments/stock-search */
+export interface StockMatch {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: 'stock' | 'etf';
+}
+
+/** POST /investments/model */
+export interface ModelRequest {
+  items: { symbol: string; amount: number }[];
+  years: number;
+  monthly: boolean;
+  currency: string;
+  /** Fraction; null takes the default of the currency. */
+  savings_rate: number | null;
+}
+
+export interface ModelOutcome {
+  values: number[];
+  paid: number;
+  yearly_return: number | null;
+  worst_fall: number;
+}
+
+export interface ModelData {
+  currency: string;
+  /** YYYY-MM; the last one may still be running. */
+  months: string[];
+  monthly: boolean;
+  limited_by: string | null;
+  stocks: { symbol: string; name: string; currency: string }[];
+  idea: ModelOutcome;
+  portfolio: ModelOutcome | null;
+  left_out: string[];
+  all_world: ModelOutcome | null;
+  savings: ModelOutcome;
+  savings_rate: number;
+}

@@ -10,11 +10,11 @@ import { HoldingsTab } from './HoldingsTab';
 import { InvestmentsHeader, PageTitle } from './InvestmentsHeader';
 import { InvestmentsSkeleton } from './InvestmentsSkeleton';
 import { InvestmentTabs } from './InvestmentTabs';
+import { ModelingTab } from './ModelingTab';
 import { OverviewTab } from './OverviewTab';
 import { PerformanceTab } from './PerformanceTab';
 import { HowTaxWorks, TaxTab } from './TaxTab';
 import { ViewControls } from './ViewControls';
-import { WhatIfTab } from './WhatIfTab';
 import { WhatToBuy } from './WhatToBuy';
 import { manualId } from './helpers';
 import { useInvestmentView, type InvestmentView } from './use-investment-view';
@@ -103,7 +103,7 @@ function InvestmentsContent({ data, view, onAdd, onConnect, onEdit }: Investment
             )}
             {view.whatToBuy && <WhatToBuy key={data.currency} data={data} view={view} />}
             {tab === 'forecast' && <ForecastTab data={data} />}
-            {tab === 'whatif' && <WhatIfTab data={data} />}
+            {tab === 'modeling' && <ModelingTab data={data} savingsRate={settings.riskFreeRate} />}
             {tab === 'tax' && <TaxTab data={data} />}
           </>
         )}

@@ -33,6 +33,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-27',
     title: 'A year you can read',
     changes: [
+      { kind: 'new', text: 'Modeling on the Investments page replaces What if. Pick real stocks and ETFs, any number of them, and see what they would be worth had you bought them years ago, next to your portfolio mix, all-world and a savings account. Claude can do it too.' },
       { kind: 'new', text: 'Mark a transaction as a one-off, like a payout or a big purchase. It stays in your records and totals but no longer distorts averages, rates and comparisons. Claude can do it too.' },
       { kind: 'improved', text: 'The Yearly page compares everything with the same part of last year and shows which categories went up or down the most.' },
       { kind: 'new', text: 'The Yearly page also shows how what you own changed through the year, what your trips and tags cost, and the merchants you spent the most at.' },

@@ -52,14 +52,15 @@ async function shoot(context, vp, theme, pg) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(({ auth, theme, token, userId }) => {
+  await page.addInitScript(({ auth, theme, token, userId, storage }) => {
     localStorage.setItem('theme', theme);
+    for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, JSON.stringify(value));
     if (auth) {
       localStorage.setItem('finance_access_token', token);
       localStorage.setItem('finance_refresh_token', 'refresh');
       localStorage.setItem('finance_user_id', userId);
     }
-  }, { auth: !!pg.auth, theme, token, userId: USER_ID });
+  }, { auth: !!pg.auth, theme, token, userId: USER_ID, storage: pg.storage ?? {} });
   const file = path.join(args.out, `${slug(pg.name)}--${vp.name}--${theme}.png`);
   const label = `${pg.name} (${vp.name}, ${theme})`;
   try {

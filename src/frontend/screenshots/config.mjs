@@ -47,7 +47,19 @@ export const PAGES = [
   { name: 'Investments holdings', path: '/dashboard/investments?tab=holdings', auth: true },
   { name: 'Investments what to buy', path: '/dashboard/investments?tab=holdings&view=buy', auth: true },
   { name: 'Investments forecast', path: '/dashboard/investments?tab=forecast', auth: true },
-  { name: 'Investments what if', path: '/dashboard/investments?tab=whatif', auth: true },
+  {
+    name: 'Investments modeling', path: '/dashboard/investments?tab=modeling', auth: true,
+    // The idea a person would have saved in their browser; without it the tab is empty.
+    storage: {
+      'investments-modeling:00000000-0000-4000-8000-000000000001': {
+        currency: 'CZK',
+        stocks: [
+          { symbol: 'AAPL', name: 'Apple', exchange: 'NASDAQ', amount: 20000 },
+          { symbol: 'ASML.AS', name: 'ASML', exchange: 'Amsterdam', amount: 10000 },
+        ],
+      },
+    },
+  },
   { name: 'Investments tax', path: '/dashboard/investments?tab=tax', auth: true },
   { name: 'Screenshot import', path: '/dashboard/import/screenshot', auth: true },
   { name: 'Statement import', path: '/dashboard/import/statement', auth: true },
