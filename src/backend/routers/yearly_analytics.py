@@ -113,7 +113,7 @@ async def get_emergency_fund_analysis(
     base_currency: str = Query('CZK', description='Currency to convert all amounts into'),
 ) -> EmergencyFundResponse:
     '''
-    Get emergency fund analysis based on core expenses for the specified year.
+    Get emergency fund analysis based on core expenses: a past year whole, the current one as the last twelve finished months.
     
     Calculates 3-month and 6-month emergency fund targets based on average monthly core expenses.
     '''

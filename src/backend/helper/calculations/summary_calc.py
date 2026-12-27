@@ -172,6 +172,14 @@ def regular_rows(df: pl.DataFrame) -> pl.DataFrame:
     return df.filter(~pl.col(column).cast(pl.Boolean).fill_null(False))
 
 
+def net_amount() -> pl.Expr:
+    """
+    What a row adds to the total of its category type: money in for income, money out for expenses,
+    savings and investments. Money the other way (a refund) is negative, so it comes off the total.
+    """
+    return pl.when(pl.col('category_type') == 'income').then(pl.col('amount')).otherwise(-pl.col('amount'))
+
+
 def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
     """
     Convert raw transaction data to a prepared polars DataFrame.
@@ -184,7 +192,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
             'category_name': pl.Series(dtype=pl.Utf8),
             'spending_type': pl.Series(dtype=pl.Utf8),
             'savings_funds': pl.Series(dtype=pl.Utf8),
-            'abs_amount': pl.Series(dtype=pl.Float64),
+            'net_amount': pl.Series(dtype=pl.Float64),
             'notes': pl.Series(dtype=pl.Utf8),
             'account_id_fk': pl.Series(dtype=pl.Utf8),
             'currency': pl.Series(dtype=pl.Utf8),
@@ -260,7 +268,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
     
     # Derived column
     df = df.with_columns([
-        pl.col('amount').abs().alias('abs_amount'),
+        net_amount().alias('net_amount'),
         pl.col('date').str.to_date().alias('date_parsed')
     ])
 
@@ -268,7 +276,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
 
 
 def _apply_currency_conversion(df: pl.DataFrame, base_currency: str) -> pl.DataFrame:
-    """Multiply amount and abs_amount by exchange rates so all values are in base_currency."""
+    """Multiply amount and net_amount by exchange rates so all values are in base_currency."""
     if df.is_empty() or 'currency' not in df.columns:
         return df
     from ..exchange_rates import get_rate
@@ -276,7 +284,7 @@ def _apply_currency_conversion(df: pl.DataFrame, base_currency: str) -> pl.DataF
     rates = pl.Series('_rate', [get_rate(c, base_currency) for c in currencies], dtype=pl.Float64)
     return df.with_columns([
         (pl.col('amount') * rates).alias('amount'),
-        (pl.col('abs_amount') * rates).alias('abs_amount'),
+        (pl.col('net_amount') * rates).alias('net_amount'),
     ])
 
 
@@ -294,11 +302,11 @@ def _calculate_summary_totals(df: pl.DataFrame) -> SummaryTotals:
     savings_fund_income = income_df.filter(pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY).select(pl.col('amount').sum()).item() or 0.0
     total_income_wo_savings_funds = total_income - savings_fund_income
 
-    # Expenses, savings, investments (absolute)
-    total_expense = df.filter(pl.col('category_type') == 'expense').select(pl.col('abs_amount').sum()).item() or 0.0
-    total_saving = df.filter(pl.col('category_type') == 'saving').select(pl.col('abs_amount').sum()).item() or 0.0
+    # Expenses, savings, investments: money out, less what came back
+    total_expense = df.filter(pl.col('category_type') == 'expense').select(pl.col('net_amount').sum()).item() or 0.0
+    total_saving = df.filter(pl.col('category_type') == 'saving').select(pl.col('net_amount').sum()).item() or 0.0
     total_saving_w_withdrawals = total_saving - savings_fund_income
-    total_investment = df.filter(pl.col('category_type') == 'investment').select(pl.col('abs_amount').sum()).item() or 0.0
+    total_investment = df.filter(pl.col('category_type') == 'investment').select(pl.col('net_amount').sum()).item() or 0.0
     
     # Calculate profit and cashflow
     profit = total_income_wo_savings_funds - total_expense - total_investment
@@ -349,7 +357,7 @@ def _get_expense_categories(df: pl.DataFrame) -> list[CategoryInsight]:
     if expense_df.is_empty():
         return []
 
-    total_expense = expense_df.select(pl.col('abs_amount').sum()).item() or 0.0
+    total_expense = expense_df.select(pl.col('net_amount').sum()).item() or 0.0
     if total_expense == 0:
         return []
 
@@ -357,7 +365,7 @@ def _get_expense_categories(df: pl.DataFrame) -> list[CategoryInsight]:
     # user) so the client can link a row to its transactions without matching on names.
     categories = (
         expense_df.group_by('category_name')
-        .agg(pl.col('abs_amount').sum().alias('total'), pl.col('category_id_fk').first().alias('category_id'))
+        .agg(pl.col('net_amount').sum().alias('total'), pl.col('category_id_fk').first().alias('category_id'))
         .sort(['total', 'category_name'], descending=[True, False])
     )
 
@@ -423,7 +431,7 @@ def _elapsed_days(month_start: date, today: date) -> int:
 def _cumulative_expense_by_day(df: pl.DataFrame, month_start: date, days: int | None = None) -> list[float]:
     """
     Cumulative expenses (same definition as the expense total: category type 'expense',
-    absolute converted amount) for days 1..days of the month; days defaults to the whole month.
+    refunds taken off, converted) for days 1..days of the month; days defaults to the whole month.
     """
     length = _days_in_month(month_start)
     n = length if days is None else max(0, min(days, length))
@@ -431,7 +439,7 @@ def _cumulative_expense_by_day(df: pl.DataFrame, month_start: date, days: int | 
     month_df = _month_rows(df, month_start)
     if n and not month_df.is_empty():
         expenses = month_df.filter(pl.col('category_type') == 'expense')
-        for iso_date, amount in expenses.select(['date', 'abs_amount']).iter_rows():
+        for iso_date, amount in expenses.select(['date', 'net_amount']).iter_rows():
             day = int(str(iso_date)[8:10])
             if 1 <= day <= n:
                 daily[day - 1] += float(amount)
@@ -448,10 +456,9 @@ def _average_cumulative_expense(df: pl.DataFrame, months: list[date], target_day
     Average cumulative expenses by day of month across `months`, one value per target day.
 
     Each month's series is padded to target_days by repeating its final value (a short month
-    has simply finished spending) and the sum is divided by the number of months, so the series
-    never decreases and, for a target month at least as long as every counted month, its last
-    value equals the six-month average expense. A month longer than the target is cut at
-    target_days. Empty when there are no months.
+    has simply finished spending) and the sum is divided by the number of months, so, for a
+    target month at least as long as every counted month, its last value equals the six-month
+    average expense. A month longer than the target is cut at target_days. Empty when there are no months.
     """
     if not months:
         return []

@@ -60,7 +60,7 @@ def _category_totals(df: pl.DataFrame) -> dict[str, tuple[int | None, float]]:
     grouped = (
         df.filter(pl.col("category_type") == "expense")
         .group_by("category_name")
-        .agg(pl.col(TRANSACTIONS_COLUMNS.CATEGORY_ID.value).first().alias("id"), pl.col("abs_amount").sum().alias("total"))
+        .agg(pl.col(TRANSACTIONS_COLUMNS.CATEGORY_ID.value).first().alias("id"), pl.col("net_amount").sum().alias("total"))
     )
     return {row["category_name"]: (row["id"], row["total"]) for row in grouped.iter_rows(named=True)}
 

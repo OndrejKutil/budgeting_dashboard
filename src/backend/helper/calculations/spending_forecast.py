@@ -191,7 +191,8 @@ def _likely_range(values: Iterable[float], expected: float, floor: float, wideni
     ordered = sorted(values)
     low = expected - widening * max(0.0, expected - _quantile(ordered, LOW_QUANTILE))
     high = expected + widening * max(0.0, _quantile(ordered, HIGH_QUANTILE) - expected)
-    return max(floor, low), high
+    # Refunds can bring the expected total below what is already spent.
+    return max(min(floor, expected), low), high
 
 
 def _cumulative(entries: Iterable[tuple[int, float]], day: int, last: int) -> list[float]:

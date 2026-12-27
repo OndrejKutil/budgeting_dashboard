@@ -474,8 +474,11 @@ function yearly(params) {
 
 function emergency(params) {
   const y = Number(params.get('year') ?? TY);
-  const months = y === TY ? TM - 1 || 1 : 12;
-  const txs = TX.filter((t) => t.date.startsWith(`${y}-`) && typeOf(t) === 'expense');
+  // The current year is averaged over the last twelve finished months, a past one whole.
+  const monthsBack = (m) => (TY - Number(m.slice(0, 4))) * 12 + TM - Number(m.slice(5, 7));
+  const counted = (d) => (y === TY ? monthsBack(d) >= 1 && monthsBack(d) <= 12 : d.startsWith(`${y}-`));
+  const txs = TX.filter((t) => counted(t.date) && typeOf(t) === 'expense');
+  const months = new Set(txs.map((t) => t.date.slice(0, 7))).size || 1;
   const core = txs.filter((t) => catById.get(t.category_id_fk).spending_type === 'Core');
   const coreNec = txs.filter((t) => ['Core', 'Necessary'].includes(catById.get(t.category_id_fk).spending_type));
   const tot = (a) => round(sum(a.map((t) => Math.abs(t.amount))), 2);

@@ -47,7 +47,7 @@ export function CategorySpending({ spending, forecast }: CategorySpendingProps) 
   // A paid rent would squeeze every category that is still open, so its bar is cut off instead.
   const open = rows.filter((row) => row.open);
   const scale = Math.max(1, ...(open.length > 0 ? open : rows).map((row) => row.end));
-  const at = (value: number) => `${Math.min(BAR_END, (value / scale) * BAR_END)}%`;
+  const at = (value: number) => `${Math.min(BAR_END, Math.max(0, (value / scale) * BAR_END))}%`;
 
   const symbol = formatMoneyParts(0, currency, 0).find((part) => part.type === 'currency')?.value ?? currency;
   const columns = cn(

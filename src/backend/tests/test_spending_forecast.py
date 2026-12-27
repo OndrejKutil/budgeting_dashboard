@@ -207,7 +207,7 @@ def test_weekly_and_quarterly_templates():
     assert len(quarterly.upcoming) == 1 and quarterly.transaction_ids == {"2026-09-20"}
 
 
-def test_split_payments_keeps_the_own_part_and_counts_refunds_like_the_page(monkeypatch):
+def test_split_payments_keeps_the_own_part_and_takes_refunds_off(monkeypatch):
     monkeypatch.setattr("backend.helper.exchange_rates.get_rate", lambda a, b: 25.0 if (a, b) == ("EUR", "CZK") else 1.0)
 
     def row(tx_id: str, day: str, amount: float, counted: float, account: str = "a") -> dict:
@@ -225,5 +225,5 @@ def test_split_payments_keeps_the_own_part_and_counts_refunds_like_the_page(monk
         "next_date": "2026-12-28", "dim_categories_users": {"category_name": "Rent", "type": "expense"},
     }
     past, known = calc._split_payments(rows, [tpl], {}, {"a": "CZK", "eur": "EUR"}, "CZK", TODAY)
-    assert [(p.amount, p.planned) for p in past] == [(250, True), (80, False), (50, False)]
+    assert [(p.amount, p.planned) for p in past] == [(250, True), (-80, False), (50, False)]
     assert [(p.date.day, p.amount, p.planned) for p in known] == [(28, 250, True), (20, 70, False)]

@@ -156,7 +156,7 @@ export default function YearlyAnalyticsPage() {
 
   // ---- Print statement ---------------------------------------------------------------------------
   const buildTable = (title: string, rec: Record<string, number>): StatementTable => {
-    const entries = Object.entries(rec).filter(([, v]) => v > 0).sort(([, a], [, b]) => b - a);
+    const entries = Object.entries(rec).filter(([, v]) => v !== 0).sort(([, a], [, b]) => b - a);
     return {
       title,
       rows: entries.map(([label, v]) => ({ label, value: formatCurrency(v) })),

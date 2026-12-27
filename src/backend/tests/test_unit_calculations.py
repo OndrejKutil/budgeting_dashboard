@@ -98,7 +98,7 @@ def test_prepare_transactions_dataframe(sample_transactions_data):
     
     # Check column existence
     assert "amount" in df.columns
-    assert "abs_amount" in df.columns
+    assert "net_amount" in df.columns
     assert "category_type" in df.columns
     assert "category_name" in df.columns
     
@@ -110,7 +110,7 @@ def test_prepare_transactions_dataframe(sample_transactions_data):
     # Expense
     expense_row = df.filter(pl.col("category_name") == "Rent")
     assert expense_row["amount"][0] == -1000.0
-    assert expense_row["abs_amount"][0] == 1000.0  # Should be absolute value
+    assert expense_row["net_amount"][0] == 1000.0  # Money out counts as positive
 
 
 def test_prepare_dataframe_empty():

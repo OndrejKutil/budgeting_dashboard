@@ -2,7 +2,7 @@
 # imports
 import calendar
 import logging
-from datetime import date
+from datetime import date, timedelta
 from typing import cast
 
 import polars as pl
@@ -22,7 +22,7 @@ from ...schemas.base import (
 )
 from ..columns import COUNTED_AMOUNT_AS_AMOUNT, FUND_WITHDRAWAL_CATEGORY, TRANSACTIONS_COLUMNS
 from ..transaction_filters import fetch_all_pages
-from .summary_calc import _fetch_summary_transactions, regular_rows
+from .summary_calc import _fetch_summary_transactions, net_amount, regular_rows
 from .yearly_comparison_calc import (
     compare_categories,
     compare_totals,
@@ -109,7 +109,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
             'savings_funds': pl.Series(dtype=pl.Utf8),
             'date_parsed': pl.Series(dtype=pl.Date),
             'month_name': pl.Series(dtype=pl.Utf8),
-            'abs_amount': pl.Series(dtype=pl.Float64),
+            'net_amount': pl.Series(dtype=pl.Float64),
             'currency': pl.Series(dtype=pl.Utf8),
         })
 
@@ -176,7 +176,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
     
     df = df.with_columns([
         pl.col('date').str.to_date().alias('date_parsed'),
-        pl.col('amount').abs().alias('abs_amount')
+        net_amount().alias('net_amount')
     ])
     
     df = df.with_columns([
@@ -187,7 +187,7 @@ def _prepare_transactions_dataframe(transactions: list[dict]) -> pl.DataFrame:
 
 
 def _apply_currency_conversion(df: pl.DataFrame, base_currency: str) -> pl.DataFrame:
-    """Multiply amount and abs_amount by exchange rates so all values are in base_currency."""
+    """Multiply amount and net_amount by exchange rates so all values are in base_currency."""
     if df.is_empty() or 'currency' not in df.columns:
         return df
     from ..exchange_rates import get_rate
@@ -195,7 +195,7 @@ def _apply_currency_conversion(df: pl.DataFrame, base_currency: str) -> pl.DataF
     rates = pl.Series('_rate', [get_rate(c, base_currency) for c in currencies], dtype=pl.Float64)
     return df.with_columns([
         (pl.col('amount') * rates).alias('amount'),
-        (pl.col('abs_amount') * rates).alias('abs_amount'),
+        (pl.col('net_amount') * rates).alias('net_amount'),
     ])
 
 
@@ -218,7 +218,7 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
         df.group_by(['month_name', 'category_type'])
           .agg([
               pl.col('amount').sum().alias('amount'),
-              pl.col('abs_amount').sum().alias('abs_amount')
+              pl.col('net_amount').sum().alias('net_amount')
           ])
     )
     
@@ -246,13 +246,13 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
     expense_rows = monthly_groups.filter(pl.col('category_type') == 'expense')
     for row in expense_rows.iter_rows(named=True):
         if row['month_name'] in monthly_data:
-            monthly_data[row['month_name']].expense = row['abs_amount']
+            monthly_data[row['month_name']].expense = row['net_amount']
             
     # 4. Savings
     saving_rows = monthly_groups.filter(pl.col('category_type') == 'saving')
     for row in saving_rows.iter_rows(named=True):
         if row['month_name'] in monthly_data:
-            monthly_data[row['month_name']].saving = row['abs_amount']
+            monthly_data[row['month_name']].saving = row['net_amount']
             
     # 5. Withdrawals
     savings_withdrawals = (
@@ -268,34 +268,34 @@ def _calculate_monthly_aggregations(df: pl.DataFrame, monthly_data: dict[str, Mo
     investment_rows = monthly_groups.filter(pl.col('category_type') == 'investment')
     for row in investment_rows.iter_rows(named=True):
         if row['month_name'] in monthly_data:
-            monthly_data[row['month_name']].investment = row['abs_amount']
+            monthly_data[row['month_name']].investment = row['net_amount']
             
     # 7. Core/Necessary/Fun
     expense_details = (
         df.filter(pl.col('category_type') == 'expense')
           .group_by(['month_name', 'spending_type'])
-          .agg(pl.col('abs_amount').sum())
+          .agg(pl.col('net_amount').sum())
     )
     for row in expense_details.iter_rows(named=True):
         m = row['month_name']
         if m in monthly_data:
             if row['spending_type'] == 'Core':
-                monthly_data[m].core_expense = row['abs_amount']
+                monthly_data[m].core_expense = row['net_amount']
             elif row['spending_type'] == 'Necessary':
-                monthly_data[m].necessary_expense = row['abs_amount']
+                monthly_data[m].necessary_expense = row['net_amount']
             elif row['spending_type'] == 'Fun':
-                monthly_data[m].fun_expense = row['abs_amount']
+                monthly_data[m].fun_expense = row['net_amount']
                 
     # 8. Future: net savings, investments and expenses of that type. A month that took more out of
     # savings than it put in has put nothing aside.
     future_rows = (
         df.filter((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Future'))
           .group_by('month_name')
-          .agg(pl.col('abs_amount').sum())
+          .agg(pl.col('net_amount').sum())
     )
     for row in future_rows.iter_rows(named=True):
         if row['month_name'] in monthly_data:
-            monthly_data[row['month_name']].future_expense = row['abs_amount']
+            monthly_data[row['month_name']].future_expense = row['net_amount']
     for data in monthly_data.values():
         data.future_expense = max(0.0, data.future_expense + data.savings_w_withdrawals + data.investment)
 
@@ -307,12 +307,12 @@ def _calculate_yearly_totals(df: pl.DataFrame) -> YearlyTotals:
     if df.is_empty():
         return YearlyTotals()
 
-    def get_sum(cond, col='abs_amount'):
+    def get_sum(cond, col='net_amount'):
         res = df.filter(cond).select(pl.col(col).sum()).item()
         return res if res else 0.0
 
-    total_income = get_sum(pl.col('category_type') == 'income', 'abs_amount') # Using abs since income is positive
-    savings_fund_income = get_sum((pl.col('category_type') == 'income') & (pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY), 'abs_amount')
+    total_income = get_sum(pl.col('category_type') == 'income')
+    savings_fund_income = get_sum((pl.col('category_type') == 'income') & (pl.col('category_name') == FUND_WITHDRAWAL_CATEGORY))
     total_income_wo_savings_funds = total_income - savings_fund_income
     
     total_expense = get_sum(pl.col('category_type') == 'expense')
@@ -364,11 +364,11 @@ def _calculate_category_breakdowns(df: pl.DataFrame) -> CategoryBreakdowns:
         return {row['category_name']: round(row[col], 2) for row in res_df.iter_rows(named=True)}
 
     by_category = group_to_dict(pl.lit(True), 'amount')
-    core_categories = group_to_dict((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Core'), 'abs_amount')
+    core_categories = group_to_dict((pl.col('category_type') == 'expense') & (pl.col('spending_type') == 'Core'), 'net_amount')
     income_by_category = group_to_dict(pl.col('category_type') == 'income', 'amount')
-    expense_by_category = group_to_dict(pl.col('category_type') == 'expense', 'abs_amount')
-    saving_by_category = group_to_dict(pl.col('category_type') == 'saving', 'abs_amount')
-    investment_by_category = group_to_dict(pl.col('category_type') == 'investment', 'abs_amount')
+    expense_by_category = group_to_dict(pl.col('category_type') == 'expense', 'net_amount')
+    saving_by_category = group_to_dict(pl.col('category_type') == 'saving', 'net_amount')
+    investment_by_category = group_to_dict(pl.col('category_type') == 'investment', 'net_amount')
 
     return CategoryBreakdowns(
         by_category=by_category,
@@ -666,7 +666,7 @@ def _prepare_emergency_fund_dataframe(transactions: list[dict]) -> pl.DataFrame:
             'savings_funds': pl.Series(dtype=pl.Utf8),
             'date_parsed': pl.Series(dtype=pl.Date),
             'month_key': pl.Series(dtype=pl.Utf8),
-            'abs_amount': pl.Series(dtype=pl.Float64),
+            'net_amount': pl.Series(dtype=pl.Float64),
             'currency': pl.Series(dtype=pl.Utf8),
         })
 
@@ -740,7 +740,7 @@ def _prepare_emergency_fund_dataframe(transactions: list[dict]) -> pl.DataFrame:
     
     df = df.with_columns([
         pl.col('date').str.to_date().alias('date_parsed'),
-        pl.col('amount').abs().alias('abs_amount')
+        net_amount().alias('net_amount')
     ])
     
     df = df.with_columns([
@@ -760,11 +760,11 @@ def _calculate_core_expenses(df: pl.DataFrame) -> tuple[dict[str, float], dict[s
     if core_expenses_df.is_empty():
         return {}, {}
 
-    monthly_agg = core_expenses_df.group_by('month_key').agg(pl.col('abs_amount').sum())
-    monthly_core_expenses = {row['month_key']: row['abs_amount'] for row in monthly_agg.iter_rows(named=True)}
+    monthly_agg = core_expenses_df.group_by('month_key').agg(pl.col('net_amount').sum())
+    monthly_core_expenses = {row['month_key']: row['net_amount'] for row in monthly_agg.iter_rows(named=True)}
     
-    category_agg = core_expenses_df.group_by('category_name').agg(pl.col('abs_amount').sum())
-    core_category_breakdown = {row['category_name']: row['abs_amount'] for row in category_agg.iter_rows(named=True)}
+    category_agg = core_expenses_df.group_by('category_name').agg(pl.col('net_amount').sum())
+    core_category_breakdown = {row['category_name']: row['net_amount'] for row in category_agg.iter_rows(named=True)}
 
     return monthly_core_expenses, core_category_breakdown
 
@@ -834,9 +834,9 @@ def _calculate_expense_stats(df: pl.DataFrame, spending_types: list[str]) -> tup
     if target_expenses.is_empty():
         return 0.0, 0.0
 
-    monthly_agg = target_expenses.group_by('month_key').agg(pl.col('abs_amount').sum())
+    monthly_agg = target_expenses.group_by('month_key').agg(pl.col('net_amount').sum())
     
-    total_expenses = monthly_agg.select(pl.col('abs_amount').sum()).item()
+    total_expenses = monthly_agg.select(pl.col('net_amount').sum()).item()
     months_with_data = monthly_agg.height
     
     average_monthly = total_expenses / months_with_data if months_with_data > 0 else 0.0
@@ -858,7 +858,7 @@ def _yearly_heatmap(access_token: str, year: int, base_currency: str = 'CZK') ->
     daily = (
         df.filter(pl.col('category_type') == 'expense')
           .group_by('date_parsed')
-          .agg(pl.col('abs_amount').sum())
+          .agg(pl.col('net_amount').sum())
           .sort('date_parsed')
     )
 
@@ -867,17 +867,37 @@ def _yearly_heatmap(access_token: str, year: int, base_currency: str = 'CZK') ->
         if row['date_parsed']:
             result.append(DailySpendingData(
                 day=row['date_parsed'].isoformat(),
-                amount=round(row['abs_amount'], 2),
+                amount=round(row['net_amount'], 2),
             ))
     return result
 
 
-def _emergency_fund_analysis(access_token: str, year: int, base_currency: str = 'CZK') -> EmergencyFundData:
+def _emergency_fund_months(year: int, today: date) -> tuple[date, date]:
+    """
+    The days whose spending counts. A past year counts whole. The current one uses the last twelve
+    finished months, so the page doesn't start from nothing every January.
+    """
+    if year != today.year:
+        return _get_year_date_range(year)
+    this_month = today.replace(day=1)
+    return this_month.replace(year=year - 1), this_month - timedelta(days=1)
+
+
+def _emergency_fund_analysis(
+    access_token: str, year: int, base_currency: str = 'CZK', today: date | None = None
+) -> EmergencyFundData:
     """Calculate emergency fund requirements based on core expenses, one-offs left out."""
-    start_date, end_date = _get_year_date_range(year)
-    transactions = _fetch_emergency_fund_transactions(access_token, start_date, end_date)
-    df = _prepare_emergency_fund_dataframe(transactions)
-    df = regular_rows(_apply_currency_conversion(df, base_currency))
+    today = today or date.today()
+
+    def expenses_between(start_date: date, end_date: date) -> pl.DataFrame:
+        transactions = _fetch_emergency_fund_transactions(access_token, start_date, end_date)
+        rows = regular_rows(_apply_currency_conversion(_prepare_emergency_fund_dataframe(transactions), base_currency))
+        return rows.filter(pl.col('category_type') == 'expense')
+
+    df = expenses_between(*_emergency_fund_months(year, today))
+    if df.is_empty() and year == today.year:
+        # Somebody who started this month has no finished one yet.
+        df = expenses_between(today.replace(day=1), today)
 
     # 1. Fetch Current Savings
     current_savings = _fetch_savings_funds_balance(access_token)
