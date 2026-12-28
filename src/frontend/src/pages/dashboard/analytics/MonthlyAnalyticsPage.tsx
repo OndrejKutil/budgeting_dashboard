@@ -81,7 +81,6 @@ export default function MonthlyAnalyticsPage() {
           year={year}
           years={years}
           onChange={setPeriod}
-          className="[&>div:first-child]:gap-1 [&>div:first-child]:border-transparent [&>div:first-child]:bg-transparent [&>div:first-child]:p-0 [&>div:first-child]:shadow-none"
         />
         <Button variant="outline" className="h-11 px-4" onClick={() => window.print()} disabled={!canExport}>
           <FileDown className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />

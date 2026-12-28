@@ -35,8 +35,7 @@ import { LinkTransactionDialog } from '@/components/recurring/LinkTransactionDia
 import { isApproximate, isFlexible, occurrenceWindow, recurringStatus } from '@/components/recurring/status';
 import { useRecurringNotifications } from '@/hooks/use-recurring-notifications';
 import { useFeatureFlag } from '@/hooks/use-feature-flag';
-import { Calendar } from '@/components/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DatePicker } from '@/components/DatePicker';
 import {
   Plus,
   Repeat,
@@ -44,13 +43,11 @@ import {
   Pencil,
   Trash2,
   Loader2,
-  CalendarIcon,
   Link2,
   SkipForward,
 } from 'lucide-react';
 import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { cn } from '@/lib/utils';
-import { fieldLine } from '@/components/ui/field-line';
 import { notify } from '@/lib/notify';
 import { getErrorMessage } from '@/lib/api/client';
 import { recurringApi, accountsApi, categoriesApi, fundsApi } from '@/lib/api/endpoints';
@@ -104,7 +101,6 @@ export default function RecurringPage() {
   const [selected, setSelected] = useState<Recurring | null>(null);
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [calendarOpen, setCalendarOpen] = useState(false);
   const [linkTarget, setLinkTarget] = useState<Recurring | null>(null);
   const { enabled: matchingEnabled } = useFeatureFlag('recurring_matching');
 
@@ -272,7 +268,7 @@ export default function RecurringPage() {
 
   const { errors: formErrors, show: showFormErrors, clear: clearFormError, reset: resetFormErrors } = useFormErrors<'amount' | 'account' | 'category' | 'nextDate'>();
 
-  const closeModal = () => { setIsModalOpen(false); setSelected(null); setForm(EMPTY_FORM); setCalendarOpen(false); resetFormErrors(); };
+  const closeModal = () => { setIsModalOpen(false); setSelected(null); setForm(EMPTY_FORM); resetFormErrors(); };
 
   const openEdit = (r: Recurring) => {
     setSelected(r);
@@ -756,33 +752,17 @@ export default function RecurringPage() {
 
             {/* Next Date */}
             <Field htmlFor="recurring-next-date" label={t('pages.recurring.nextDate')} error={formErrors.nextDate}>
-              <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    id="recurring-next-date"
-                    type="button"
-                    className={cn(
-                      'flex h-[42px] w-full items-center justify-between gap-2 py-0 text-left text-base md:text-[15px]',
-                      fieldLine,
-                      !form.next_date && 'text-muted-foreground dark:text-muted-foreground/80',
-                    )}
-                    {...fieldAria('recurring-next-date', formErrors.nextDate)}
-                  >
-                    <span className="truncate">
-                      {form.next_date ? form.next_date.toLocaleDateString() : t('pages.transactions.pickDate')}
-                    </span>
-                    <CalendarIcon className="h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={form.next_date}
-                    onSelect={d => { setForm(f => ({ ...f, next_date: d })); setCalendarOpen(false); clearFormError('nextDate'); }}
-                    initialFocus
-                  />
-                </PopoverContent>
-              </Popover>
+              <DatePicker
+                id="recurring-next-date"
+                value={form.next_date ? toLocalDateString(form.next_date) : ''}
+                onChange={(date) => {
+                  setForm((f) => ({ ...f, next_date: new Date(`${date}T12:00:00`) }));
+                  clearFormError('nextDate');
+                }}
+                max={null}
+                ahead
+                {...fieldAria('recurring-next-date', formErrors.nextDate)}
+              />
             </Field>
 
             {showMatchingFields && (

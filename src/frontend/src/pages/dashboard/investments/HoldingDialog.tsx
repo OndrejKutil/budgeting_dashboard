@@ -15,7 +15,7 @@ import { investmentsApi } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/client';
 import type { HoldingDetail, IndexKey } from '@/lib/api/types';
 import { notify } from '@/lib/notify';
-import { DateField } from './DateField';
+import { DatePicker } from '@/components/DatePicker';
 import { DeleteHolding } from './DeleteHolding';
 import { INDEX_KEYS, INDEX_LABEL_KEY, splitName } from './helpers';
 import { parsePositive, startForm, toRequest, worth, type HoldingForm, type PurchaseForm } from './holding-form';
@@ -229,7 +229,7 @@ function HoldingFields({ holding, onClose }: { holding?: HoldingDetail; onClose:
                 />
               </Field>
               <Field htmlFor={`${purchase.id}-date`} label={t('pages.investments.boughtOn')}>
-                <DateField
+                <DatePicker
                   id={`${purchase.id}-date`}
                   value={purchase.boughtOn}
                   onChange={(boughtOn) => setPurchase(purchase.id, { boughtOn })}

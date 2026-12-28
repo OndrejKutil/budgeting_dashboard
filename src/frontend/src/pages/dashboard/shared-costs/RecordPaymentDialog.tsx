@@ -19,7 +19,7 @@ import { toLocalDateString } from '@/lib/dates';
 import { notify } from '@/lib/notify';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { currencySymbol, parseDecimalInput } from '../transactions/helpers';
-import { DateField } from './DateField';
+import { DatePicker } from '@/components/DatePicker';
 import { debtText, plainDate, shortDateOptions } from './helpers';
 
 const NO_TRANSACTION = '';
@@ -173,7 +173,11 @@ function PaymentForm({ balance, onClose }: { balance: SharedBalance; onClose: ()
               </div>
             </Field>
             {/* A linked transaction has its own date. */}
-            {!linked && <DateField id="payment-date" value={date} onChange={setDate} />}
+            {!linked && (
+              <Field htmlFor="payment-date" label={t('common.date')}>
+                <DatePicker id="payment-date" value={date} onChange={setDate} />
+              </Field>
+            )}
           </div>
 
           {owedToMe && candidates.length > 0 && (

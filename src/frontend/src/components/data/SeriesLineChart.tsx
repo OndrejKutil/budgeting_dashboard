@@ -20,6 +20,14 @@ interface SeriesLineChartProps {
   /** Accessible name; the caller leaves amounts out of it in privacy mode. */
   ariaLabel: string;
   height?: number;
+  /** How far the solid line reaches, as an x position that may lie between two days (while it moves). */
+  reach?: number;
+  /** Fills under the solid line. */
+  area?: boolean;
+  /** Without the amount axis: no gridlines, and the plot takes the full width. */
+  axis?: boolean;
+  /** Text at the end of the comparison line instead of its amount. */
+  comparisonLabel?: string;
   /** Never blur amounts in privacy mode (for sample data). */
   ignorePrivacy?: boolean;
 }
@@ -43,12 +51,16 @@ export function SeriesLineChart({
   comparisonName,
   ariaLabel,
   height: baseHeight = 190,
+  reach,
+  area = false,
+  axis = true,
+  comparisonLabel,
   ignorePrivacy = false,
 }: SeriesLineChartProps) {
   const k = useRootScale();
   const height = baseHeight * k;
   const MARGIN = {
-    left: BASE_MARGIN.left * k,
+    left: (axis ? BASE_MARGIN.left : 6) * k,
     right: BASE_MARGIN.right * k,
     top: BASE_MARGIN.top * k,
     bottom: BASE_MARGIN.bottom * k,
@@ -75,9 +87,13 @@ export function SeriesLineChart({
 
   const xTicks = [...new Set([0, 9, 19, length - 1].filter((index) => index >= 0 && index < length))];
 
-  const endIndex = primary.length - 1;
-  const endValue = endIndex >= 0 ? primary[endIndex] : 0;
-  const compareAtEnd = comparison[endIndex];
+  const endIndex = Math.min(reach ?? Infinity, primary.length - 1);
+  const wholeEnd = Math.floor(endIndex);
+  const endValue =
+    endIndex < 0 ? 0 : primary[wholeEnd] + ((primary[wholeEnd + 1] ?? primary[wholeEnd]) - primary[wholeEnd]) * (endIndex - wholeEnd);
+  const primaryPath =
+    endIndex < 0 ? '' : `${path(primary.slice(0, wholeEnd + 1))} L${x(endIndex).toFixed(1)} ${y(endValue).toFixed(1)}`;
+  const compareAtEnd = comparison[wholeEnd];
   const primaryAbove = compareAtEnd !== undefined && compareAtEnd < endValue;
   const comparisonEndIndex = comparison.length - 1;
   const endLabelAnchor = x(endIndex) - MARGIN.left < 60 * k ? 'start' : 'end';
@@ -87,20 +103,22 @@ export function SeriesLineChart({
   const labelLow = MARGIN.top + 10 * k;
   const labelHigh = MARGIN.top + innerHeight - 6 * k;
   const clampLabel = (value: number) => Math.min(labelHigh, Math.max(labelLow, value));
+  // The area chart's larger label needs more room under a rising line.
+  const below = area ? 32 : 20;
   const placeLabel = (pointY: number, preferAbove: boolean) => {
-    const preferred = pointY + (preferAbove ? -10 : 20) * k;
+    const preferred = pointY + (preferAbove ? -10 : below) * k;
     if (preferred >= labelLow && preferred <= labelHigh) return preferred;
-    const other = pointY + (preferAbove ? 20 : -10) * k;
+    const other = pointY + (preferAbove ? below : -10) * k;
     if (other >= labelLow && other <= labelHigh) return other;
     return clampLabel(preferred);
   };
-  const primaryLabelY = primary.length > 0 ? placeLabel(y(endValue), primaryAbove) : 0;
+  const primaryLabelY = endIndex >= 0 ? placeLabel(y(endValue), primaryAbove) : 0;
   let comparisonLabelY = 0;
   if (comparison.length > 0) {
     const pointY = y(comparison[comparisonEndIndex]);
     comparisonLabelY = placeLabel(pointY, !primaryAbove || comparisonEndIndex !== endIndex);
     // Both labels end near the same x: keep them at least one text line apart.
-    const near = primary.length > 0 && Math.abs(x(comparisonEndIndex) - x(endIndex)) < 110 * k;
+    const near = endIndex >= 0 && Math.abs(x(comparisonEndIndex) - x(endIndex)) < 110 * k;
     if (near && Math.abs(comparisonLabelY - primaryLabelY) < 15 * k) {
       const away = comparisonLabelY >= primaryLabelY ? 15 * k : -15 * k;
       comparisonLabelY = clampLabel(primaryLabelY + away);
@@ -114,14 +132,14 @@ export function SeriesLineChart({
     setHover(Math.min(length - 1, Math.max(0, Math.round(ratio * lastIndex))));
   };
 
-  const hoverPrimary = hover !== null ? primary[hover] : undefined;
+  const hoverPrimary = hover !== null && hover <= endIndex ? primary[hover] : undefined;
   const hoverComparison = hover !== null ? comparison[hover] : undefined;
 
   return (
     <div ref={wrapperRef} className="relative w-full" style={{ height }}>
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={ariaLabel} className="block overflow-visible">
-          {ticks.map((tick) => (
+          {(axis ? ticks : [0]).map((tick) => (
             <g key={tick}>
               <line
                 x1={MARGIN.left}
@@ -130,15 +148,15 @@ export function SeriesLineChart({
                 y2={y(tick)}
                 className="stroke-foreground/10"
               />
-              <text
+              {axis && <text
                 x={MARGIN.left - 8 * k}
                 y={y(tick) + 4 * k}
                 textAnchor="end"
-                className="fill-muted-foreground/70 text-[0.6875rem]"
+                className={area ? 'fill-muted-foreground text-[0.8125rem]' : 'fill-muted-foreground/70 text-[0.6875rem]'}
                 style={blur}
               >
                 {tick === 0 ? '0' : formatAxis(tick)}
-              </text>
+              </text>}
             </g>
           ))}
           {xTicks.map((index) => (
@@ -147,12 +165,15 @@ export function SeriesLineChart({
               x={x(index)}
               y={height - 8 * k}
               textAnchor="middle"
-              className="fill-muted-foreground/70 text-[0.6875rem]"
+              className={area ? 'fill-muted-foreground text-[0.8125rem]' : 'fill-muted-foreground/70 text-[0.6875rem]'}
             >
               {xLabel(index)}
             </text>
           ))}
 
+          {area && primaryPath && (
+            <path d={`${primaryPath} V${y(0).toFixed(1)} H${x(0).toFixed(1)} Z`} className="fill-primary/[0.09]" />
+          )}
           {comparison.length > 0 && (
             <path
               d={path(comparison)}
@@ -162,8 +183,8 @@ export function SeriesLineChart({
               className="stroke-muted-foreground/60"
             />
           )}
-          {primary.length > 0 && (
-            <path d={path(primary)} fill="none" strokeWidth={2 * k} strokeLinejoin="round" className="stroke-primary" />
+          {endIndex >= 0 && (
+            <path d={primaryPath} fill="none" strokeWidth={(area ? 3 : 2) * k} strokeLinejoin="round" strokeLinecap="round" className="stroke-primary" />
           )}
 
           {comparison.length > 0 && (
@@ -171,20 +192,20 @@ export function SeriesLineChart({
               x={x(comparisonEndIndex) - 10 * k}
               y={comparisonLabelY}
               textAnchor="end"
-              className="fill-muted-foreground/70 text-[0.6875rem]"
-              style={blur}
+              className={area ? 'fill-muted-foreground text-[0.8125rem]' : 'fill-muted-foreground/70 text-[0.6875rem]'}
+              style={comparisonLabel ? undefined : blur}
             >
-              {formatValue(comparison[comparisonEndIndex])}
+              {comparisonLabel ?? formatValue(comparison[comparisonEndIndex])}
             </text>
           )}
-          {primary.length > 0 && (
+          {endIndex >= 0 && (
             <>
-              <circle cx={x(endIndex)} cy={y(endValue)} r={4.5 * k} className="fill-primary" />
+              <circle cx={x(endIndex)} cy={y(endValue)} r={(area ? 6 : 4.5) * k} className="fill-primary" />
               <text
                 x={endLabelAnchor === 'end' ? x(endIndex) - 10 * k : x(endIndex) + 10 * k}
                 y={primaryLabelY}
                 textAnchor={endLabelAnchor}
-                className="fill-foreground text-[0.78125rem]"
+                className={area ? 'fill-foreground text-[1rem] font-medium' : 'fill-foreground text-[0.78125rem]'}
                 style={blur}
               >
                 {formatValue(endValue)}

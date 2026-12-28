@@ -16,7 +16,8 @@ const CELL_GAP = 3;
 const STEP = CELL_SIZE + CELL_GAP;
 const LABEL_OFFSET_Y = 20;
 const LABEL_OFFSET_X = 28;
-const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+/** Rows that carry a label, from Monday at 0: Monday, Wednesday and Friday. */
+const LABELLED_DAYS = [0, 2, 4];
 
 /** How far the arrow keys move: weeks are columns, days are rows. */
 const KEY_STEP: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
@@ -47,7 +48,7 @@ export function YearlyHeatmap({ data, year }: Props) {
         for (const d of data) byDay.set(d.day, d.amount);
 
         const jan1 = new Date(year, 0, 1);
-        const firstDow = jan1.getDay();
+        const firstDow = (jan1.getDay() + 6) % 7; // weeks start on Monday
         const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
         const totalDays = isLeap ? 366 : 365;
         const totalCells = totalDays + firstDow;
@@ -141,20 +142,19 @@ export function YearlyHeatmap({ data, year }: Props) {
                     ))}
 
                     {/* Day-of-week labels (Mon, Wed, Fri) */}
-                    {DAY_LABELS.map((label, row) =>
-                        row % 2 === 1 ? (
-                            <text
-                                key={row}
-                                x={LABEL_OFFSET_X - 6}
-                                y={LABEL_OFFSET_Y + row * STEP + CELL_SIZE - 2}
-                                fontSize={8}
-                                textAnchor="end"
-                                fill="hsl(var(--muted-foreground))"
-                            >
-                                {label}
-                            </text>
-                        ) : null
-                    )}
+                    {LABELLED_DAYS.map((row) => (
+                        <text
+                            key={row}
+                            x={LABEL_OFFSET_X - 6}
+                            y={LABEL_OFFSET_Y + row * STEP + CELL_SIZE - 2}
+                            fontSize={8}
+                            textAnchor="end"
+                            fill="hsl(var(--muted-foreground))"
+                        >
+                            {/* 1 June 2026 is a Monday. */}
+                            {formatDate(new Date(2026, 5, 1 + row), { weekday: 'narrow' })}
+                        </text>
+                    ))}
 
                     {/* Cells */}
                     {grid.map((cell) => (

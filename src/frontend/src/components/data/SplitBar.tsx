@@ -15,6 +15,8 @@ export interface SplitSegment {
 
 interface SplitBarProps {
   segments: SplitSegment[];
+  /** `grid` lists every part in two columns; by default labels sit under their part where they fit. */
+  legend?: 'aligned' | 'grid';
   className?: string;
 }
 
@@ -33,16 +35,16 @@ const MIN_ALIGNED_SHARE = 16;
  * under their segment when every segment is wide enough (and the screen is not a phone);
  * otherwise they become a wrapping list so nothing is clipped.
  */
-export function SplitBar({ segments, className }: SplitBarProps) {
+export function SplitBar({ segments, legend = 'aligned', className }: SplitBarProps) {
   const visible = segments.filter((segment) => segment.value > 0);
   const total = visible.reduce((sum, segment) => sum + segment.value, 0);
   if (visible.length === 0 || total <= 0) return null;
 
-  const aligned = visible.every((segment) => (segment.value / total) * 100 >= MIN_ALIGNED_SHARE);
+  const aligned = legend === 'aligned' && visible.every((segment) => (segment.value / total) * 100 >= MIN_ALIGNED_SHARE);
 
   return (
     <div className={className}>
-      <div className="flex h-2 gap-[0.1875rem]" aria-hidden="true">
+      <div className={cn('flex gap-[0.1875rem]', legend === 'grid' ? 'h-2.5' : 'h-2')} aria-hidden="true">
         {visible.map((segment) => (
           <i
             key={segment.key}
@@ -69,7 +71,12 @@ export function SplitBar({ segments, className }: SplitBarProps) {
         </div>
       )}
 
-      <ul className={cn('mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5 text-[0.8125rem]', aligned && 'sm:hidden')}>
+      <ul className={cn(
+          legend === 'grid'
+            ? 'mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-[0.9375rem] [&_b]:ml-auto'
+            : 'mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5 text-[0.8125rem]',
+          aligned && 'sm:hidden',
+        )}>
         {visible.map((segment) => (
           <li key={segment.key} className="flex items-center gap-2">
             <i className={cn('block h-2 w-2 rounded-[2px]', BAR_TONE[segment.tone])} aria-hidden="true" />

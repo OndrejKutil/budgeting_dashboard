@@ -7,10 +7,11 @@ import { Button } from '@/components/ui/button';
 import { QueryErrorState } from '@/components/ui/query-error-state';
 import { OverviewSkeleton } from '@/components/skeletons';
 import { PeriodNavigator } from '@/components/period/PeriodNavigator';
-import { MetricGrid, type Metric } from '@/components/data/MetricGrid';
+import { ComparisonLine, MetricGrid, type Metric } from '@/components/data/MetricGrid';
 import { SplitBar, type SplitSegment } from '@/components/data/SplitBar';
 import { LineRows, type LineRow } from '@/components/data/LineRows';
 import { RowList, RowListItem } from '@/components/data/RowList';
+import { FigureParts } from '@/components/data/FigureParts';
 import { ChartLegend } from '@/components/data/ChartLegend';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { SeriesLineChart } from '@/components/data/SeriesLineChart';
@@ -22,6 +23,10 @@ import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency'
 import { useAvailableYears } from '@/hooks/use-available-years';
 import { useOpenAddTransaction } from '@/hooks/use-add-transaction';
 import { useUrlPeriod } from '@/hooks/use-url-state';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { useTween } from '@/hooks/use-tween';
+import { mixNumber, mixRecord, mixSeries } from '@/lib/tween';
+import { cn } from '@/lib/utils';
 
 const MAX_CATEGORY_ROWS = 5;
 const LATEST_COUNT = 5;
@@ -47,6 +52,43 @@ const loadSummary = async (year: number, month: number, baseCurrency: string, fa
   throw new Error(response.message || fallbackMessage);
 };
 
+/** What is drawn. Between two months it is a mix of both. */
+interface Stage {
+  data: SummaryData;
+  /** How far the spending line reaches, as a day index. */
+  reach: number;
+}
+
+const mixStage = (from: Stage, to: Stage, progress: number): Stage => {
+  const previousTotals = new Map(from.data.expense_categories.map((category) => [category.name, category.total]));
+  const mixPart = <T extends object>(before: T | null, after: T | null) =>
+    before && after ? mixRecord(before, after, progress) : after;
+  return {
+    data: {
+      ...mixRecord(from.data, to.data, progress),
+      without_one_offs: mixPart(from.data.without_one_offs, to.data.without_one_offs),
+      six_month_average: mixPart(from.data.six_month_average, to.data.six_month_average),
+      expense_categories: to.data.expense_categories.map((category) => ({
+        ...category,
+        total: mixNumber(previousTotals.get(category.name) ?? 0, category.total, progress),
+      })),
+      daily_cumulative_expense: mixSeries(from.data.daily_cumulative_expense, to.data.daily_cumulative_expense, progress),
+      average_daily_cumulative_expense:
+        from.data.average_daily_cumulative_expense.length > 0 && to.data.average_daily_cumulative_expense.length > 0
+          ? mixSeries(from.data.average_daily_cumulative_expense, to.data.average_daily_cumulative_expense, progress).slice(
+              0,
+              to.data.average_daily_cumulative_expense.length,
+            )
+          : to.data.average_daily_cumulative_expense,
+    },
+    reach: mixNumber(from.reach, to.reach, progress),
+  };
+};
+
+const sectionTitle = 'text-[1.375rem] font-semibold tracking-[-0.02em]';
+const quietLink =
+  'text-[0.875rem] text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 export default function DashboardOverview() {
   const { formatNumber, formatDate, formatMonth, t, currency } = useUser();
   const { isPrivacyMode } = usePrivacyMode();
@@ -61,10 +103,21 @@ export default function DashboardOverview() {
   const monthLong = formatMonth(month - 1, 'long');
   const monthYear = formatDate(new Date(year, month - 1, 1), { month: 'long', year: 'numeric' });
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery<SummaryData>({
+  const { data: loaded, isLoading, isPlaceholderData, error, refetch, isFetching } = useQuery<SummaryData>({
     queryKey: ['summary', { year, month, currency }],
     queryFn: () => loadSummary(year, month, currency, t('pages.overview.loadSummaryFailed')),
+    // The last month stays until the next one is here, so the page moves from one to the other.
+    // Not across currencies: the old amounts would carry the new symbol.
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[1] as { currency?: string } | undefined)?.currency === currency ? previous : undefined,
   });
+  const target = useMemo<Stage | undefined>(
+    () => loaded && { data: loaded, reach: loaded.daily_cumulative_expense.length - 1 },
+    [loaded],
+  );
+  const stage = useTween(target, mixStage) ?? target;
+  const data = loaded && stage?.data;
+  const isPhone = useIsMobile();
 
   // Latest transactions of the selected month (up to today for the current one).
   const latestEnd = isCurrentMonth ? now : new Date(year, month, 0);
@@ -127,14 +180,14 @@ export default function DashboardOverview() {
     const ofIncome = (value: number) =>
       usualIncome > 0 ? t('metrics.ofIncome', { rate: percentOf(value, usualIncome) }) : undefined;
 
-    const leadMetrics: Metric[] = [
-      {
-        key: 'cashFlow',
-        label: t('metrics.cashFlow'),
-        value: left,
-        parts: parts(left),
-        comparison: { average: average?.net_cash_flow, value: usual?.net_cash_flow, direction: 'higherIsBetter', unit: 'amount' },
-      },
+    const cashFlow: Metric = {
+      key: 'cashFlow',
+      label: t('metrics.cashFlow'),
+      value: left,
+      parts: parts(left),
+      comparison: { average: average?.net_cash_flow, value: usual?.net_cash_flow, direction: 'higherIsBetter', unit: 'amount' },
+    };
+    const figures: Metric[] = [
       {
         key: 'profit',
         label: t('metrics.profit'),
@@ -142,8 +195,6 @@ export default function DashboardOverview() {
         parts: parts(profit),
         comparison: { average: average?.profit, value: usual?.profit, direction: 'higherIsBetter', unit: 'amount' },
       },
-    ];
-    const detailMetrics: Metric[] = [
       {
         key: 'income',
         label: t('metrics.income'),
@@ -225,25 +276,17 @@ export default function DashboardOverview() {
     const isEmpty =
       isZero(income) && isZero(expense) && isZero(saving) && isZero(investing) && sorted.length === 0;
 
-    return { leadMetrics, detailMetrics, splitSegments, fromSavings, categoryRows, isEmpty };
+    return { cashFlow, figures, splitSegments, fromSavings, categoryRows, isEmpty };
     // percentOf only depends on formatNumber.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currency, data, formatNumber, t, month, year]);
 
-  const symbol = formatMoneyParts(0, currency, 0).find((part) => part.type === 'currency')?.value ?? currency;
   const compactNumber = (value: number) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });
 
   const header = (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:mb-10">
-      <h1 className="text-sm font-semibold lg:sr-only">{t('pages.overview.title')}</h1>
-      <PeriodNavigator
-        mode="month"
-        month={month}
-        year={year}
-        years={years}
-        onChange={setPeriod}
-        className="[&>div:first-child]:gap-1 [&>div:first-child]:border-transparent [&>div:first-child]:bg-transparent [&>div:first-child]:p-0 [&>div:first-child]:shadow-none"
-      />
+    <div className="mb-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:mb-10">
+      <h1 className="sr-only">{t('pages.overview.title')}</h1>
+      <PeriodNavigator mode="month" month={month} year={year} years={years} onChange={setPeriod} size="lg" className="max-lg:w-full" />
       <button
         type="button"
         onClick={openAddTransaction}
@@ -257,7 +300,7 @@ export default function DashboardOverview() {
     </div>
   );
 
-  if (isLoading) {
+  if (isLoading || (isPlaceholderData && view?.isEmpty)) {
     return (
       <div>
         {header}
@@ -266,7 +309,7 @@ export default function DashboardOverview() {
     );
   }
 
-  if (error || !data || !view) {
+  if (error || !loaded || !data || !view) {
     return (
       <div>
         {header}
@@ -302,22 +345,37 @@ export default function DashboardOverview() {
   const hasSpending = daily.some((value) => value > 0) || averageHasData;
   const comparisonSeries = averageHasData ? averageSeries : [];
 
-  const lastDay = daily.length;
+  // The label describes the month itself, not a frame of the way there.
+  const lastDay = loaded.daily_cumulative_expense.length;
   const chartAria = [
     t('pages.overview.chartAria', { month: monthLong }),
     // Amounts stay out of the accessible name while amounts are hidden.
     !isPrivacyMode && lastDay > 0
       ? averageHasData
         ? t('pages.overview.chartAriaDetailAverage', {
-            amount: money(daily[lastDay - 1]),
+            amount: money(loaded.daily_cumulative_expense[lastDay - 1]),
             day: lastDay,
-            average: money(averageSeries[lastDay - 1] ?? 0),
+            average: money(loaded.average_daily_cumulative_expense[lastDay - 1] ?? 0),
           })
-        : t('pages.overview.chartAriaDetail', { amount: money(daily[lastDay - 1]), day: lastDay })
+        : t('pages.overview.chartAriaDetail', { amount: money(loaded.daily_cumulative_expense[lastDay - 1]), day: lastDay })
       : '',
   ]
     .filter(Boolean)
     .join(' ');
+
+  const split =
+    view.splitSegments.length > 0 ? (
+      <>
+        <SplitBar segments={view.splitSegments} legend="grid" />
+        {view.fromSavings > 0 && (
+          <p className="mt-2 text-[0.8125rem] text-muted-foreground">
+            <SensitiveValue>{t('pages.overview.includesFromSavings', { amount: money(view.fromSavings) })}</SensitiveValue>
+          </p>
+        )}
+      </>
+    ) : (
+      <p className="text-[0.8125rem] text-muted-foreground">{t('pages.overview.noIncome')}</p>
+    );
 
   const accountCurrency = (accountId: string) => accounts.find((account) => account.accounts_id_pk === accountId)?.currency || currency;
   const categoryName = (categoryId: number) =>
@@ -327,89 +385,86 @@ export default function DashboardOverview() {
     <div>
       {header}
 
-      <section className="items-start gap-x-[4.5rem] lg:grid lg:grid-cols-[1.25fr_1fr]">
-        <div className="min-w-0">
-          <MetricGrid metrics={view.leadMetrics} size="lg" className="grid-cols-2" formatAmount={money} />
-          <MetricGrid
-            metrics={view.detailMetrics}
-            className="mt-6 grid-cols-2 sm:grid-cols-4 lg:grid-cols-2"
-            formatAmount={money}
-          />
-          <div className="mt-8">
-            {view.splitSegments.length > 0 ? (
-              <>
-                <SplitBar segments={view.splitSegments} />
-                {view.fromSavings > 0 && (
-                  <p className="mt-2 text-[0.8125rem] text-muted-foreground">
-                    <SensitiveValue>
-                      {t('pages.overview.includesFromSavings', { amount: money(view.fromSavings) })}
-                    </SensitiveValue>
-                  </p>
-                )}
-              </>
+      {/* Dimmed while the month in the title is still loading and the last one is on screen. */}
+      <div aria-busy={isPlaceholderData} className={cn('transition-opacity duration-200', isPlaceholderData && 'pointer-events-none opacity-60')}>
+        <section className="gap-x-[4.5rem] lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
+          <div className="flex min-w-0 flex-col">
+            <h2 className="text-base font-normal text-muted-foreground">{view.cashFlow.label}</h2>
+            <p
+              className={cn(
+                'mt-1 whitespace-nowrap text-[clamp(3rem,17vw,4.375rem)] font-light leading-[1.05] tracking-[-0.045em] tabular-nums lg:text-[clamp(3.75rem,6vw,5.5rem)]',
+                view.cashFlow.value < 0 && 'text-destructive',
+              )}
+            >
+              <SensitiveValue>
+                <FigureParts parts={view.cashFlow.parts} currencyScale="0.42em" />
+              </SensitiveValue>
+            </p>
+            <ComparisonLine
+              value={view.cashFlow.comparison?.value ?? view.cashFlow.value}
+              comparison={view.cashFlow.comparison}
+              formatAmount={money}
+              className="mt-2 text-base"
+            />
+            {/* On a phone the split comes after the chart, below. */}
+            <div className="mt-auto hidden pt-8 lg:block">{split}</div>
+          </div>
+
+          <div className="mt-8 min-w-0 lg:mt-0">
+            <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-1">
+              <h2 className="text-base font-normal text-muted-foreground">{t('pages.overview.spendingThroughMonth')}</h2>
+              {averageHasData && <ChartLegend items={[{ label: t('pages.overview.sixMonthAverage'), dashed: true }]} />}
+              <Link to={`/dashboard/analytics/monthly?month=${pad(month)}&year=${year}`} className={cn(quietLink, 'sm:ml-auto')}>
+                {t('pages.overview.monthlyAnalytics')}
+              </Link>
+            </div>
+            {hasSpending ? (
+              <SeriesLineChart
+                length={daysInMonth}
+                primary={daily}
+                reach={stage?.reach}
+                area
+                height={isPhone ? 244 : 330}
+                comparison={comparisonSeries}
+                formatAxis={compactNumber}
+                formatValue={money}
+                xLabel={(index) => String(index + 1)}
+                tooltipTitle={(index) => t('pages.overview.chartDay', { day: index + 1 })}
+                primaryName={monthLong}
+                comparisonName={t('pages.overview.sixMonthAverage')}
+                ariaLabel={chartAria}
+              />
             ) : (
-              <p className="text-[0.8125rem] text-muted-foreground">{t('pages.overview.noIncome')}</p>
+              <p className="py-12 text-sm text-muted-foreground">{t('pages.overview.noSpendingYet')}</p>
             )}
           </div>
-        </div>
+          <div className="mt-8 lg:hidden">{split}</div>
+        </section>
 
-        <div className="mt-10 min-w-0 lg:mt-0">
-          <h2 className="mb-1.5 text-[0.8125rem] font-normal text-muted-foreground">{t('pages.overview.whereItWent')}</h2>
-          {view.categoryRows.length > 0 ? (
-            <LineRows rows={view.categoryRows} />
-          ) : (
-            <p className="py-3 text-sm text-muted-foreground">{t('pages.overview.noExpenses')}</p>
-          )}
-        </div>
-      </section>
+        <MetricGrid
+          metrics={view.figures}
+          rowsOnPhone
+          className="mt-10 sm:grid-cols-3 lg:mt-14 lg:grid-cols-5"
+          formatAmount={money}
+        />
 
-      <section className="mt-12 gap-x-[4.5rem] lg:mt-11 lg:grid lg:grid-cols-[1.25fr_1fr]">
-        <div className="min-w-0">
-          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h2 className="text-[0.8125rem] font-normal text-muted-foreground">
-              {t('pages.overview.spendingThroughMonth')}, {symbol}
-            </h2>
-            <ChartLegend
-              items={[
-                { label: monthLong },
-                ...(averageHasData ? [{ label: t('pages.overview.sixMonthAverage'), dashed: true }] : []),
-              ]}
-            />
+        <section className="mt-12 gap-x-16 lg:mt-[3.75rem] lg:grid lg:grid-cols-2">
+          <div className="min-w-0">
+            <h2 className={cn(sectionTitle, 'mb-1.5')}>{t('pages.overview.whereItWent')}</h2>
+            {view.categoryRows.length > 0 ? (
+              <LineRows rows={view.categoryRows} />
+            ) : (
+              <p className="py-3 text-sm text-muted-foreground">{t('pages.overview.noExpenses')}</p>
+            )}
           </div>
-          {hasSpending ? (
-            <SeriesLineChart
-              length={daysInMonth}
-              primary={daily}
-              comparison={comparisonSeries}
-              formatAxis={compactNumber}
-              formatValue={money}
-              xLabel={(index) => String(index + 1)}
-              tooltipTitle={(index) => t('pages.overview.chartDay', { day: index + 1 })}
-              primaryName={monthLong}
-              comparisonName={t('pages.overview.sixMonthAverage')}
-              ariaLabel={chartAria}
-            />
-          ) : (
-            <p className="py-12 text-sm text-muted-foreground">{t('pages.overview.noSpendingYet')}</p>
-          )}
-          <Link
-            to={`/dashboard/analytics/monthly?month=${pad(month)}&year=${year}`}
-            className="mt-3 inline-block text-[0.8125rem] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {t('pages.overview.monthlyAnalytics')}
-          </Link>
-        </div>
 
-        <div className="mt-10 min-w-0 lg:mt-0">
-          <div className="mb-1.5 flex items-baseline justify-between gap-3">
-            <h2 className="text-[0.8125rem] font-normal text-muted-foreground">{t('pages.overview.latest')}</h2>
-            <Link
-              to="/dashboard/transactions"
-              className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t('pages.overview.viewAll')}
-            </Link>
-          </div>
+          <div className="mt-10 min-w-0 lg:mt-0">
+            <div className="mb-1.5 flex items-baseline justify-between gap-3">
+              <h2 className={sectionTitle}>{t('pages.overview.latest')}</h2>
+              <Link to="/dashboard/transactions" className={quietLink}>
+                {t('pages.overview.viewAll')}
+              </Link>
+            </div>
           {latest.length > 0 ? (
             <RowList>
               {latest.map((transaction, index) => {
@@ -441,9 +496,9 @@ export default function DashboardOverview() {
           ) : (
             <p className="py-3 text-sm text-muted-foreground">{t('pages.overview.noTransactions')}</p>
           )}
-        </div>
-      </section>
-
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

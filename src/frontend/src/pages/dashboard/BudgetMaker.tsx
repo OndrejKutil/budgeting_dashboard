@@ -352,7 +352,6 @@ export default function BudgetMaker() {
                         year={selectedYear}
                         years={yearOptions}
                         onChange={setPeriod}
-                        className="[&>div:first-child]:gap-1 [&>div:first-child]:border-transparent [&>div:first-child]:bg-transparent [&>div:first-child]:p-0 [&>div:first-child]:shadow-none"
                     />
                 </div>
                 <div className="flex items-center gap-2.5">
