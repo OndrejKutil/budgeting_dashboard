@@ -165,10 +165,8 @@ show amounts.
 
 ---
 
-**Expiry banner** — free signing lasts 7 days. When the app has under 3 days left, the dashboard
-shows a yellow banner: open SideStore with LocalDevVPN on and refresh. If it expires anyway, the
-app just won't open until refreshed — **don't delete it**, or its data (login, settings) is lost.
-Profile › App › **Test the expiry warning** fakes 2 days left so you can see the banner.
+**Expiry** — free signing lasts 7 days. If the app expires, it just won't open until refreshed in
+SideStore — **don't delete it**, or its data (login, settings) is lost.
 
 **Widgets** — all come from the one Budget widget extension:
 
