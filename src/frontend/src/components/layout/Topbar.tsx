@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { BrandMark } from '@/components/BrandMark';
 import { UserNav } from './UserNav';
 import { NotificationsBell } from './NotificationsBell';
 import { cn } from '@/lib/utils';
@@ -113,8 +114,9 @@ export function Topbar() {
       <div className="grid w-full grid-cols-[1fr_auto] items-center gap-4 px-4 pt-3 sm:px-5 lg:grid-cols-[1fr_auto_1fr] lg:px-8 lg:pt-5">
         <Link
           to="/dashboard"
-          className="justify-self-start whitespace-nowrap rounded-md text-base font-semibold tracking-tight text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex items-center gap-2.5 justify-self-start whitespace-nowrap rounded-md text-base font-semibold tracking-tight text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
+          <BrandMark className="h-[1.5rem] w-auto" />
           {t('appName')}
         </Link>
 

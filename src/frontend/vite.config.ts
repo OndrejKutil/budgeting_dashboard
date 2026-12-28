@@ -98,10 +98,6 @@ export default defineConfig({
           if (packageName === "lucide-react") {
             return "vendor-icons";
           }
-
-          if (packageName === "date-fns") {
-            return "vendor-date";
-          }
         },
       },
     },

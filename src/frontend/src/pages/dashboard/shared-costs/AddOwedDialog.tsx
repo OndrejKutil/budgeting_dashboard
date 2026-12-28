@@ -15,7 +15,7 @@ import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { toLocalDateString } from '@/lib/dates';
 import { notify } from '@/lib/notify';
 import { parseDecimalInput } from '../transactions/helpers';
-import { DateField } from './DateField';
+import { DatePicker } from '@/components/DatePicker';
 import { matchingPeople, sameName } from './helpers';
 import { PersonChips } from './PersonChips';
 
@@ -127,7 +127,9 @@ export function AddOwedDialog({ open, onOpenChange, people }: Props) {
                 onChange={(event) => setDescription(event.target.value)}
               />
             </Field>
-            <DateField id="owed-date" value={date} onChange={setDate} />
+            <Field htmlFor="owed-date" label={t('common.date')}>
+              <DatePicker id="owed-date" value={date} onChange={setDate} />
+            </Field>
           </div>
           <DialogFooter className="mt-6 sm:gap-2 sm:space-x-0">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>

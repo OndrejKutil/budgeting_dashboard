@@ -1,10 +1,9 @@
-import { AlertCircle, CalendarIcon, Info, Trash2 } from 'lucide-react';
+import { AlertCircle, Info, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
+import { DatePicker } from '@/components/DatePicker';
 import { Field } from '@/components/ui/field';
 import { fieldLine } from '@/components/ui/field-line';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AccountSelect } from '@/components/AccountSelect';
@@ -35,7 +34,7 @@ interface Props {
 
 /** One transaction read off the screenshot, with every field open for fixing before the import. */
 export function DraftRow({ index: i, draft, accounts, categories, funds, tags, onChange, onRemove }: Props) {
-  const { t, formatDate } = useUser();
+  const { t } = useUser();
   const needsInput = (source: FieldSource | undefined) => (source === 'none' ? t('pages.screenshotImport.needsInput') : undefined);
   const flagged = draftNeedsReview(draft);
   const draftCurrency = accounts.find((a) => a.accounts_id_pk === draft.account_id_fk)?.currency ?? null;
@@ -186,40 +185,13 @@ export function DraftRow({ index: i, draft, accounts, categories, funds, tags, o
           error={needsInput(draft.field_sources.date)}
           labelAction={<FieldStatus source={draft.field_sources.date} defaultedLabel={t('pages.screenshotImport.defaulted')} />}
         >
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                id={`date-${i}`}
-                type="button"
-                className={cn(
-                  'flex h-[42px] w-full items-center justify-between gap-2 py-0 text-left text-base md:text-[15px]',
-                  fieldLine,
-                  !draft.date && 'text-muted-foreground',
-                  fieldRingClass(draft.field_sources.date),
-                )}
-              >
-                <span className="truncate">
-                  {draft.date ? formatDate(draft.date, { dateStyle: 'long' }) : t('pages.transactions.pickDate')}
-                </span>
-                <CalendarIcon className="h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="single"
-                selected={draft.date ? new Date(draft.date) : undefined}
-                onSelect={(date) => {
-                  if (date) {
-                    // Adjust for timezone offset to prevent date shifting when converting to string
-                    const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-                    onChange({ date: offsetDate.toISOString().split('T')[0] });
-                  }
-                }}
-                disabled={(date) => date > new Date() || date < new Date('1900-01-01')}
-                initialFocus
-              />
-            </PopoverContent>
-          </Popover>
+          <DatePicker
+            id={`date-${i}`}
+            value={draft.date ?? ''}
+            onChange={(date) => onChange({ date })}
+            showLoggedDays
+            className={fieldRingClass(draft.field_sources.date)}
+          />
         </Field>
 
         <Field

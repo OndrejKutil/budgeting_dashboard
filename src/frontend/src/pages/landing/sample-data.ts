@@ -1,13 +1,11 @@
-import type { SankeyInput } from '@/components/analytics/SankeyChart';
-
 /**
  * One invented month (January 2026) behind the whole landing page. Every total is derived from
- * the parts below, so the headline, both charts and the sentences always reconcile.
+ * the parts below, so the pictures and the sentences always reconcile.
  */
 export const SAMPLE_MONTH = { name: 'January', year: 2026, days: 31 } as const;
 
 const INCOME = { Salary: 30000, 'Side work': 2491 };
-const EXPENSES = {
+export const expenses = {
   Rent: 7200,
   Groceries: 3650,
   Utilities: 1890,
@@ -15,24 +13,15 @@ const EXPENSES = {
   'Eating out': 1280,
   'Everything else': 3209,
 };
-const SAVINGS = { 'Emergency reserve': 5000, Vacation: 2975 };
+export const savings = { 'Emergency reserve': 5000, Vacation: 2975 };
 
 const sum = (record: Record<string, number>) => Object.values(record).reduce((total, value) => total + value, 0);
 
 export const income = sum(INCOME);
-export const spent = sum(EXPENSES);
-export const saved = sum(SAVINGS);
+export const spent = sum(expenses);
+export const saved = sum(savings);
 /** No investments in the sample month. */
 export const cashFlow = income - spent - saved;
-
-export const sankeyInput: SankeyInput = {
-  income_by_category: INCOME,
-  expense_by_category: EXPENSES,
-  saving_by_category: SAVINGS,
-  investment_by_category: {},
-  total_saving: saved,
-  total_investment: 0,
-};
 
 /** Spending per day of the month (index 0 is the 1st): rent first, then uneven steps. */
 const DAILY_SPENDING = [
@@ -55,8 +44,36 @@ export const averageCumulative = Array.from({ length: SAMPLE_MONTH.days }, (_, i
   Math.round(AVERAGE_FIRST_DAY + (AVERAGE_TOTAL - AVERAGE_FIRST_DAY) * Math.pow(index / (SAMPLE_MONTH.days - 1), 0.92)),
 );
 
-export const spentByMonthEnd = dailyCumulative[dailyCumulative.length - 1];
-export const averageByMonthEnd = averageCumulative[averageCumulative.length - 1];
+/** The days a visitor can press, each with the last things paid by then. Amounts match DAILY_SPENDING. */
+export const SAMPLE_DAYS = [
+  {
+    weekday: 'Sat',
+    day: 10,
+    rows: [
+      { name: 'Café', note: 'Eating out, today', amount: 215 },
+      { name: 'Groceries', note: 'Yesterday', amount: 330 },
+      { name: 'Lunch', note: 'Eating out, Wednesday', amount: 285 },
+    ],
+  },
+  {
+    weekday: 'Tue',
+    day: 20,
+    rows: [
+      { name: 'Pharmacy', note: 'Yesterday', amount: 160 },
+      { name: 'Groceries', note: 'Sunday', amount: 705 },
+      { name: 'Groceries', note: 'Friday', amount: 380 },
+    ],
+  },
+  {
+    weekday: 'Sat',
+    day: 31,
+    rows: [
+      { name: 'Groceries', note: 'Yesterday', amount: 410 },
+      { name: 'Cinema', note: 'Wednesday', amount: 520 },
+      { name: 'Lunch', note: 'Eating out, Tuesday', amount: 275 },
+    ],
+  },
+];
 
 const NUMBER = new Intl.NumberFormat('cs-CZ');
 const AXIS = new Intl.NumberFormat('cs-CZ', { notation: 'compact', maximumFractionDigits: 1 });

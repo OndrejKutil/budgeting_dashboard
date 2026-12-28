@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Calendar as CalendarIcon, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FormAlert } from '@/components/ui/field';
-import { fieldLine } from '@/components/ui/field-line';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -20,12 +17,15 @@ import {
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AccountSelect } from '@/components/AccountSelect';
+import { DatePicker } from '@/components/DatePicker';
 import { TagMultiSelect } from '@/components/TagMultiSelect';
 import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
 import type { Account, Category, PaybackSuggestion, SavingsFund, Tag, Transaction } from '@/lib/api/types';
 import { transactionsApi } from '@/lib/api/endpoints/transactions';
+import { shift } from '@/lib/calendar';
 import { formatMoneyShort } from '@/lib/currency';
+import { toLocalDateString } from '@/lib/dates';
 import { suggestFor } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
 import { DescriptionField } from './DescriptionField';
@@ -128,7 +128,7 @@ export function TransactionDialog({
   onDismissPayback,
   oneOff,
 }: TransactionDialogProps) {
-  const { t, formatDate, formatNumber, currency: userCurrency } = useUser();
+  const { t, formatNumber, currency: userCurrency } = useUser();
   const isTransfer = mode === 'transfer';
   const isWithdrawal = mode === 'withdrawal';
   const modeRefs = useRef<Partial<Record<TransactionMode, HTMLButtonElement | null>>>({});
@@ -424,46 +424,14 @@ export function TransactionDialog({
 
             <div className="grid grid-cols-1 gap-5 min-[420px]:grid-cols-2">
               <Field htmlFor="date" label={t('common.date')}>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      id="date"
-                      type="button"
-                      className={cn(
-                        'flex h-[2.625rem] w-full items-center justify-between gap-2 py-0 text-left text-base md:text-[0.9375rem]',
-                        fieldLine,
-                        !formData.date && 'text-muted-foreground dark:text-muted-foreground/80',
-                      )}
-                    >
-                      <span className="truncate">
-                        {formData.date
-                          ? formatDate(formData.date, { dateStyle: 'medium' })
-                          : t('pages.transactions.pickDate')}
-                      </span>
-                      <CalendarIcon className="h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                      mode="single"
-                      selected={formData.date ? new Date(formData.date) : undefined}
-                      onSelect={date => {
-                        if (date) {
-                          // Adjust for timezone offset to prevent date shifting when converting to string
-                          const offsetDate = new Date(date.getTime() - (date.getTimezoneOffset() * 60000));
-                          setFormData(prev => ({ ...prev, date: offsetDate.toISOString().split('T')[0] }));
-                        }
-                      }}
-                      disabled={date => {
-                        // Allow future dates (up to a year) so prepaid costs can be booked to the month they belong to
-                        const maxDate = new Date();
-                        maxDate.setFullYear(maxDate.getFullYear() + 1);
-                        return date > maxDate || date < new Date('1900-01-01');
-                      }}
-                      initialFocus
-                    />
-                  </PopoverContent>
-                </Popover>
+                <DatePicker
+                  id="date"
+                  value={formData.date}
+                  onChange={(date) => setFormData((prev) => ({ ...prev, date }))}
+                  // Up to a year ahead, so prepaid costs can be booked to the month they belong to.
+                  max={shift(toLocalDateString(new Date()), 'day', 365)}
+                  showLoggedDays
+                />
               </Field>
 
               <Field

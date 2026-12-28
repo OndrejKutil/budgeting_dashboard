@@ -95,7 +95,6 @@ export default function EmergencyFundPage() {
         year={year}
         years={years}
         onChange={(_, y) => setSelectedYear(String(y))}
-        className="[&>div:first-child]:gap-1 [&>div:first-child]:border-transparent [&>div:first-child]:bg-transparent [&>div:first-child]:p-0 [&>div:first-child]:shadow-none"
       />
     </header>
   );

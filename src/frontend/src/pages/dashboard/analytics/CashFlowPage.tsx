@@ -124,7 +124,6 @@ export default function CashFlowPage() {
           year={selectedYearNumber}
           years={years}
           onChange={setPeriod}
-          className="[&>div:first-child]:gap-1 [&>div:first-child]:border-transparent [&>div:first-child]:bg-transparent [&>div:first-child]:p-0 [&>div:first-child]:shadow-none"
         />
         <Button variant="outline" className="hidden h-11 px-4 md:inline-flex" onClick={handleExport} disabled={!hasData}>
           <ImageDown aria-hidden="true" />
