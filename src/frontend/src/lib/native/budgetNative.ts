@@ -36,10 +36,6 @@ export interface BudgetNativePlugin {
   setAppSettings(
     options: Partial<Pick<NativeAppSettings, 'lockEnabled' | 'lockTimeoutSeconds' | 'pageZoom'>>,
   ): Promise<NativeAppSettings>;
-  /** When the signing profile expires; `expiresAt` is missing on builds without one. */
-  getProvisioningInfo(): Promise<NativeProvisioningInfo>;
-  /** Debug: fake an expiry `days` from now; omit `days` to clear. */
-  setDebugExpiryOverride(options: { days?: number }): Promise<NativeProvisioningInfo>;
   /** Hands the widgets their data (JSON of `WidgetSnapshot`); omit `snapshot` to clear it. */
   setWidgetData(options: { snapshot?: string }): Promise<void>;
   /**
@@ -48,14 +44,6 @@ export interface BudgetNativePlugin {
    */
   addListener(eventName: 'deepLink', listener: (event: { target: string }) => void): Promise<PluginListenerHandle>;
 }
-
-export interface NativeProvisioningInfo {
-  expiresAt?: string;
-  isOverride: boolean;
-}
-
-/** Dispatched on window when the debug expiry override changes. */
-export const PROVISIONING_CHANGED_EVENT = 'budget:provisioning-changed';
 
 export const BudgetNative = registerPlugin<BudgetNativePlugin>('BudgetNative');
 

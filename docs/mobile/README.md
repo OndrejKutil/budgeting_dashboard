@@ -29,7 +29,6 @@ before.
 | Settings storage | `AppSettings.swift` (UserDefaults; read before the site loads) | `getAppSettings` / `setAppSettings` |
 | Local notifications | `@capacitor/local-notifications` | `lib/native/notifications.ts`, synced by `components/native/NativeNotificationSync.tsx` |
 | Status bar style | `setStatusBarStyle` | `components/native/NativeStatusBar.tsx` |
-| Expiry banner | `ProvisioningInfo.swift` (`embedded.mobileprovision`) | `components/native/NativeExpiryBanner.tsx` |
 | Widgets + controls | `BudgetWidget/BudgetWidget.swift` (extension), `Shared/WidgetSnapshot.swift` | `lib/native/widgets.ts`, `lib/native/data.ts` |
 | Deep links (`com.ondrejkutil.budget://add`, `import-screenshot`, `open?path=`) | `SceneDelegate` → `BudgetNative` `deepLink` event | `components/native/NativeDeepLinks.tsx` |
 | App Group lookup | `Shared/AppGroup.swift` (`ALTAppGroups` → profile → declared) | — |

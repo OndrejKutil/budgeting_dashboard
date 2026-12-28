@@ -3,7 +3,6 @@ import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import {
   BudgetNative,
-  PROVISIONING_CHANGED_EVENT,
   isNativeApp,
   isNativeCancel,
   type NativeAppSettings,
@@ -30,24 +29,13 @@ export function useNativeAppSettings() {
   const [settings, setSettings] = useState<NativeAppSettings | null>(null);
   const [prefs, setPrefs] = useState<NotificationPrefs>(() => getNotificationPrefs());
   const [busy, setBusy] = useState(false);
-  const [expiryTest, setExpiryTest] = useState(false);
 
   useEffect(() => {
     if (!available) return;
     BudgetNative.getAppSettings()
       .then(setSettings)
       .catch((error) => console.warn('Native settings unavailable', error));
-    BudgetNative.getProvisioningInfo()
-      .then((info) => setExpiryTest(info.isOverride))
-      .catch(() => undefined);
   }, [available]);
-
-  /** Debug: pretend the signing profile expires in 2 days so the banner can be checked. */
-  const setExpiryTestEnabled = useCallback(async (enabled: boolean) => {
-    const info = await BudgetNative.setDebugExpiryOverride(enabled ? { days: 2 } : {});
-    setExpiryTest(info.isOverride);
-    window.dispatchEvent(new Event(PROVISIONING_CHANGED_EVENT));
-  }, []);
 
   const update = useCallback(
     async (change: Parameters<typeof BudgetNative.setAppSettings>[0]) => {
@@ -82,5 +70,5 @@ export function useNativeAppSettings() {
     (sent ? notify.success : notify.error)(sent ? t('profile.testNotificationSent') : t('profile.notificationsDenied'));
   }, [t]);
 
-  return { available, settings, prefs, busy, update, setNotification, sendTest, expiryTest, setExpiryTestEnabled };
+  return { available, settings, prefs, busy, update, setNotification, sendTest };
 }
