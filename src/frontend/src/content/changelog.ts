@@ -29,6 +29,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.11.0',
+    date: '2026-12-28',
+    title: 'A calendar that starts on Monday',
+    changes: [
+      { kind: 'improved', text: 'A new calendar for every date: weeks start on Monday, Today and Yesterday are one press away, and it closes once you pick. Press the month’s name to jump to another month or year. When you add a transaction, dots show the days that already have one.' },
+      { kind: 'improved', text: 'Overview opens with your cash flow and the month’s spending, and the numbers and the chart move when you change the month.' },
+      { kind: 'improved', text: 'Pick a month or a year from one button, on Overview, Budget and the analytics pages.' },
+      { kind: 'improved', text: 'A new landing page and log in, with a month’s money drawn as one big picture.' },
+    ],
+  },
+  {
     version: '3.10.0',
     date: '2026-12-27',
     title: 'A year you can read',

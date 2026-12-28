@@ -14,7 +14,6 @@ export function PublicLayout({ children, showCta = true }: { children: ReactNode
       <main id="main-content" className="mx-auto w-full max-w-[82rem] flex-1 px-4 pb-24 pt-6 sm:px-5 lg:px-14 lg:pb-28 lg:pt-10">
         {children}
       </main>
-      {/* A panel of its own, not part of the content column, so the footer reads as separate from the page. */}
       <PublicFooter showCta={showCta} />
     </div>
   );

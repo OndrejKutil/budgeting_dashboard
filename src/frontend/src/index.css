@@ -375,3 +375,17 @@
   /* Reveal the statement */
   .print-statement { display: block !important; }
 }
+
+/* ---- The month's flow on the landing page and log in: the bar grows, the streams run out of it ---- */
+@keyframes flowStream { from { stroke-dashoffset: 1200; } to { stroke-dashoffset: 0; } }
+@keyframes flowBar { from { transform: scaleY(0); } }
+@keyframes flowBarTall { from { transform: scaleX(0); } }
+@keyframes flowLabel { from { opacity: 0; } }
+.flow-stream { stroke-dasharray: 1200; animation: flowStream 1.5s cubic-bezier(.3, .7, .2, 1) backwards; }
+.flow-bar, .flow-bar-tall { transform-box: fill-box; transform-origin: center; animation: flowBar .6s cubic-bezier(.2, .8, .2, 1) backwards; }
+.flow-bar-tall { animation-name: flowBarTall; }
+.flow-label { animation: flowLabel .5s ease backwards; }
+@media (prefers-reduced-motion: reduce) {
+  /* The delays would hide everything first, so the picture is simply there. */
+  .flow-stream, .flow-bar, .flow-bar-tall, .flow-label { animation: none; }
+}

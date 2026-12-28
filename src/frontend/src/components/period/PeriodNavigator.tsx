@@ -60,7 +60,7 @@ export function PeriodNavigator({ mode, month = 1, year, years, onChange, size =
                                 'flex min-h-11 items-center whitespace-nowrap rounded-xl font-semibold transition-colors hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                 size === 'lg'
                                     ? 'gap-2.5 text-[1.75rem] leading-[1.1] tracking-[-0.03em] max-lg:mr-auto lg:mr-2 lg:text-[2.25rem]'
-                                    : 'gap-2 px-2 text-[1.0625rem] tracking-[-0.01em]',
+                                    : 'gap-2 px-2 max-sm:-ml-2 text-[1.0625rem] tracking-[-0.01em]',
                             )}
                         >
                             <span className="inline-block first-letter:uppercase">{label}</span>

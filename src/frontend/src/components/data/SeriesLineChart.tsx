@@ -26,6 +26,8 @@ interface SeriesLineChartProps {
   area?: boolean;
   /** Without the amount axis: no gridlines, and the plot takes the full width. */
   axis?: boolean;
+  /** The amount at the end of the solid line; off where the page already shows it. */
+  endLabel?: boolean;
   /** Text at the end of the comparison line instead of its amount. */
   comparisonLabel?: string;
   /** Never blur amounts in privacy mode (for sample data). */
@@ -54,6 +56,7 @@ export function SeriesLineChart({
   reach,
   area = false,
   axis = true,
+  endLabel = true,
   comparisonLabel,
   ignorePrivacy = false,
 }: SeriesLineChartProps) {
@@ -118,7 +121,7 @@ export function SeriesLineChart({
     const pointY = y(comparison[comparisonEndIndex]);
     comparisonLabelY = placeLabel(pointY, !primaryAbove || comparisonEndIndex !== endIndex);
     // Both labels end near the same x: keep them at least one text line apart.
-    const near = endIndex >= 0 && Math.abs(x(comparisonEndIndex) - x(endIndex)) < 110 * k;
+    const near = endLabel && endIndex >= 0 && Math.abs(x(comparisonEndIndex) - x(endIndex)) < 110 * k;
     if (near && Math.abs(comparisonLabelY - primaryLabelY) < 15 * k) {
       const away = comparisonLabelY >= primaryLabelY ? 15 * k : -15 * k;
       comparisonLabelY = clampLabel(primaryLabelY + away);
@@ -148,15 +151,17 @@ export function SeriesLineChart({
                 y2={y(tick)}
                 className="stroke-foreground/10"
               />
-              {axis && <text
-                x={MARGIN.left - 8 * k}
-                y={y(tick) + 4 * k}
-                textAnchor="end"
-                className={area ? 'fill-muted-foreground text-[0.8125rem]' : 'fill-muted-foreground/70 text-[0.6875rem]'}
-                style={blur}
-              >
-                {tick === 0 ? '0' : formatAxis(tick)}
-              </text>}
+              {axis && (
+                <text
+                  x={MARGIN.left - 8 * k}
+                  y={y(tick) + 4 * k}
+                  textAnchor="end"
+                  className={area ? 'fill-muted-foreground text-[0.8125rem]' : 'fill-muted-foreground/70 text-[0.6875rem]'}
+                  style={blur}
+                >
+                  {tick === 0 ? '0' : formatAxis(tick)}
+                </text>
+              )}
             </g>
           ))}
           {xTicks.map((index) => (
@@ -201,15 +206,17 @@ export function SeriesLineChart({
           {endIndex >= 0 && (
             <>
               <circle cx={x(endIndex)} cy={y(endValue)} r={(area ? 6 : 4.5) * k} className="fill-primary" />
-              <text
-                x={endLabelAnchor === 'end' ? x(endIndex) - 10 * k : x(endIndex) + 10 * k}
-                y={primaryLabelY}
-                textAnchor={endLabelAnchor}
-                className={area ? 'fill-foreground text-[1rem] font-medium' : 'fill-foreground text-[0.78125rem]'}
-                style={blur}
-              >
-                {formatValue(endValue)}
-              </text>
+              {endLabel && (
+                <text
+                  x={endLabelAnchor === 'end' ? x(endIndex) - 10 * k : x(endIndex) + 10 * k}
+                  y={primaryLabelY}
+                  textAnchor={endLabelAnchor}
+                  className={area ? 'fill-foreground text-[1rem] font-medium' : 'fill-foreground text-[0.78125rem]'}
+                  style={blur}
+                >
+                  {formatValue(endValue)}
+                </text>
+              )}
             </>
           )}
 
