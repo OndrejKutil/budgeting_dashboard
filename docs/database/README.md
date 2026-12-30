@@ -5,7 +5,7 @@ backend datastore. Schema changes are managed as **version-controlled migrations
 repo via the Supabase CLI — not by pasting SQL into the dashboard.
 
 > **TL;DR for agents & devs:** never hand-edit the live schema. Add a new timestamped
-> `.sql` file under `supabase/migrations/`, then apply it with `supabase db push`.
+> `.sql` file under `supabase/migrations/`, and merging it to `main` applies it.
 > Migrations are append-only and run in filename (timestamp) order.
 
 ---
@@ -136,12 +136,10 @@ supabase migration new add_some_table
 #    Best safety net: proves the whole chain applies cleanly.
 supabase db reset
 
-# 3. Preview, then apply to the live project
+# 3. Preview what would be applied
 supabase db push --dry-run
-supabase db push
 
-# 4. Confirm sync
-supabase migration list
+# 4. Open a PR. Merging it applies the migration (see "Auto-deploy on merge to main")
 ```
 
 ### How `db push` decides what to run
@@ -211,19 +209,23 @@ supabase functions deploy refresh-exchange-rates
 
 ## Auto-deploy on merge to `main` (CI)
 
-Migrations are applied automatically by the `deploy-migrations` job in
-`.github/workflows/ci.yml`. On every push to `main` it runs `supabase db push`, and the
-**Render deploy waits for it** (`deploy-render` `needs: [deploy-migrations]`) — so the
-schema is updated *before* the new backend goes live.
+Merging a PR to `main` applies its new migrations: the `migrations` job in
+`.github/workflows/ci.yml` runs `supabase db push` after the tests pass. Render waits for every
+check on the commit (`autoDeployTrigger: checksPass` in `render.yaml`), so the schema is updated
+*before* the new backend goes live, and a failed migration stops the deploy.
 
-Requires three repo secrets (Settings → Secrets and variables → Actions); the job no-ops
-if they're absent:
+A PR that adds a migration gets a `Migrations (preview)` check, whose log lists what the merge
+would apply. You can still run `supabase db push` yourself first; the job then finds nothing to do.
+
+It uses two repo secrets (Settings → Secrets and variables → Actions):
 
 | Secret | Where to get it |
 |--------|-----------------|
 | `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens |
-| `SUPABASE_DB_PASSWORD` | Project Settings → Database (the DB password) |
 | `SUPABASE_PROJECT_ID` | your project ref (subdomain of `PROJECT_URL`) |
+
+The database password isn't needed: the CLI gets a temporary login with the token. (The weekly
+backup on the Raspberry Pi does use the password, so resetting it means updating `~/budget/.env`.)
 
 This is a plain CLI call in CI — **not** the Branching feature — so it costs nothing beyond
 normal GitHub Actions minutes.

@@ -4,30 +4,34 @@ name: CI Pipeline
 on:
   push:
     branches: [ "main" ]
-    paths:
-      - 'src/backend/**'
-      - 'src/frontend/**'
   pull_request:
     branches: [ "main" ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never stop a run on main halfway: it may be applying a migration.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   detect-changes:
     name: Detect Changed Files
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    # A PR checks what it changed; main always checks everything, because Render deploys from it.
     outputs:
-      backend: ${{ steps.changes.outputs.backend }}
-      frontend: ${{ steps.changes.outputs.frontend }}
+      backend: ${{ github.event_name == 'push' || steps.changes.outputs.backend }}
+      frontend: ${{ github.event_name == 'push' || steps.changes.outputs.frontend }}
+      database: ${{ steps.changes.outputs.database }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: dorny/paths-filter@v2
         id: changes
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             backend:
@@ -36,11 +40,13 @@ jobs:
             frontend:
               - 'src/frontend/**'
               - '.github/workflows/**'
+            database:
+              - 'supabase/migrations/**'
+              - '.github/workflows/ci.yml'
 
   backend-ci:
     name: Backend (Python)
-    # Only run on PRs when backend files changed
-    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.backend == 'true'
+    if: needs.detect-changes.outputs.backend == 'true'
     needs: [detect-changes]
     runs-on: ubuntu-latest
     defaults:
@@ -78,7 +84,7 @@ jobs:
   backend-image:
     name: Backend image (Docker)
     # What Render builds: it has to build, start and answer.
-    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.backend == 'true'
+    if: needs.detect-changes.outputs.backend == 'true'
     needs: [detect-changes]
     runs-on: ubuntu-latest
     steps:
@@ -98,8 +104,7 @@ jobs:
 
   frontend-ci:
     name: Frontend (React)
-    # Only run on PRs when frontend files changed
-    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.frontend == 'true'
+    if: needs.detect-changes.outputs.frontend == 'true'
     needs: [detect-changes]
     runs-on: ubuntu-latest
     defaults:
@@ -125,31 +130,38 @@ jobs:
       - name: Type Check & Build
         run: npm run check
 
-  deploy-render:
-    name: Deploy (Render)
+  # What a merge would change in the live database. Fork and Dependabot PRs don't get the secrets.
+  migrations-preview:
+    name: Migrations (preview)
+    if: >-
+      github.event_name == 'pull_request' && needs.detect-changes.outputs.database == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    needs: [detect-changes]
     runs-on: ubuntu-latest
-    # Only runs on direct pushes/merges to main (not on PRs)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
     steps:
-      - name: Trigger Render deploy (Backend)
-        shell: bash
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK_URL }}
-        run: |
-          if [[ -z "${RENDER_DEPLOY_HOOK_URL}" ]]; then
-            echo "RENDER_BACKEND_DEPLOY_HOOK_URL not set; skipping backend deploy trigger."
-            exit 0
-          fi
-          curl -fsSL -X POST "${RENDER_DEPLOY_HOOK_URL}"
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.0
+      - run: supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_ID }}"
+      - run: supabase db push --linked --dry-run
 
-      - name: Trigger Render deploy (Frontend)
-        shell: bash
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK_URL }}
-        run: |
-          if [[ -z "${RENDER_DEPLOY_HOOK_URL}" ]]; then
-            echo "RENDER_FRONTEND_DEPLOY_HOOK_URL not set; skipping frontend deploy trigger."
-            exit 0
-          fi
-          curl -fsSL -X POST "${RENDER_DEPLOY_HOOK_URL}"
+  # Render waits for every check on main, so a new server never starts before its migrations are in,
+  # and a failed migration stops the deploy. The CLI signs in with the access token alone; it needs
+  # no database password.
+  migrations:
+    name: Migrations (apply)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend-ci, backend-image, frontend-ci]
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.0
+      - run: supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_ID }}"
+      - run: supabase db push --linked --yes

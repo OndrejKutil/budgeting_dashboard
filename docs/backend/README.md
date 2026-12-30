@@ -335,6 +335,7 @@ Sensitive data (full tokens, passwords) is never logged - only error types and s
 - Dockerfile in `backend/` for containerization
 - The image and CI install the exact versions in `uv.lock`. After changing dependencies in
   `pyproject.toml`, run `uv lock` in `src/backend/` and commit both files; CI fails if they disagree
+- Render runs it as described in `render.yaml` (repo root) and deploys `main` once CI passes
 - `DEPLOYMENT.md` contains full deployment guide
 - CORS configured for single frontend origin only
 - Rate limiter uses in-memory storage (not suitable for multi-instance without Redis)
