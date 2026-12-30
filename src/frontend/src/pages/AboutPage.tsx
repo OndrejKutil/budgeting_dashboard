@@ -54,7 +54,7 @@ const JOURNEY: Stage[] = [
     shots: [
       {
         src: '/journey/2026-12-glass.webp',
-        alt: 'The current version: a glass top bar, large light figures and thin lines under each category.',
+        alt: 'The current version: a glass top bar, large light figures and a chart of the month’s spending with where it is heading.',
         caption: 'Monthly analytics, December 2026',
       },
     ],
