@@ -1,0 +1,43 @@
+# Both services, on one Render account. Render deploys a push to main once every CI check on that
+# commit has passed, including the database migrations, and only the service whose files changed.
+# Nothing in this file is secret. The server's other settings (Supabase keys and so on, listed in
+# src/backend/.env.example) are set in the Render dashboard; syncing this file leaves them alone.
+services:
+  # Static: always up, and uses none of the 750 free server hours a month.
+  # Its address, budget.ondrejkutil.com, is set in the dashboard (Settings > Custom Domains).
+  - type: web
+    name: budgeting-dashboard
+    runtime: static
+    branch: main
+    buildCommand: cd src/frontend && npm ci --no-audit --no-fund && npm run build
+    staticPublishPath: src/frontend/dist
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths: [src/frontend/**]
+      ignoredPaths: [src/frontend/screenshots/**]
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        value: https://budget.api.ondrejkutil.com
+      - key: VITE_API_KEY   # sent by every visitor's browser, and must equal the server's API_KEY
+        fromService: { type: web, name: budgeting_dashboard_api, envVarKey: API_KEY }
+    routes:
+      # Pages are drawn in the browser. Files that exist are served before this rule applies.
+      - { type: rewrite, source: /*, destination: /index.html }
+
+  - type: web
+    name: budgeting_dashboard_api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    rootDir: src/backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths: [src/backend/**]
+      ignoredPaths: [src/backend/tests/**, "src/backend/**/*.md"]
+    domains: [budget.api.ondrejkutil.com]

@@ -54,8 +54,8 @@ A personal finance app: transactions, budgets, savings funds, investments and sh
 
 This project uses a CI/CD workflow built with **GitHub Actions** and **Render**:
 
-- **CI (GitHub Actions):** on every push/PR to `main`, the pipeline runs backend type-checking + tests and frontend lint/type-check/build.
-- **CD (Render):** deployments are triggered **only after CI passes**, ensuring the live services update from verified builds.
+- **CI (GitHub Actions):** on every push/PR to `main`, the pipeline runs backend lint, type-checking and tests, builds the backend image, and runs frontend lint/type-check/build. On `main` it then applies new database migrations.
+- **CD (Render):** both services are described in [`render.yaml`](./render.yaml). Render deploys `main` **only after every check passes**, and only the service whose files changed.
 
 ---
 
