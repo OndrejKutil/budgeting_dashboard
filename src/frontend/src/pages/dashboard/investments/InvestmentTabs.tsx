@@ -24,7 +24,7 @@ export function InvestmentTabs({ view, children }: { view: InvestmentView; child
         aria-label={t('pages.investments.tabsLabel')}
         className="-mr-4 flex min-w-0 pr-4 basis-[calc(100%+1rem)] gap-[1.375rem] overflow-x-auto border-b border-border [scrollbar-width:none] md:-mb-px md:mr-0 md:basis-auto md:pr-0 md:border-b-0"
       >
-        {TABS.map((tab) => (
+        {TABS.filter((tab) => tab !== 'modeling' || view.marketData).map((tab) => (
           <Link
             key={tab}
             to={view.linkTo(tab)}

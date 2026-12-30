@@ -11,6 +11,7 @@ user request on top of whatever went wrong in the first place.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 
@@ -31,8 +32,6 @@ MODEL_ALERT_COOLDOWN_SECONDS = 6 * 60 * 60
 ERROR_ALERT_COOLDOWN_SECONDS = 10 * 60
 # The client-error key is attacker/user-controlled text, so cap how many keys are remembered.
 _MAX_TRACKED_ALERT_KEYS = 500
-EXCEPTION_TEXT_MAX_CHARS = 200
-CLIENT_MESSAGE_MAX_CHARS = 200
 
 _last_model_alert_at: dict[str, float] = {}
 _last_error_alert_at: dict[tuple[str, ...], float] = {}
@@ -116,10 +115,15 @@ def reset_model_alert_cooldown() -> None:
         _last_model_alert_at.clear()
 
 
-def _one_line(text: str, limit: int) -> str:
-    """Collapse whitespace and truncate, so a multi-line traceback-ish message stays a one-line push."""
-    collapsed = " ".join(text.split())
-    return collapsed if len(collapsed) <= limit else collapsed[: limit - 1] + "\u2026"
+def _error_name(message: str) -> str:
+    """
+    The kind of a frontend error ("TypeError"), without its text.
+
+    Error text can quote what a user typed or stored, and ntfy.sh is outside our data
+    agreements, so only the kind leaves the server. The full message is in the server log.
+    """
+    name = message.split(":", 1)[0].strip()
+    return name if re.fullmatch(r"[A-Za-z]{0,40}(Error|Exception)", name) else "Error"
 
 
 def _claim_error_alert(key: tuple[str, ...], now: float | None) -> bool:
@@ -148,14 +152,14 @@ def alert_server_error(
     Push a short "500 on <route>" alert, at most once per (method, route, exception type) per cooldown.
 
     `route` should be the route template (`/transactions/{id}`) so ids don't defeat the cooldown.
-    Deliberately carries no request body, query string, header or user data -- only what the
-    exception itself says, truncated. Returns whether a notification was sent.
+    Deliberately carries no request body, query string, header or exception text, any of which
+    can hold user data: the reference finds the details in the server log. Returns whether a
+    notification was sent.
     """
     if not _claim_error_alert(("server", method, route, type(exc).__name__), now):
         return False
 
-    detail = _one_line(str(exc), EXCEPTION_TEXT_MAX_CHARS)
-    reason = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+    reason = type(exc).__name__
     return send_ntfy(
         "Budgeting dashboard: server error",
         f"500 on {method} {route}: {reason} (ref {error_id})",
@@ -177,7 +181,7 @@ def alert_client_error(message: str, page: str | None, *, now: float | None = No
     where = f" on {page}" if page else ""
     return send_ntfy(
         "Budgeting dashboard: frontend crash",
-        f"{_one_line(message, CLIENT_MESSAGE_MAX_CHARS)}{where}",
+        f"{_error_name(message)}{where}. Details are in the server log.",
         priority="default",
         tags=["bug"],
         click=ERROR_ALERT_LINK or None,

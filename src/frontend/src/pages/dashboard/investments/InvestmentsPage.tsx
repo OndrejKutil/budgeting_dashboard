@@ -102,8 +102,8 @@ function InvestmentsContent({ data, view, onAdd, onConnect, onEdit }: Investment
               <HoldingsTab data={data} view={view} onEdit={(holding) => onEdit(manualId(holding))} />
             )}
             {view.whatToBuy && <WhatToBuy key={data.currency} data={data} view={view} />}
-            {tab === 'forecast' && <ForecastTab data={data} />}
-            {tab === 'modeling' && <ModelingTab data={data} savingsRate={settings.riskFreeRate} />}
+            {tab === 'forecast' && <ForecastTab data={data} marketData={view.marketData} />}
+            {tab === 'modeling' && view.marketData && <ModelingTab data={data} savingsRate={settings.riskFreeRate} />}
             {tab === 'tax' && <TaxTab data={data} />}
           </>
         )}

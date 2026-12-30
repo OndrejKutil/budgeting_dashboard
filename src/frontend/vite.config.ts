@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 import { fileURLToPath } from "url";
+import { thirdPartyLicenses } from "./scripts/third-party-licenses";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,6 +29,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    thirdPartyLicenses(__dirname),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'robots.txt'],
@@ -49,6 +51,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         navigateFallback: 'index.html',
+        // A plain file, not an app route: opening it must not give the app instead.
+        navigateFallbackDenylist: [/^\/third-party-licenses\.txt$/],
         // Don't cache authenticated API responses — SW only handles the app shell
         runtimeCaching: [],
       },

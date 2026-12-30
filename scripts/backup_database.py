@@ -3,13 +3,15 @@ Back up the Supabase database to this machine's disk.
 
 Dumps the app's data (`public`), the logins it belongs to (`auth`) and the list of applied
 migrations with pg_dump, checks that the file can be read back and holds the important tables,
-then deletes old copies. Kept: the 8 newest weekly backups, plus one per month for 12 months.
+encrypts it if a key is set, then deletes old copies. Kept: the 8 newest weekly backups, plus one per month for 12 months.
 How to restore one: docs/scripts/README.md, "Restoring a backup".
 
 Runs once and exits; scheduled on the Pi by scripts/pi/jobs.conf (job `backup`). Running it twice
 on one day replaces that day's file.
 Env: SUPABASE_DB_URL (Session pooler connection string), BACKUP_DIR (optional, default
-~/budget/backups). Needs pg_dump and pg_restore of version 17 or newer (postgresql-client-17).
+~/budget/backups), BACKUP_AGE_RECIPIENT (optional: an age public key; backups are then written as
+*.dump.age, and only the private key, kept somewhere other than the Pi, can read them).
+Needs pg_dump and pg_restore of version 17 or newer (postgresql-client-17), and `age` to encrypt.
 """
 
 import os
@@ -27,7 +29,7 @@ SCHEMAS = ("public", "auth", "supabase_migrations")
 MUST_CONTAIN = ("public fct_transactions", "public dim_accounts", "auth users")
 KEEP_WEEKLY = 8
 KEEP_MONTHLY = 12
-FILE_NAME = re.compile(r"^budget-(\d{4}-\d{2}-\d{2})\.dump$")
+FILE_NAME = re.compile(r"^budget-(\d{4}-\d{2}-\d{2})\.dump(?:\.age)?$")
 
 
 def fail(reason: str) -> None:
@@ -57,7 +59,8 @@ def run(command: list[str], environment: dict[str, str] | None = None) -> str:
     try:
         done = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=540)
     except FileNotFoundError:
-        fail(f"{command[0]} is not installed (sudo apt install postgresql-client-17)")
+        package = "age" if command[0] == "age" else "postgresql-client-17"
+        fail(f"{command[0]} is not installed (sudo apt install {package})")
     except subprocess.TimeoutExpired:
         fail(f"{command[0]} took longer than 9 minutes")
     if done.returncode != 0:
@@ -96,7 +99,20 @@ def main() -> None:
         missing = [name for name in MUST_CONTAIN if f"TABLE DATA {name} " not in contents]
         if missing:
             fail(f"The backup is missing {', '.join(missing)}")
-        unfinished.replace(target)
+        recipient = os.environ.get("BACKUP_AGE_RECIPIENT", "").strip()
+        if recipient:
+            encrypted = target.with_name(f"{target.name}.age")
+            partial = target.with_name(f"{target.name}.age.part")
+            try:
+                run(["age", "--encrypt", "--recipient", recipient, "--output", str(partial), str(unfinished)])
+                partial.replace(encrypted)
+            finally:
+                partial.unlink(missing_ok=True)
+            # A plain copy from an earlier run today would defeat the point.
+            target.unlink(missing_ok=True)
+            target = encrypted
+        else:
+            unfinished.replace(target)
     finally:
         unfinished.unlink(missing_ok=True)
 

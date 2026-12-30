@@ -154,15 +154,22 @@ def test_server_alert_message_format(error_sent):
     assert notifications.alert_server_error("PUT", "/transactions/", KeyError("amount"), "a1b2c3d4e5f6", now=0.0)
     title, message = error_sent[0][0]
     assert title == "Budgeting dashboard: server error"
-    assert message == "500 on PUT /transactions/: KeyError: 'amount' (ref a1b2c3d4e5f6)"
+    assert message == "500 on PUT /transactions/: KeyError (ref a1b2c3d4e5f6)"
 
 
-def test_server_alert_truncates_and_flattens_exception_text(error_sent):
-    exc = ValueError("line one\n" + "x" * 1000)
+def test_server_alert_leaves_the_exception_text_out(error_sent):
+    exc = ValueError("Key (category_name)=(Therapy) already exists")
     notifications.alert_server_error("GET", "/x", exc, "id", now=0.0)
-    message = error_sent[0][0][1]
-    assert "\n" not in message
-    assert len(message) < 300
+    assert error_sent[0][0][1] == "500 on GET /x: ValueError (ref id)"
+
+
+def test_client_alert_sends_only_the_kind_of_error(error_sent):
+    notifications.alert_client_error("TypeError: cannot read 'Therapy'", "/a", now=0.0)
+    notifications.alert_client_error("Therapy: 500 CZK", "/a", now=0.0)
+    assert [call[0][1] for call in error_sent] == [
+        "TypeError on /a. Details are in the server log.",
+        "Error on /a. Details are in the server log.",
+    ]
 
 
 def test_server_alert_cooldown_is_per_method_route_and_type(error_sent):
@@ -189,7 +196,7 @@ def test_client_alert_dedupes_on_message(error_sent):
     assert notifications.alert_client_error("Different", "/dashboard", now=1.0)
     assert notifications.alert_client_error("Boom", None, now=notifications.ERROR_ALERT_COOLDOWN_SECONDS + 1)
     assert len(error_sent) == 3
-    assert error_sent[0][0][1] == "Boom on /dashboard"
+    assert error_sent[0][0][1] == "Error on /dashboard. Details are in the server log."
 
 
 def test_client_alert_tracking_is_bounded(error_sent):

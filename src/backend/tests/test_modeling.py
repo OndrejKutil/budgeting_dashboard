@@ -156,6 +156,7 @@ def client(monkeypatch):
 
     monkeypatch.setattr(stock_prices, "history", history)
     monkeypatch.setattr(investment_scenarios, "get_db_client", lambda _token: db)
+    monkeypatch.setattr(investment_scenarios, "is_feature_enabled", lambda _token, _key: True)
     app = backend_server.app
     app.dependency_overrides[auth.api_key_auth] = lambda: "test"
     app.dependency_overrides[auth.get_current_user] = lambda: {"user_id": "u", "access_token": "t"}
@@ -195,3 +196,11 @@ def test_stock_search_endpoint(client, monkeypatch):
     monkeypatch.setattr(stock_prices, "search", lambda q: [stock_prices.SearchResult("AAPL", "Apple", "NASDAQ", "stock")])
     data = client.get("/investments/stock-search?q=apple", headers=HEADERS).json()["data"]
     assert data == [{"symbol": "AAPL", "name": "Apple", "exchange": "NASDAQ", "type": "stock"}]
+
+
+def test_market_data_needs_the_feature(client, monkeypatch):
+    monkeypatch.setattr(investment_scenarios, "is_feature_enabled", lambda _token, _key: False)
+    monkeypatch.setattr(stock_prices, "search", lambda q: pytest.fail("Yahoo must not be asked"))
+    assert model(client).status_code == 403
+    assert client.get("/investments/stock-search?q=apple", headers=HEADERS).status_code == 403
+    assert client.get("/investments/index-history?currency=CZK", headers=HEADERS).status_code == 403

@@ -26,7 +26,7 @@ export function ViewControls({ view, settings, years }: ViewControlsProps) {
 
   return (
     <div className="flex flex-wrap items-center gap-x-6">
-      {tab === 'performance' && (
+      {tab === 'performance' && view.marketData && (
         <Picker
           label={t('pages.investments.compareWith')}
           value={settings.benchmark}
