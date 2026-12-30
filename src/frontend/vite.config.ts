@@ -50,6 +50,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+        // The licence notices are long and nobody needs them offline.
+        globIgnores: ['**/LicencesPage-*.js'],
         navigateFallback: 'index.html',
         // A plain file, not an app route: opening it must not give the app instead.
         navigateFallbackDenylist: [/^\/third-party-licenses\.txt$/],

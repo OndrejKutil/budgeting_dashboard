@@ -34,6 +34,7 @@ export const CHANGELOG: Release[] = [
     title: 'A clearer privacy policy',
     changes: [
       { kind: 'improved', text: 'The privacy policy and terms are rewritten in plain words: what is stored, where, who receives it, how long it is kept and what you can ask for.' },
+      { kind: 'new', text: 'A Third-party licences page, linked at the bottom of the public pages, lists the open source libraries the app is built with.' },
     ],
   },
   {
