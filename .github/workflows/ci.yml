@@ -72,7 +72,7 @@ jobs:
         # Using the configuration from pyproject.toml
 
       - name: Run Unit Tests (Logic & Schemas)
-        run: uv run --no-sync pytest .
+        run: uv run --no-sync python -m pytest .
         # Using the configuration from pyproject.toml
 
   backend-image:
