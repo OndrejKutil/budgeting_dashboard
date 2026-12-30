@@ -114,6 +114,8 @@ def register(mcp: MCPServer) -> None:
         a statement belongs to an account the user doesn't have in the app yet, or for the other
         side of transfers to an own account the user wants tracked. Fails if an active account
         with the same name exists (its ID is in the error).
+        Don't add a new savings account: money set aside is tracked in savings funds
+        (get_guide('funds')).
         """
         user = get_mcp_user(ctx)
         code = check_currency(currency)

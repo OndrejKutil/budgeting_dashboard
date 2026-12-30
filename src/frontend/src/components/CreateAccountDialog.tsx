@@ -13,7 +13,8 @@ import { accountsApi } from '@/lib/api/endpoints';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { notify } from '@/lib/notify';
 
-const ACCOUNT_TYPES = ['checking', 'savings', 'credit', 'cash', 'investment'] as const;
+// No 'savings': money set aside is tracked in savings funds, and a transfer doesn't count as saving.
+const ACCOUNT_TYPES = ['checking', 'credit', 'cash', 'investment'] as const;
 
 interface CreateAccountDialogProps {
   open: boolean;
