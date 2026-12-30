@@ -76,27 +76,49 @@ const MONTH = [
   { label: '= Cash flow', sub: 'Change in everyday money', amount: '6 000 Kč', left: 0, width: 20, color: 'bg-foreground' },
 ];
 
+/** The running total above the bars: one stage for each bar, shown as the bar appears. */
+const STAGES = [
+  { label: 'Income', value: '30 000 Kč', sub: 'Everything you earned' },
+  { label: 'After expenses', value: '12 000 Kč', sub: '− 18 000 spent' },
+  { label: 'After investments', value: '9 000 Kč', sub: '− 3 000 invested' },
+  { label: '= Profit', value: '9 000 Kč', sub: 'What is left before savings' },
+  { label: 'After saving', value: '6 000 Kč', sub: '− 3 000 saved' },
+  { label: '= Cash flow', value: '6 000 Kč', sub: 'Change in your everyday money' },
+];
+
 export function ExampleMonth() {
   return (
-    <ul className="my-5">
-      {MONTH.map((row, index) => (
-        <li
-          key={row.label}
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 border-b border-border py-3 sm:grid-cols-[14rem_minmax(0,1fr)_6rem]"
-        >
-          <div>
-            <p>{row.label}</p>
-            <p className="text-[0.8125rem] text-muted-foreground">{row.sub}</p>
+    <>
+      {/* Decorative: the list below holds the same figures for screen readers. */}
+      <div aria-hidden="true" className="mt-5 grid">
+        {STAGES.map((stage, index) => (
+          <div key={stage.label} className={cn('[grid-area:1/1]', `hiw-count-${index + 1}`)}>
+            <p className="text-sm text-primary-text">{stage.label}</p>
+            <p className="text-[3rem] font-light leading-tight tracking-[-0.035em] tabular-nums sm:text-[3.5rem]">{stage.value}</p>
+            <p className="text-sm text-muted-foreground">{stage.sub}</p>
           </div>
-          <div aria-hidden="true" className="relative order-last col-span-2 h-[1.375rem] sm:order-none sm:col-span-1">
-            <div
-              className={cn('absolute inset-y-0 origin-left rounded', `hiw-bar-${index + 1}`, row.color)}
-              style={{ left: `${row.left}%`, width: `${row.width}%` }}
-            />
-          </div>
-          <p className="whitespace-nowrap text-right text-[0.9375rem] tabular-nums">{row.amount}</p>
-        </li>
-      ))}
-    </ul>
+        ))}
+      </div>
+      <ul className="mb-5 mt-4">
+        {MONTH.map((row, index) => (
+          <li
+            key={row.label}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 border-b border-border py-3 sm:grid-cols-[14rem_minmax(0,1fr)_6rem]"
+          >
+            <div>
+              <p>{row.label}</p>
+              <p className="text-[0.8125rem] text-muted-foreground">{row.sub}</p>
+            </div>
+            <div aria-hidden="true" className="relative order-last col-span-2 h-[1.375rem] sm:order-none sm:col-span-1">
+              <div
+                className={cn('absolute inset-y-0 origin-left rounded', `hiw-bar-${index + 1}`, row.color)}
+                style={{ left: `${row.left}%`, width: `${row.width}%` }}
+              />
+            </div>
+            <p className="whitespace-nowrap text-right text-[0.9375rem] tabular-nums">{row.amount}</p>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

@@ -459,8 +459,46 @@
     70%, 92% { opacity: 1; transform: none; }
     100% { opacity: 0; }
   }
+  .hiw-count-1 { animation: hiw-count-1 10s infinite; }
+  @keyframes hiw-count-1 {
+    0%, 2% { opacity: 0; transform: translateY(8px); }
+    5%, 13% { opacity: 1; transform: none; }
+    16%, 100% { opacity: 0; }
+  }
+  .hiw-count-2 { animation: hiw-count-2 10s infinite; }
+  @keyframes hiw-count-2 {
+    0%, 14% { opacity: 0; transform: translateY(8px); }
+    17%, 25% { opacity: 1; transform: none; }
+    28%, 100% { opacity: 0; }
+  }
+  .hiw-count-3 { animation: hiw-count-3 10s infinite; }
+  @keyframes hiw-count-3 {
+    0%, 26% { opacity: 0; transform: translateY(8px); }
+    29%, 37% { opacity: 1; transform: none; }
+    40%, 100% { opacity: 0; }
+  }
+  .hiw-count-4 { animation: hiw-count-4 10s infinite; }
+  @keyframes hiw-count-4 {
+    0%, 38% { opacity: 0; transform: translateY(8px); }
+    41%, 49% { opacity: 1; transform: none; }
+    52%, 100% { opacity: 0; }
+  }
+  .hiw-count-5 { animation: hiw-count-5 10s infinite; }
+  @keyframes hiw-count-5 {
+    0%, 50% { opacity: 0; transform: translateY(8px); }
+    53%, 61% { opacity: 1; transform: none; }
+    64%, 100% { opacity: 0; }
+  }
+  .hiw-count-6 { animation: hiw-count-6 10s infinite; }
+  @keyframes hiw-count-6 {
+    0%, 62% { opacity: 0; transform: translateY(8px); }
+    65%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
 }
 .hiw-fund { width: 73%; }
+/* Without motion only the last stage of the running total shows. */
+.hiw-count-1, .hiw-count-2, .hiw-count-3, .hiw-count-4, .hiw-count-5 { opacity: 0; }
 @keyframes hiw-fund {
   0%, 50% { width: 68%; }
   70%, 92% { width: 73%; }
