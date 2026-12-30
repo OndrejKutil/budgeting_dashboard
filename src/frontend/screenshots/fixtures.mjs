@@ -650,7 +650,7 @@ const PROFILE = {
   identities: [], factors: [], action_link: null,
 };
 
-const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', 'recurring_matching'].map((key) => ({
+const FEATURES = ['screenshot_import', 'statement_import', 't212_integration', 'recurring_matching', 'market_data'].map((key) => ({
   feature_key: key, feature_name: key, feature_description: null, is_enabled: true,
 }));
 

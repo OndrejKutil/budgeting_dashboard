@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useUser } from '@/contexts/user-context';
+import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { useUrlState } from '@/hooks/use-url-state';
 import type { InvestmentSpan } from '@/lib/api/types';
 import { SUPPORTED_CURRENCIES } from '@/lib/currency';
@@ -19,7 +20,10 @@ export function useInvestmentView() {
   // Modeling was called What if; old links keep working.
   const rawTab = searchParams.get('tab');
   const tabParam = rawTab === 'whatif' ? 'modeling' : rawTab;
-  const tab: Tab = isTab(tabParam) ? tabParam : 'overview';
+  // Benchmarks, past crashes and Modeling: only for accounts allowed to see licensed market prices.
+  const { enabled: marketData, isLoading: marketDataLoading } = useFeatureFlag('market_data');
+  const asked: Tab = isTab(tabParam) ? tabParam : 'overview';
+  const tab: Tab = asked === 'modeling' && !marketData && !marketDataLoading ? 'overview' : asked;
 
   /** Link to a tab (or to "What to buy next") that keeps the period and the currency. */
   const linkTo = useCallback(
@@ -36,6 +40,7 @@ export function useInvestmentView() {
 
   return {
     tab,
+    marketData,
     whatToBuy: tab === 'holdings' && searchParams.get('view') === 'buy',
     linkTo,
     span: isSpan(spanParam) ? spanParam : DEFAULT_SPAN,

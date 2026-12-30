@@ -76,7 +76,20 @@ One-time setup on the Pi:
    address is IPv6-only and the transaction pooler can't be dumped from).
 3. `bd update`, then `bd run backup`.
 
+### Encrypting backups
+
+A backup holds every user's data and login, so encrypt it. On your own computer (not the Pi) run
+`age-keygen -o budget-backup.key` and keep that file somewhere safe: **without it the backups cannot
+be read**. On the Pi, `sudo apt install age`, then put the public key it printed (`age1…`) in
+`BACKUP_AGE_RECIPIENT` with `bd env` and run `bd run backup`. Older unencrypted files stay until the
+pruning removes them; delete them by hand if you want them gone now.
+
 ### Restoring a backup
+
+An encrypted file is decrypted first:
+`age --decrypt -i budget-backup.key -o budget.dump budget-2027-01-03.dump.age`.
+
+After restoring, delete again any account that was deleted since the backup was made.
 
 Look inside, without a database: `pg_restore --list budget-2026-12-27.dump`.
 

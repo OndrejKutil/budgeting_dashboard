@@ -61,7 +61,7 @@ def test_500_sends_alert_with_route_template(client):
     assert response.json()["error_id"]
     assert len(client.sent) == 1
     message = client.sent[0][0][1]
-    assert message.startswith("500 on GET /__test_boom/{item_id}: KeyError: 'amount'")
+    assert message.startswith("500 on GET /__test_boom/{item_id}: KeyError (ref ")
     assert response.json()["error_id"] in message
     assert "hunter2" not in message and "42" not in message
 
@@ -93,7 +93,7 @@ def test_client_error_is_forwarded(client):
     assert response.json()["success"] is True
     assert len(client.sent) == 1
     message = client.sent[0][0][1]
-    assert message == "Cannot read properties of undefined on /dashboard"
+    assert message == "Error on /dashboard. Details are in the server log."
 
 
 def test_client_error_dedupes_same_message(client):

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from ...data.database import get_db_client
 from ...helper import modeling_service, stock_prices
 from ...helper.columns import HOLDING_SETTINGS_COLUMNS, HOLDINGS_COLUMNS
+from ...helper.features import MARKET_DATA, is_feature_enabled
 from ...helper.investments import merge_settings, targets_add_up
 from ...helper.modeling import NotEnoughHistory
 from ...helper.moves_like import guess_moves_like
@@ -90,6 +91,11 @@ class HoldingAdded(BaseModel):
 #                                           Tools
 # ================================================================================================
 
+def _require_market_data(access_token: str) -> None:
+    if not is_feature_enabled(access_token, MARKET_DATA):
+        raise ToolError("Market data isn't enabled for this account.")
+
+
 def _details(db, user_id: str, holding_id: str) -> HoldingDetails:
     holding = _load_holding(db, user_id, holding_id)
     setting = _settings_by_key(db, user_id).get(f"manual:{holding.id}", {})
@@ -144,6 +150,7 @@ def register(mcp: MCPServer) -> None:
             data = _load_performance(
                 db, user.user_id, span=span, base_currency=currency, tz="UTC", benchmark=benchmark,
                 risk_free_rate=None, connection=connection,
+                show_benchmark=is_feature_enabled(user.access_token, MARKET_DATA),
             )
             return PerformanceData(**data).model_copy(update={"series": [], "benchmarks": []})
 
@@ -152,7 +159,7 @@ def register(mcp: MCPServer) -> None:
         ctx: Context, query: Annotated[str, Field(min_length=1, max_length=40, description="Part of a name or ticker")]
     ) -> list[StockMatch]:
         """Find the ticker of a stock or ETF, for model_investment."""
-        get_mcp_user(ctx)
+        _require_market_data(get_mcp_user(ctx).access_token)
         try:
             found = stock_prices.search(query)
         except (stock_prices.PricesUnavailable, stock_prices.UnknownSymbol) as e:
@@ -174,6 +181,7 @@ def register(mcp: MCPServer) -> None:
         account. The past only, before tax and fees. Stores nothing.
         """
         user = get_mcp_user(ctx)
+        _require_market_data(user.access_token)
         request = ModelRequest.model_validate({
             "items": items, "years": years, "monthly": monthly,
             "currency": check_currency(currency), "savings_rate": savings_rate,

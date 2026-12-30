@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from ..auth.auth import api_key_auth, get_current_user
 from ..data.database import get_db_client
 from ..helper import modeling_service, stock_prices
+from ..helper.features import MARKET_DATA, is_feature_enabled
 from ..helper.index_history import build_index_history, convert_series
 from ..helper.market_data import (
     BENCHMARKS,
@@ -40,6 +41,13 @@ _cache: dict[str, tuple[float, IndexHistoryData]] = {}
 _cache_lock = threading.Lock()
 
 
+def _require_market_data(access_token: str) -> None:
+    if not is_feature_enabled(access_token, MARKET_DATA):
+        raise fastapi.HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Market data isn't enabled for your account."
+        )
+
+
 @router.get("/index-history", response_model=IndexHistoryResponse)
 @limiter.limit(RATE_LIMITS["read_only"])
 def get_index_history(
@@ -54,6 +62,7 @@ def get_index_history(
 
     A plain `def`: reading all daily prices blocks, so it runs in the thread pool.
     """
+    _require_market_data(user["access_token"])
     if currency not in {"EUR", *FX_CURRENCIES}:
         raise fastapi.HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown currency.")
     try:
@@ -97,6 +106,7 @@ def search_stocks(
     q: str = Query(..., min_length=1, max_length=40, description="Part of a name or ticker"),
 ) -> StockSearchResponse:
     """Stocks and ETFs that can be added to a model."""
+    _require_market_data(user["access_token"])
     try:
         found = stock_prices.search(q)
     except (stock_prices.PricesUnavailable, stock_prices.UnknownSymbol):
@@ -114,6 +124,7 @@ def model_investment(
     user: dict[str, str] = Depends(get_current_user),
 ) -> ModelResponse:
     """What a basket of stocks would be worth had it been bought some years ago. Stores nothing."""
+    _require_market_data(user["access_token"])
     try:
         db = get_db_client(user["access_token"])
         owned = _load_overview(db, user["access_token"], user["user_id"], payload.currency).holdings

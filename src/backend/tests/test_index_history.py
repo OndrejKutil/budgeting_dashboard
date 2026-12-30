@@ -79,6 +79,7 @@ def client(monkeypatch):
     ]
     monkeypatch.setattr(auth, "API_KEY", "k")
     monkeypatch.setattr(investment_scenarios, "get_db_client", lambda token: db)
+    monkeypatch.setattr(investment_scenarios, "is_feature_enabled", lambda _token, _key: True)
     monkeypatch.setattr(investment_scenarios, "_cache", {})
     monkeypatch.setattr(market_data, "_fx_cache", {})
     monkeypatch.setattr(market_data, "_fx_cache_loaded_at", {})

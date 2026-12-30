@@ -109,7 +109,6 @@ budgeting_dashboard/
 ## Also included
 
 - **OAuth Authentication** - Sign in with GitHub
-- **AI Voice Transaction Ingestion** - An n8n workflow uses Groq for transcription and GPT-4o for transaction logic, fetches user context, and automatically categorizes and creates transactions in the database from phone/watch voice input
 
 ## License
 

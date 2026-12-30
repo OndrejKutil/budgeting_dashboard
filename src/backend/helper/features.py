@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 FEATURES_TABLE = "dim_features"
 FEATURES_USERS_TABLE = "dim_features_users"
+# Benchmark prices and stock search: their suppliers' terms don't allow showing them to other people.
+MARKET_DATA = "market_data"
 
 
 def merge_feature_flags(

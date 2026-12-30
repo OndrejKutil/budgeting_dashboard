@@ -39,6 +39,7 @@ export function PublicFooter({ showCta = true }: { showCta?: boolean }) {
             <Link to="/terms" className={linkClass}>Terms of Service</Link>
             <a href={GITHUB_REPO} {...external} className={linkClass}>Source on GitHub</a>
             <a href={`${GITHUB_REPO}/blob/main/LICENSE.md`} {...external} className={linkClass}>MIT licence</a>
+            <Link to="/licences" className={linkClass}>Third-party licences</Link>
             <a href={`mailto:${CONTACT_EMAIL}`} className={linkClass}>{CONTACT_EMAIL}</a>
           </nav>
           <div className="mt-1 flex flex-col gap-1 lg:flex-row lg:justify-between lg:gap-8">

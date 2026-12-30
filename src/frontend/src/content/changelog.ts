@@ -29,6 +29,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.12.0',
+    date: '2026-12-30',
+    title: 'A clearer privacy policy',
+    changes: [
+      { kind: 'improved', text: 'The privacy policy and terms are rewritten in plain words: what is stored, where, who receives it, how long it is kept and what you can ask for.' },
+      { kind: 'new', text: 'A Third-party licences page, linked at the bottom of the public pages, lists the open source libraries the app is built with.' },
+    ],
+  },
+  {
     version: '3.11.0',
     date: '2026-12-28',
     title: 'A calendar that starts on Monday',

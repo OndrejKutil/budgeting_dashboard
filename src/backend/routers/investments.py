@@ -24,7 +24,7 @@ from ..helper.columns import (
     T212_VALUE_HISTORY_COLUMNS,
 )
 from ..helper.exchange_rates import get_rate
-from ..helper.features import is_feature_enabled
+from ..helper.features import MARKET_DATA, is_feature_enabled
 from ..helper.investments import build_overview, merge_settings, targets_add_up
 from ..helper.manual_holdings import ManualHolding, ManualPortfolio, build_holdings
 from ..helper.market_data import DEFAULT_BENCHMARK, get_benchmark, load_benchmark_prices, load_fx_history
@@ -196,6 +196,7 @@ def _load_performance(
     benchmark: str,
     risk_free_rate: float | None,
     connection: dict | None,
+    show_benchmark: bool,
 ) -> dict:
     """Loads what compute_metrics needs and runs it; 400 for a bad span, timezone or benchmark."""
     if not is_valid_span(span, datetime.date.today(), SPAN_DAYS):
@@ -259,7 +260,7 @@ def _load_performance(
             first_days.append(first.date())
         start = min(first_days, default=None)
     try:
-        prices = load_benchmark_prices(db, chosen.symbol, start or today)
+        prices = load_benchmark_prices(db, chosen.symbol, start or today) if show_benchmark else []
     except Exception as e:
         # A read error hides the benchmark only.
         logger.warning(f"Investments: benchmark prices unavailable: {e}")
@@ -412,6 +413,7 @@ async def get_performance(
             benchmark=benchmark,
             risk_free_rate=risk_free_rate,
             connection=connection,
+            show_benchmark=is_feature_enabled(user["access_token"], MARKET_DATA),
         )
         return PerformanceResponse(
             data=PerformanceData(**data), success=True, message="Performance retrieved successfully."

@@ -13,7 +13,7 @@ import { SliderRow } from './SliderRow';
 import { useForecastSettings } from './use-forecast-settings';
 import { useScenarioFormat } from './use-scenario-format';
 
-export function ForecastTab({ data }: { data: InvestmentsData }) {
+export function ForecastTab({ data, marketData }: { data: InvestmentsData; marketData: boolean }) {
   const { t } = useUser();
   const { plural, money, percent, axis } = useScenarioFormat(data.currency);
   const settings = useForecastSettings(data.currency, data.total_value);
@@ -119,7 +119,7 @@ export function ForecastTab({ data }: { data: InvestmentsData }) {
         </div>
       </div>
 
-      {data.total_value > 0 && <CrashTest data={data} />}
+      {marketData && data.total_value > 0 && <CrashTest data={data} />}
     </div>
   );
 }

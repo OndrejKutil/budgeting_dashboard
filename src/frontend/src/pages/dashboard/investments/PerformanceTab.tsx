@@ -96,12 +96,17 @@ export function PerformanceTab({ data, performance, view, settings }: Performanc
 
   return (
     <div className="space-y-10">
-      <MetricGrid metrics={metrics} size="lg" className="grid-cols-2 lg:grid-cols-4" formatAmount={format.money} />
+      <MetricGrid
+        metrics={view.marketData ? metrics : metrics.filter((metric) => metric.key !== 'index')}
+        size="lg"
+        className={view.marketData ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 lg:grid-cols-3'}
+        formatAmount={format.money}
+      />
 
       <section aria-labelledby="invest-return">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <SectionHeading id="invest-return" line={false}>
-            {t('pages.investments.returnAgainstIndex')}
+            {t(view.marketData ? 'pages.investments.returnAgainstIndex' : 'pages.investments.yourReturn')}
           </SectionHeading>
           {history && history.series.length > 1 && (
             <ChartLegend
@@ -114,7 +119,7 @@ export function PerformanceTab({ data, performance, view, settings }: Performanc
         </div>
         <div className="mt-4">
           <HistoryChart query={performance}>
-            {history && <ReturnChart history={history} index={index} period={spanLabel(view.span, t)} />}
+            {history && <ReturnChart history={history} index={index} period={spanLabel(view.span, t)} compared={view.marketData} />}
           </HistoryChart>
         </div>
         {clipped && history.series.length > 1 && (
@@ -134,7 +139,7 @@ export function PerformanceTab({ data, performance, view, settings }: Performanc
   );
 }
 
-function ReturnChart({ history, index, period }: { history: InvestmentPerformance; index: string; period: string }) {
+function ReturnChart({ history, index, period, compared }: { history: InvestmentPerformance; index: string; period: string; compared: boolean }) {
   const { t, locale } = useUser();
   const format = useInvestmentFormat(history.currency);
   const { series } = history;
@@ -152,7 +157,7 @@ function ReturnChart({ history, index, period }: { history: InvestmentPerformanc
       formatAxis={format.axisPercent}
       formatValue={format.signedPercent}
       name={t('pages.investments.you')}
-      ariaLabel={t('pages.investments.performanceAria', { index, period })}
+      ariaLabel={compared ? t('pages.investments.performanceAria', { index, period }) : `${t('pages.investments.yourReturn')}, ${period}`}
       ignorePrivacy
     />
   );

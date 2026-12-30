@@ -40,6 +40,7 @@ const AuthCallbackPage = lazy(() => import("./pages/auth/AuthCallbackPage"));
 const OAuthConsentPage = lazy(() => import("./pages/auth/OAuthConsentPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
+const LicencesPage = lazy(() => import("./pages/LicencesPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const FaqPage = lazy(() => import("./pages/FaqPage"));
 const HowItWorksPage = lazy(() => import("./pages/HowItWorksPage"));
@@ -141,6 +142,7 @@ const AppContent = () => {
               <Route path="/oauth/consent" element={<RequireAuth>{withSuspense(<OAuthConsentPage />)}</RequireAuth>} />
               <Route path="/terms" element={withSuspense(<TermsPage />)} />
               <Route path="/privacy" element={withSuspense(<PrivacyPage />)} />
+              <Route path="/licences" element={withSuspense(<LicencesPage />)} />
               <Route path="/faq" element={withSuspense(<FaqPage />)} />
               <Route path="/how-it-works" element={withSuspense(<HowItWorksPage />)} />
               <Route path="/ai" element={withSuspense(<AiAssistantPage />)} />

@@ -11,69 +11,60 @@ export default function PrivacyPage() {
 
   return (
     <PublicLayout>
-      <PublicPageTitle title="Privacy Policy" lead="Last updated: November 14, 2026" />
+      <PublicPageTitle title="Privacy Policy" lead="Last updated: December 30, 2026" />
 
       <div className="mt-10 max-w-[42rem] [&_section]:border-t [&_section]:border-border [&_section]:py-6 [&_h2]:mb-2 [&_h2]:text-[1.125rem] [&_h2]:font-medium [&_h2]:text-foreground [&_p]:text-[0.9375rem] [&_p]:leading-relaxed [&_p]:text-foreground/85 [&_li]:text-[0.9375rem] [&_li]:leading-relaxed [&_li]:text-foreground/85 [&_a]:text-foreground [&_a]:underline [&_a]:decoration-foreground/30 [&_a]:underline-offset-4">
-            <section>
-              <h2>Notice</h2>
-              <div className="border-l-2 border-primary pl-4">
-                <p>
-                  <strong>This is a personal student project.</strong> While we respect your privacy and utilize secure modern infrastructure, we recommend against storing highly sensitive, irreplaceable financial data here.
-                </p>
-              </div>
-            </section>
-
               <section>
-                <h2>1. Introduction</h2>
+                <h2>1. Who is responsible</h2>
                 <p>
-                  This Privacy Policy describes how Budgeting Dashboard ("the Application") handles information when you use our services.
+                  Budgeting Dashboard (“the app”) is a personal project run by Ondřej Kutil in the Czech Republic, who is the controller of your personal data under the GDPR. Write to <a href="mailto:me@ondrejkutil.com">me@ondrejkutil.com</a> about anything in this policy.
                 </p>
               </section>
 
               <section>
-                <h2>2. Information We Collect</h2>
-                <p>
-                  When you use the Application, we collect and store:
-                </p>
+                <h2>2. What is stored</h2>
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm">
-                  <li>Email address (for account registration and authentication)</li>
-                  <li>Name (optional, for profile personalization)</li>
-                  <li>Authentication credentials (securely hashed via our auth provider)</li>
-                  <li>Basic OAuth profile information when you choose to sign in with a provider such as Google or GitHub</li>
-                  <li>Financial data you actively input, including transactions, accounts, categories, savings funds, budgets, investments you type in, and dividend portfolio settings</li>
-                  <li>Profile preferences such as currency, language, theme, and privacy-mode display preference</li>
-                  <li>If you connect Trading212: your Trading212 API key and secret (encrypted at rest) and the portfolio positions and values synced from it</li>
-                  <li>Technical account metadata such as account creation time, last sign-in time, and linked identity provider records</li>
+                  <li>Your email address, your name if you give one, and your password in hashed form, which cannot be read back</li>
+                  <li>The basic profile Google or GitHub sends, if you sign in with one of them</li>
+                  <li>The finances you enter or import: transactions, merchants and notes, accounts, categories, tags, budgets, savings funds, recurring payments, investments and dividend settings</li>
+                  <li>For shared costs: the names of the people you share with, what is owed, and your account number if you save it for payment requests</li>
+                  <li>Your settings, such as currency and language</li>
+                  <li>If you connect Trading212: your API key and secret (encrypted) and the positions, orders, payments and values read with them</li>
+                  <li>Technical records: when the account was made and last used, sign-in history, IP address, browser type and error logs</li>
                 </ul>
+                <p className="mt-2">
+                  You decide what goes into notes and names. Enter only what you need, especially about other people or anything sensitive such as health.
+                </p>
               </section>
 
               <section>
-                <h2>3. How We Use Information</h2>
-                <p>
-                  The data collected is used strictly to provide the core functionality of the Application. We do not:
-                </p>
+                <h2>3. Why it is used, and the legal basis</h2>
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm">
-                  <li>Sell your data to any third parties</li>
-                  <li>Use your data for marketing or advertising purposes</li>
-                  <li>Share your data with external tracking or advertising networks</li>
+                  <li><strong>To run the app for you</strong> (your account, your data, and the imports and connections you ask for): performance of our agreement, GDPR Art. 6(1)(b)</li>
+                  <li><strong>To keep it working and safe</strong> (logs, error alerts, rate limits, backups) and to handle the names of people you share costs with: legitimate interest, Art. 6(1)(f)</li>
                 </ul>
+                <p className="mt-2">
+                  Your data is not sold, not used for advertising and not shared with tracking networks. The app makes no automated decisions about you. I can technically read what is stored, and only do so to fix a problem or when you ask.
+                </p>
               </section>
 
               <section>
-                <h2>4. Third-Party Infrastructure</h2>
+                <h2>4. Where it is and who receives it</h2>
                 <p>
-                  To provide a secure and reliable experience, the Application relies on industry-standard third-party providers:
+                  The database (Supabase) and the server (Render) are in Frankfurt, Germany. Backups are kept on my own computer at home.
                 </p>
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm">
-                  <li><strong>Supabase:</strong> Handles secure user authentication, database storage, and backend logic via PostgreSQL.</li>
-                  <li><strong>Google:</strong> Provides optional Google account sign-in when you choose that authentication method.</li>
-                  <li><strong>GitHub:</strong> Provides optional GitHub account sign-in when you choose that authentication method.</li>
-                  <li><strong>Render:</strong> Hosts the application services and APIs.</li>
-                  <li><strong>Groq:</strong> Runs the AI models behind the optional screenshot import (see section 5).</li>
-                  <li><strong>Trading212:</strong> Supplies your portfolio data when you choose to connect it (see section 6).</li>
+                  <li><strong>Supabase:</strong> database, sign-in and account emails</li>
+                  <li><strong>Render:</strong> runs the website and the server, and keeps their logs</li>
+                  <li><strong>Cloudflare:</strong> delivers the website, so it sees your IP address and browser</li>
+                  <li><strong>Google and GitHub:</strong> sign-in, only if you choose it</li>
+                  <li><strong>Groq:</strong> the AI behind the optional imports (section 5)</li>
+                  <li><strong>Zoho:</strong> mail you send me, stored in the EU</li>
+                  <li><strong>Trading212:</strong> supplies your portfolio if you connect it (section 6)</li>
+                  <li><strong>AI apps you connect</strong> (such as Claude or ChatGPT): section 7</li>
                 </ul>
-                <p className="mt-2 text-sm leading-relaxed">
-                  These providers have their own strict privacy and security policies governing the data stored on their infrastructure.
+                <p className="mt-2">
+                  Several of these are US companies. Where data leaves the EU, it relies on the EU-US Data Privacy Framework or the European Commission’s standard contractual clauses in the provider’s data processing terms. Ask me for details.
                 </p>
               </section>
 
@@ -97,44 +88,60 @@ export default function PrivacyPage() {
               </section>
 
               <section id="statement-import">
-                <h2>5a. Importing Your Bank Data</h2>
+                <h2>5a. Importing your bank data</h2>
                 <p>
                   Importing your bank data (a CSV or Excel export) is optional and only available when enabled for your account. To suggest a category for each merchant, it sends merchant names and payment messages from your file, without amounts, dates or account numbers, together with the names of your categories, to the same AI provider described in section 5. The file itself is processed in memory and not stored; only the transactions you review and confirm are saved. You can switch the AI suggestions off on the upload screen; categories then come only from how you filed the same merchants before, and nothing is sent to the AI provider. Transfers to or from the account holder's own name are never sent.
                 </p>
               </section>
 
               <section id="trading212">
-                <h2>6. Trading212 Integration</h2>
+                <h2>6. Trading212</h2>
                 <p>
-                  Connecting Trading212 is optional. We strongly advise creating a <strong>read-only</strong> API key in Trading212 with only the account, portfolio and history permissions, and never one that can place orders or move money. Your key and secret are encrypted before they are stored, and the encryption key is held only by the backend server, never in the database. The Application uses them solely to fetch your portfolio positions and values. You can disconnect at any time, which deletes the stored credentials; you can also revoke the key in Trading212 directly.
+                  Connecting Trading212 is optional. Create a <strong>read-only</strong> API key with only the account, portfolio and history permissions, never one that can place orders or move money. The key and secret are encrypted before they are stored, and only the server can decrypt them. Disconnecting deletes them and lets you choose whether to delete the history too. You can also revoke the key in Trading212.
                 </p>
               </section>
 
               <section>
-                <h2>7. Cookies and Authentication</h2>
+                <h2>7. Connected AI apps</h2>
                 <p>
-                  The Application uses JSON Web Tokens (JWTs) stored in your browser's local storage to maintain your logged-in session. It also stores local interface preferences such as theme, privacy mode, URL filters, and OAuth redirect state. We do not use third-party tracking cookies or advertising pixels.
+                  You can connect an AI app to your account. You approve it first, and it can then read and change your data when you ask it to. What it receives is handled by that app’s provider under its own terms and privacy policy, often outside the EU. Remove the connector in that app to stop using it, and write to me if you want its access cancelled.
                 </p>
               </section>
 
               <section>
-                <h2>8. Data Security Disclaimer</h2>
+                <h2>8. Cookies and browser storage</h2>
                 <p>
-                  While your data is stored in secure PostgreSQL databases with proper row-level security (RLS) rules, this remains an independent portfolio project. We cannot guarantee absolute immunity from data loss, breaches, or service interruptions. You use the application at your own discretion.
+                  The app keeps your sign-in tokens and settings such as theme, privacy mode and filters in your browser’s storage. All of it is needed for the app to work. There are no tracking or advertising cookies.
                 </p>
               </section>
 
               <section>
-                <h2>9. Your Rights & Data Deletion</h2>
-                <p>
-                  You have full ownership of your data. You can export your transaction data from the profile page. You can also permanently delete your account and associated application records from the profile page or by contacting the developer. Once deleted, your data cannot be recovered.
+                <h2>9. How long it is kept</h2>
+                <ul className="mt-2 list-inside list-disc space-y-1 text-sm">
+                  <li>Your account and data: until you delete them or your account</li>
+                  <li>Backups: up to about 12 months, then they are deleted. A deleted account stays in them until then, and is deleted again if a backup is ever restored</li>
+                  <li>Sign-in history (email, time and action): kept for security and not removed automatically, even after the account is deleted. Ask and I will remove yours</li>
+                  <li>Server logs: for the short period the hosting providers keep them</li>
+                </ul>
+                <p className="mt-2">
+                  You can delete your account on the profile page. Row-level security keeps each account’s data apart, but no service can promise that nothing will ever be lost or breached.
                 </p>
               </section>
 
               <section>
-                <h2>10. Contact</h2>
+                <h2>10. Your rights</h2>
                 <p>
-                  If you have any questions or concerns regarding your privacy, please contact <a href="mailto:me@ondrejkutil.com">me@ondrejkutil.com</a> or open an issue on the <a href="https://github.com/OndrejKutil/budgeting_dashboard" target="_blank" rel="noreferrer">GitHub repository</a>.
+                  You can ask to see your data, correct it, delete it, restrict or object to its use, and get a copy you can take elsewhere. The profile page exports your transactions; write to me for everything else. I answer within one month.
+                </p>
+                <p className="mt-2">
+                  If you think your data is handled wrongly, you can complain to the Czech data protection office, <a href="https://uoou.gov.cz" target="_blank" rel="noreferrer">Úřad pro ochranu osobních údajů</a>, or to the authority where you live.
+                </p>
+              </section>
+
+              <section>
+                <h2>11. Changes and contact</h2>
+                <p>
+                  When this policy changes, the date at the top changes, and important changes are noted in What’s new. Questions go to <a href="mailto:me@ondrejkutil.com">me@ondrejkutil.com</a> or a <a href="https://github.com/OndrejKutil/budgeting_dashboard" target="_blank" rel="noreferrer">GitHub issue</a> (issues are public, so leave personal details out).
                 </p>
               </section>
       </div>
