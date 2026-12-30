@@ -2,24 +2,14 @@ FROM python:3.13-slim
 
 WORKDIR /src
 
-# Copy only pyproject.toml first for better layer caching
-COPY pyproject.toml /src/backend/
-COPY __init__.py /src/backend/
+# uv installs exactly the versions in uv.lock, the same ones CI tests
+COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1
+ENV PATH="/opt/venv/bin:$PATH"
 
-# Install dependencies and clean up in a single layer to minimize image size
-# 1. Update package lists
-# 2. Install build-essential (needed to compile some Python packages)
-# 3. Install Python dependencies from pyproject.toml
-# 4. Remove build-essential (no longer needed)
-# 5. Clean apt cache and remove package lists
-# 6. Remove pip cache
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends build-essential && \
-    pip install --no-cache-dir ./backend && \
-    apt-get purge -y --auto-remove build-essential && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/* && \
-    rm -rf /root/.cache
+# Dependencies first, so a code change reuses this layer
+COPY pyproject.toml uv.lock /src/backend/
+RUN uv sync --project /src/backend --frozen --no-install-project --no-cache
 
 # Copy the rest of the application into the backend package
 COPY . /src/backend/

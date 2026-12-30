@@ -117,7 +117,8 @@ function OAuthHashRedirect() {
 
 const AppContent = () => {
   return (
-    <BrowserRouter>
+    // Off, so opening a page shows its skeleton right away instead of holding the previous page.
+    <BrowserRouter useTransitions={false}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring">
         Skip to main content
       </a>

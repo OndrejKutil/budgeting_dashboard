@@ -1,0 +1,28 @@
+# Small updates arrive once a month as one PR per part of the app. Security fixes come as they are
+# published. Major versions are left out: they need a person to read what breaks.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /src/frontend
+    schedule: { interval: monthly }
+    groups: { frontend: { patterns: ["*"] } }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+      # Must stay on the same version as src/mobile (checked by src/mobile/scripts/check-versions.mjs)
+      - { dependency-name: "@capacitor/*", update-types: ["version-update:semver-minor", "version-update:semver-patch"] }
+  - package-ecosystem: npm
+    directory: /src/frontend/screenshots
+    schedule: { interval: monthly }
+    groups: { screenshots: { patterns: ["*"] } }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+  - package-ecosystem: uv
+    directory: /src/backend
+    schedule: { interval: monthly }
+    groups: { backend: { patterns: ["*"] } }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

@@ -32,7 +32,7 @@ MIN_RELIABLE_RISK_SAMPLES = 120
 def xnpv(rate: float, flows: Sequence[tuple[datetime.date, float]]) -> float:
     """Sum of the flows discounted to the first flow's date at `rate` a year (365-day years)."""
     d0 = flows[0][0]
-    return sum(amount / (1.0 + rate) ** ((day - d0).days / 365.0) for day, amount in flows)
+    return float(sum(amount / (1.0 + rate) ** ((day - d0).days / 365.0) for day, amount in flows))
 
 
 def xirr(

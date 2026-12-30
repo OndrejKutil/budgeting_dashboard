@@ -25,7 +25,7 @@ dependencies = [
     # Rate limiting
     "slowapi>=0.1.9",
     # Environment variable management
-    "python-dotenv==1.0.0",
+    "python-dotenv>=1.2.2",
     # JWT token handling
     "PyJWT[crypto]>=2.10.1",
     # Supabase client for database operations
