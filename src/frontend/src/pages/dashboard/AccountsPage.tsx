@@ -47,7 +47,9 @@ import {
 } from './accounts/helpers';
 import { pluralKey } from '@/lib/i18n/plural';
 
-const ACCOUNT_TYPES = ['cash', 'checking', 'credit', 'investment', 'savings'];
+// 'savings' isn't offered for new accounts (money set aside belongs in savings funds); accounts
+// that already have the type keep it.
+const ACCOUNT_TYPES = ['cash', 'checking', 'credit', 'investment'];
 const CURRENCIES = ['AUD', 'CAD', 'CHF', 'CZK', 'EUR', 'GBP', 'PLN', 'USD'];
 
 export default function AccountsPage() {
@@ -628,7 +630,7 @@ export default function AccountsPage() {
                     <SelectValue placeholder={t('common.selectType')} />
                   </SelectTrigger>
                   <SelectContent>
-                    {ACCOUNT_TYPES.map((type) => (
+                    {(selectedAccount?.type === 'savings' ? [...ACCOUNT_TYPES, 'savings'] : ACCOUNT_TYPES).map((type) => (
                       <SelectItem key={type} value={type} className="capitalize">
                         {accountTypeLabel(type)}
                       </SelectItem>

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { PublicLayout, PublicPageTitle } from '@/components/public/PublicLayout';
-import { cn } from '@/lib/utils';
+import { ExampleMonth, RecordDemo, SaveDemo } from './how-it-works/Demos';
 
 /** Each figure the app shows, with the formula the backend uses for it. */
 const FIGURES = [
@@ -73,20 +74,83 @@ const FUND_TIPS = [
   'Moving money between two of your own accounts is a Transfer, not a saving. It creates two transactions in the Exclude category, which the income, expense and savings figures ignore.',
 ];
 
-const EXAMPLE_INPUTS = [
-  { label: 'Income', value: '30 000 Kč' },
-  { label: 'Expenses', value: '18 000 Kč' },
-  { label: 'Investments', value: '3 000 Kč' },
-  { label: 'Put into savings', value: '5 000 Kč' },
-  { label: 'Taken out of savings', value: '2 000 Kč' },
-];
-const EXAMPLE_RESULTS = [
-  { label: 'Saved', value: '3 000 Kč' },
-  { label: 'Profit', value: '9 000 Kč' },
-  { label: 'Cash flow', value: '6 000 Kč', accent: true },
+const SECTIONS = [
+  ['accounts', 'Accounts'],
+  ['transactions', 'Transactions'],
+  ['save', 'Save'],
+  ['plan', 'Plan'],
+  ['read', 'Read the month'],
+  ['figures', 'How figures are calculated'],
+] as const;
+
+const SAMPLE_ACCOUNTS = [
+  { name: 'Main account', type: 'Checking', balance: '24 000 Kč' },
+  { name: 'Cash', type: 'Cash', balance: '1 200 Kč' },
 ];
 
+const textLink =
+  'text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+function Step({ id, number, title, text, children, extra }: {
+  id: string;
+  number: number;
+  title: string;
+  text: string;
+  children: ReactNode;
+  extra?: ReactNode;
+}) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="grid scroll-mt-8 items-center gap-x-12 gap-y-6 border-t border-border py-10 md:grid-cols-2">
+      <div>
+        <p className="text-sm text-primary-text">Step {number}</p>
+        <h2 id={`${id}-title`} className="mt-3 text-[1.75rem] font-light leading-tight tracking-[-0.02em]">{title}</h2>
+        <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">{text}</p>
+        {extra}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+function Screenshot({ name, alt }: { name: string; alt: string }) {
+  return (
+    <img
+      src={`/landing/${name}.webp`}
+      alt={alt}
+      width={1040}
+      height={900}
+      loading="lazy"
+      className="h-auto w-full rounded-2xl border border-border"
+    />
+  );
+}
+
+function Fold({ id, title, open, onToggle, children }: {
+  id?: string;
+  title: string;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      id={id}
+      open={open}
+      onToggle={onToggle && ((event) => onToggle(event.currentTarget.open))}
+      className="group scroll-mt-8 border-b border-border"
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 py-4 text-[1.0625rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden="true" />
+        {title}
+      </summary>
+      <div className="pb-6">{children}</div>
+    </details>
+  );
+}
+
 export default function HowItWorksPage() {
+  const [guideOpen, setGuideOpen] = useState(() => window.location.hash === '#savings-funds');
+
   // Lazy-loaded page: redo the browser's jump to #savings-funds once the section exists.
   useEffect(() => {
     const id = window.location.hash.slice(1);
@@ -95,80 +159,130 @@ export default function HowItWorksPage() {
 
   return (
     <PublicLayout>
-      <PublicPageTitle
-        title="How it works"
-        lead="Every figure is calculated directly from your transactions. Income, expenses, savings, investments, profit and cash flow are kept apart, so moving money around does not distort the picture."
-      />
+      <div className="max-w-[65rem]">
+        <PublicPageTitle title="How it works" lead="Five steps, repeated every month. The pictures use made-up data." />
 
-      <p className="mt-8 max-w-[42rem] border-l-2 border-primary pl-4 text-[0.9375rem] leading-relaxed">
-        The core rule: a withdrawal from savings is not new income, and putting money into savings is not an expense.
-        Both are savings movements, which is why Saved can be negative.
-      </p>
+        <nav aria-label="On this page" className="mb-2 mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          {SECTIONS.map(([id, label], index) => (
+            <a key={id} href={`#${id}`} className={textLink}>
+              {index < 5 ? `${index + 1} ${label}` : label}
+            </a>
+          ))}
+        </nav>
 
-      <ol className="mt-12 max-w-[60rem] border-t border-border">
-        {FIGURES.map((figure, index) => (
-          <li key={figure.title} className="grid gap-x-8 gap-y-2 border-b border-border py-6 md:grid-cols-[2.5rem_14rem_minmax(0,1fr)]">
-            <span className="tabular-nums text-muted-foreground">{index + 1}</span>
-            <h2 className="text-[1.25rem] font-normal tracking-[-0.01em]">{figure.title}</h2>
-            <div className="min-w-0">
-              <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">{figure.description}</p>
-              <p className="mt-3 font-mono text-[0.8125rem] text-foreground/85">{figure.formula}</p>
+        <Step
+          id="accounts"
+          number={1}
+          title="Add your accounts"
+          text="Add the accounts you spend from: bank, card, cash. Start each with what is in it today. You do not need to add a savings account."
+        >
+          <ul className="rounded-2xl border border-border px-5 pb-3 pt-1">
+            {SAMPLE_ACCOUNTS.map((account) => (
+              <li key={account.name} className="flex justify-between gap-4 border-b border-border py-3 text-[0.9375rem]">
+                <span>
+                  {account.name}
+                  <span className="block text-[0.8125rem] text-muted-foreground">{account.type}</span>
+                </span>
+                <span className="whitespace-nowrap tabular-nums">{account.balance}</span>
+              </li>
+            ))}
+          </ul>
+        </Step>
+
+        <Step
+          id="transactions"
+          number={2}
+          title="Record what happens"
+          text="Type a payment in, import a bank statement, or let rent and salary post themselves. The category decides whether it counts as income, spending, saving or investing."
+        >
+          <RecordDemo />
+        </Step>
+
+        <Step
+          id="save"
+          number={3}
+          title="Save into a fund"
+          text="A fund is what money is for: an emergency reserve, a holiday. The money stays part of your Liquid Cash, wherever your bank keeps it."
+          extra={
+            <div className="mt-5 space-y-3 border-l-2 border-primary pl-4 text-[0.9375rem] leading-relaxed text-muted-foreground">
+              <p>
+                <strong className="font-semibold text-foreground">Have a savings account at the bank?</strong> Do not add it and do
+                not record a transfer. A transfer does not count as saving. Record the money into a fund as shown here.
+              </p>
+              <p>
+                <strong className="font-semibold text-foreground">Spending it later?</strong> Choose From fund. It is not counted as
+                new income.
+              </p>
+              <a href="#savings-funds" onClick={() => setGuideOpen(true)} className={`inline-block text-sm ${textLink}`}>
+                The full fund guide
+              </a>
             </div>
-          </li>
-        ))}
-      </ol>
+          }
+        >
+          <SaveDemo />
+        </Step>
 
-      <section aria-labelledby="example-month" className="mt-16 grid max-w-[60rem] gap-x-14 gap-y-6 md:grid-cols-[1fr_1.1fr]">
-        <div>
-          <h2 id="example-month" className="text-[1.5rem] font-light tracking-[-0.02em]">Example month</h2>
-          <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
-            Here 5 000 Kč went into savings and 2 000 Kč came back out, so Saved is 3 000 Kč. That amount is then
-            subtracted from Profit to give the Cash flow.
-          </p>
-        </div>
-        <dl className="text-[0.9375rem]">
-          {EXAMPLE_INPUTS.map((row) => (
-            <div key={row.label} className="flex justify-between gap-4 border-b border-border py-2.5 first:border-t">
-              <dt className="text-muted-foreground">{row.label}</dt>
-              <dd className="tabular-nums">{row.value}</dd>
-            </div>
-          ))}
-          {EXAMPLE_RESULTS.map((row, index) => (
-            <div
-              key={row.label}
-              className={cn('flex justify-between gap-4 border-b border-border py-2.5', index === 0 && 'border-t border-t-foreground/30')}
-            >
-              <dt>{row.label}</dt>
-              <dd className={cn('tabular-nums', row.accent && 'text-primary')}>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+        <Step
+          id="plan"
+          number={4}
+          title="Plan the month"
+          text="Give each category an amount. Your real spending appears beside the plan as you record it."
+        >
+          <Screenshot name="budget" alt="The Budget page with sample data" />
+        </Step>
 
-      <section id="savings-funds" aria-labelledby="savings-funds-title" className="mt-20 max-w-[60rem] scroll-mt-8">
-        <h2 id="savings-funds-title" className="text-[1.5rem] font-light tracking-[-0.02em]">Using savings funds</h2>
-        <p className="mt-2 max-w-[42rem] text-[0.9375rem] leading-relaxed text-muted-foreground">
-          Savings funds set money aside for a goal. They are built from ordinary transactions, so every figure above
-          already accounts for them.
-        </p>
+        <Step
+          id="read"
+          number={5}
+          title="Read the month"
+          text="See what came in, what went out and what you kept, beside your usual month."
+        >
+          <Screenshot name="monthly" alt="The Monthly analytics page with sample data" />
+        </Step>
 
-        <ol className="mt-8 border-t border-border">
-          {FUND_STEPS.map((step, index) => (
-            <li key={step.title} className="grid gap-x-8 gap-y-2 border-b border-border py-6 md:grid-cols-[2.5rem_14rem_minmax(0,1fr)]">
-              <span className="tabular-nums text-muted-foreground">{index + 1}</span>
-              <h3 className="text-[1.125rem] font-normal tracking-[-0.01em]">{step.title}</h3>
-              <p className="min-w-0 text-[0.9375rem] leading-relaxed text-muted-foreground">{step.description}</p>
-            </li>
-          ))}
-        </ol>
+        <section id="figures" aria-labelledby="figures-title" className="scroll-mt-8 border-t border-border pt-10">
+          <h2 id="figures-title" className="text-[1.75rem] font-light tracking-[-0.02em]">How the figures are calculated</h2>
+          <p className="mt-3 text-[0.9375rem] text-muted-foreground">One example month. Each line builds on the ones above it.</p>
+          <ExampleMonth />
+          <p className="mb-6 text-[0.9375rem]">Money taken out of a fund lowers Saved. It is never counted as income.</p>
 
-        <h3 className="mt-10 text-[1.125rem] font-normal tracking-[-0.01em]">Good to know</h3>
-        <ul className="mt-3 max-w-[42rem] list-disc space-y-2 pl-5 text-[0.9375rem] leading-relaxed text-muted-foreground">
-          {FUND_TIPS.map((tip) => (
-            <li key={tip}>{tip}</li>
-          ))}
-        </ul>
-      </section>
+          <div className="border-t border-border">
+            <Fold title="The formulas in words">
+              <dl className="space-y-5">
+                {FIGURES.map((figure) => (
+                  <div key={figure.title}>
+                    <dt className="font-medium">{figure.title}</dt>
+                    <dd className="mt-1 max-w-[65ch] text-[0.9375rem] leading-relaxed text-muted-foreground">
+                      {figure.description}
+                      <span className="mt-1.5 block font-mono text-[0.8125rem] text-foreground/85">{figure.formula}</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </Fold>
+
+            <Fold id="savings-funds" title="Savings funds, step by step" open={guideOpen} onToggle={setGuideOpen}>
+              <p className="max-w-[65ch] text-[0.9375rem] leading-relaxed text-muted-foreground">
+                Savings funds set money aside for a goal. They are built from ordinary transactions, so every figure above already
+                accounts for them.
+              </p>
+              <ol className="mt-5 max-w-[65ch] list-decimal space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-muted-foreground">
+                {FUND_STEPS.map((step) => (
+                  <li key={step.title}>
+                    <span className="font-medium text-foreground">{step.title}.</span> {step.description}
+                  </li>
+                ))}
+              </ol>
+              <h3 className="mt-6 font-medium">Good to know</h3>
+              <ul className="mt-3 max-w-[65ch] list-disc space-y-2 pl-5 text-[0.9375rem] leading-relaxed text-muted-foreground">
+                {FUND_TIPS.map((tip) => (
+                  <li key={tip}>{tip}</li>
+                ))}
+              </ul>
+            </Fold>
+          </div>
+        </section>
+      </div>
     </PublicLayout>
   );
 }

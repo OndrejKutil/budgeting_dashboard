@@ -7,7 +7,13 @@
  *
  * How to add to it:
  * - A PR with a feature or a noticeable improvement adds its bullets here, in the same PR.
- * - Add to the top release while it isn't tagged yet; start a new release once it is.
+ * - Version numbers are MAJOR.MINOR.PATCH:
+ *     MAJOR  a big overhaul, or a change to how you use the app or record money (3.x -> 4.0.0)
+ *     MINOR  a new page or feature (3.12.x -> 3.13.0)
+ *     PATCH  improvements to what is already there (3.12.0 -> 3.12.1)
+ *   A release takes the highest level among its changes, and the numbers after it restart at 0.
+ * - Add to the top release while it isn't tagged yet and its number still fits; otherwise start a
+ *   new one.
  * - Write for someone using the app, not for a developer: what they can now do, in plain words.
  * - `date` is the day the release went live (YYYY-MM-DD). Bump it when you add to an untagged release.
  */
@@ -28,6 +34,15 @@ export interface Release {
 }
 
 export const CHANGELOG: Release[] = [
+  {
+    version: '3.12.1',
+    date: '2026-12-30',
+    title: 'How it works, explained with pictures',
+    changes: [
+      { kind: 'improved', text: 'How it works walks through a month in five steps, with moving pictures of adding a payment, saving into a fund and how the figures add up.' },
+      { kind: 'improved', text: 'The FAQ is grouped by topic and answers how to save when you have a savings account at your bank.' },
+    ],
+  },
   {
     version: '3.12.0',
     date: '2026-12-30',

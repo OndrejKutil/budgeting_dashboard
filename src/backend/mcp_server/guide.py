@@ -94,10 +94,10 @@ accounts. Its balance is minus the sum of the transactions tagged with it:
 - Taking money out: a POSITIVE row on the account, with savings_fund_id and the
   "Savings Funds Withdrawal" category (income type).
 
-A separate savings account at the bank can be modelled two ways; ask the user which they want:
-1. As a fund: payments to it are fund contributions (above) on the main account. Simple, and
-   one statement is enough.
-2. As its own account: payments to it are transfers (get_guide('transfers')).""",
+A separate savings account at the bank usually doesn't need to be an account here: record money
+sent to it as a fund contribution (above) on the account it left. A transfer alone never counts
+as saving. If the user already keeps it as its own account, keep it, and tell them that transfers
+to it don't count as saved.""",
 
     "transfers": """\
 A transfer between two of the user's own accounts is two rows with the same amount and opposite

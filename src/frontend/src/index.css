@@ -389,3 +389,80 @@
   /* The delays would hide everything first, so the picture is simply there. */
   .flow-stream, .flow-bar, .flow-bar-tall, .flow-label { animation: none; }
 }
+
+/* How it works: looping pictures. Parts appear in turn, stay, then the loop starts again. */
+@media (prefers-reduced-motion: no-preference) {
+  .hiw-in-1 { animation: hiw-in-1 8s infinite; }
+  @keyframes hiw-in-1 {
+    0%, 2% { opacity: 0; transform: translateY(6px); }
+    8%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-in-2 { animation: hiw-in-2 8s infinite; }
+  @keyframes hiw-in-2 {
+    0%, 16% { opacity: 0; transform: translateY(6px); }
+    22%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-in-3 { animation: hiw-in-3 8s infinite; }
+  @keyframes hiw-in-3 {
+    0%, 30% { opacity: 0; transform: translateY(6px); }
+    36%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-in-4 { animation: hiw-in-4 8s infinite; }
+  @keyframes hiw-in-4 {
+    0%, 46% { opacity: 0; transform: translateY(6px); }
+    52%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-in-5 { animation: hiw-in-5 8s infinite; }
+  @keyframes hiw-in-5 {
+    0%, 60% { opacity: 0; transform: translateY(6px); }
+    66%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-fund { animation: hiw-fund 8s infinite; }
+  .hiw-bar-1 { animation: hiw-bar-1 10s infinite; }
+  @keyframes hiw-bar-1 {
+    0%, 2% { opacity: 0; transform: scaleX(0); }
+    10%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-bar-2 { animation: hiw-bar-2 10s infinite; }
+  @keyframes hiw-bar-2 {
+    0%, 14% { opacity: 0; transform: scaleX(0); }
+    22%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-bar-3 { animation: hiw-bar-3 10s infinite; }
+  @keyframes hiw-bar-3 {
+    0%, 26% { opacity: 0; transform: scaleX(0); }
+    34%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-bar-4 { animation: hiw-bar-4 10s infinite; }
+  @keyframes hiw-bar-4 {
+    0%, 38% { opacity: 0; transform: scaleX(0); }
+    46%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-bar-5 { animation: hiw-bar-5 10s infinite; }
+  @keyframes hiw-bar-5 {
+    0%, 50% { opacity: 0; transform: scaleX(0); }
+    58%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  .hiw-bar-6 { animation: hiw-bar-6 10s infinite; }
+  @keyframes hiw-bar-6 {
+    0%, 62% { opacity: 0; transform: scaleX(0); }
+    70%, 92% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+}
+.hiw-fund { width: 73%; }
+@keyframes hiw-fund {
+  0%, 50% { width: 68%; }
+  70%, 92% { width: 73%; }
+  100% { width: 68%; }
+}
