@@ -37,9 +37,9 @@ jobs:
       RUN_SIMULATOR_TEST: ${{ github.ref != 'refs/heads/main' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -93,7 +93,7 @@ jobs:
           xcodegen --version
 
       - name: Cache Swift packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/spm
           key: spm-${{ runner.os }}-${{ hashFiles('src/mobile/ios/App/CapApp-SPM/Package.swift', 'src/mobile/package-lock.json') }}
@@ -141,7 +141,7 @@ jobs:
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/Budget-$MARKETING_VERSION.ipa" Payload)
           ls -l "$RUNNER_TEMP"/*.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Budget-${{ env.MARKETING_VERSION }}-ipa
           path: ${{ runner.temp }}/Budget-${{ env.MARKETING_VERSION }}.ipa
@@ -191,7 +191,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && env.RUN_SIMULATOR_TEST == 'true'
         with:
           name: simulator-smoke-${{ github.run_number }}

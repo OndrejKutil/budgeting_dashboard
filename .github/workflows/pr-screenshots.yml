@@ -49,11 +49,11 @@ jobs:
     steps:
       # "After" is the PR merged into main, so changes that landed on main since the branch was
       # made don't show up as differences.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: pr
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
@@ -66,7 +66,7 @@ jobs:
         run: npm ci
 
       - name: Cache browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pr/src/frontend/screenshots/package-lock.json') }}
@@ -78,14 +78,14 @@ jobs:
       # Screenshots of main are reused across PRs until main or the screenshot tool changes.
       - name: Restore main's screenshots
         id: before
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.SHOTS }}/before
           key: pr-shots-main-${{ env.BASE_SHA }}-${{ hashFiles('pr/src/frontend/screenshots/*.mjs', 'pr/src/frontend/screenshots/package-lock.json') }}-${{ env.THEMES }}
 
       - name: Check out main
         if: steps.before.outputs.cache-hit != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.BASE_SHA }}
           path: base
@@ -101,7 +101,7 @@ jobs:
 
       - name: Save main's screenshots
         if: steps.before.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.SHOTS }}/before
           key: ${{ steps.before.outputs.cache-primary-key }}
