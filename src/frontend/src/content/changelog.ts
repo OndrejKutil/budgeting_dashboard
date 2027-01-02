@@ -35,6 +35,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.13.1',
+    date: '2027-01-02',
+    title: 'Tags in one place',
+    changes: [
+      { kind: 'improved', text: 'Tags are picked in the same kind of panel as categories and accounts, and you can create one right there.' },
+      { kind: 'improved', text: 'Rename, delete and add tags without leaving the picker, with the number of transactions on each. Also from the Tags filter.' },
+    ],
+  },
+  {
     version: '3.13.0',
     date: '2027-01-02',
     title: 'Quicker to add and find',

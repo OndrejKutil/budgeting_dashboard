@@ -10,7 +10,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Command as CommandPrimitive } from 'cmdk';
 
-import { Panel, PanelList, groupClass, rowClass } from '@/components/pickers/parts';
+import { Panel, PanelAction, PanelList, groupClass, rowClass } from '@/components/pickers/parts';
 import { Picker } from '@/components/ui/picker';
 import { useUser } from '@/contexts/user-context';
 import { fieldLine } from '@/components/ui/field-line';
@@ -54,6 +54,8 @@ interface MultiSelectProps {
   quickActions?: { key: string; label: string; onSelect: () => void }[];
   /** Accessible name for the trigger; falls back to the visible text. */
   ariaLabel?: string;
+  /** A way from the options to editing them, shown in the same panel. */
+  manage?: { label: string; render: (back: () => void) => ReactNode };
 }
 
 const TRIGGER_FIELD = cn('flex h-[42px] w-full items-center justify-between gap-2 py-0 text-left text-base md:text-[15px]', fieldLine);
@@ -71,10 +73,12 @@ export function MultiSelect({
   idleLabel,
   quickActions,
   ariaLabel,
+  manage,
 }: MultiSelectProps) {
   const { t } = useUser();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [managing, setManaging] = useState(false);
 
   const options = groups.flatMap(group => group.options);
   const chosen = new Set(selected);
@@ -103,6 +107,7 @@ export function MultiSelect({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
+        setManaging(false);
         if (next) setQuery('');
       }}
       title={ariaLabel ?? allLabel}
@@ -134,6 +139,9 @@ export function MultiSelect({
           </button>
       }
     >
+      {managing && manage ? (
+        manage.render(() => setManaging(false))
+      ) : (
       <Panel
         label={ariaLabel ?? allLabel}
         search={options.length > 6 ? { value: query, onChange: setQuery, placeholder: t('pages.transactions.pickerSearch') } : undefined}
@@ -190,6 +198,11 @@ export function MultiSelect({
             );
           })}
         </PanelList>
+        {manage && (
+          <PanelAction value="manage" onSelect={() => setManaging(true)}>
+            {manage.label}
+          </PanelAction>
+        )}
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-2 pt-1 text-sm">
           <span className="text-muted-foreground">
             {selected.length ? t('pages.transactions.pickerPicked', { count: selected.length }) : allLabel}
@@ -204,6 +217,7 @@ export function MultiSelect({
           </button>
         </div>
       </Panel>
+      )}
     </Picker>
   );
 }

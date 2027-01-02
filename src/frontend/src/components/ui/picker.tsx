@@ -1,8 +1,9 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
 import { DialogOverlay } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useHiddenViewportInsets } from '@/hooks/use-hidden-viewport-insets';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 
@@ -30,6 +31,14 @@ const focusCell = (event: Event) => {
 /** A calendar panel under its button, or a sheet at the bottom of the screen on a phone. */
 export function Picker({ open, onOpenChange, trigger, title, children }: PickerProps) {
   const isMobile = useIsMobile();
+  // The sheet stays above the on-screen keyboard, and panels size themselves to what is left.
+  const hidden = useHiddenViewportInsets(open && isMobile);
+  const aboveKeyboard = hidden.bottom
+    ? ({
+        bottom: hidden.bottom + 8,
+        '--radix-popover-content-available-height': `${window.innerHeight - hidden.top - hidden.bottom - 16}px`,
+      } as CSSProperties)
+    : undefined;
 
   if (isMobile) {
     return (
@@ -40,6 +49,7 @@ export function Picker({ open, onOpenChange, trigger, title, children }: PickerP
           <DialogPrimitive.Content
             aria-describedby={undefined}
             onOpenAutoFocus={focusCell}
+            style={aboveKeyboard}
             className={cn(
               surface,
               'fixed inset-x-2 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-[26rem] rounded-[1.625rem] duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',

@@ -18,6 +18,12 @@ router = APIRouter()
 #? This router prefix is /tags
 
 
+def _counted(item: dict) -> TagData:
+    """A tag row with its embedded `fct_transaction_tags(count)` flattened."""
+    junction = item.get("fct_transaction_tags") or []
+    return TagData(**item, transaction_count=junction[0]["count"] if junction else 0)
+
+
 @router.get("/", response_model=TagsResponse)
 @limiter.limit(RATE_LIMITS["read_only"])
 async def get_tags(
@@ -34,6 +40,7 @@ async def get_tags(
             TAGS_COLUMNS.ID.value,
             TAGS_COLUMNS.NAME.value,
             TAGS_COLUMNS.CREATED_AT.value,
+            "fct_transaction_tags(count)",
         ])
         query = client.table("dim_tags").select(fields).order(TAGS_COLUMNS.NAME.value)
 
@@ -43,7 +50,7 @@ async def get_tags(
         response = query.execute()
 
         return TagsResponse(
-            data=[TagData(**item) for item in response.data],
+            data=[_counted(item) for item in response.data],
             count=len(response.data),
             success=True,
             message="Tags retrieved successfully",
