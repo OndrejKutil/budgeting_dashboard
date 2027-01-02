@@ -87,6 +87,8 @@ export function CreateAccountDialog({ open, onOpenChange, initialName = '', init
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            // This dialog can sit inside another form (the account picker's "New account").
+            e.stopPropagation();
             submit();
           }}
         >

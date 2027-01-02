@@ -6,18 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FormAlert } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AccountSelect } from '@/components/AccountSelect';
 import { DatePicker } from '@/components/DatePicker';
+import { CategorySelect } from '@/components/pickers/CategorySelect';
+import { FundSelect } from '@/components/pickers/FundSelect';
 import { TagMultiSelect } from '@/components/TagMultiSelect';
 import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
@@ -34,8 +27,6 @@ import { OneOffSection } from './OneOffSection';
 import { PayFromFund } from './PayFromFund';
 import type { OneOffMarking } from './use-one-off';
 import {
-  CATEGORY_TYPE_LABEL_KEY,
-  CATEGORY_TYPE_ORDER,
   DECIMAL_INPUT_PATTERN,
   DESCRIPTION_INDEX_KEY,
   currencySymbol,
@@ -556,45 +547,18 @@ export function TransactionDialog({
                   ? t('pages.transactions.suggestedFrom', { merchant: filled.from })
                   : undefined}
               >
-                <Select
+                <CategorySelect
+                  id="category"
+                  categories={categories}
                   value={formData.category_id_fk}
+                  placeholder={t('pages.transactions.selectCategory')}
                   onValueChange={value => {
                     setFormData(prev => ({ ...prev, category_id_fk: value, amount: signedFor(prev.amount, value) }));
                     setFilled(prev => ({ ...prev, category: undefined }));
                     clearError('category');
                   }}
-                >
-                  <SelectTrigger id="category" {...fieldAria('category', errors.category)}>
-                    <SelectValue placeholder={t('pages.transactions.selectCategory')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CATEGORY_TYPE_ORDER
-                      .map(type => ({
-                        type,
-                        cats: categories
-                          .filter(c => c.is_active !== false && c.type === type)
-                          .sort((a, b) => a.category_name.localeCompare(b.category_name)),
-                      }))
-                      .filter(g => g.cats.length > 0)
-                      .map((g, i) => (
-                        <SelectGroup key={g.type}>
-                          <SelectLabel
-                            className={cn(
-                              'pb-1 pl-2 pr-2 text-xs font-normal text-muted-foreground',
-                              i > 0 && 'mt-1 border-t border-border pt-2',
-                            )}
-                          >
-                            {t(CATEGORY_TYPE_LABEL_KEY[g.type])}
-                          </SelectLabel>
-                          {g.cats.map(cat => (
-                            <SelectItem key={cat.categories_id_pk} value={cat.categories_id_pk.toString()}>
-                              {cat.category_name}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      ))}
-                  </SelectContent>
-                </Select>
+                  {...fieldAria('category', errors.category)}
+                />
               </Field>
             )}
 
@@ -605,25 +569,19 @@ export function TransactionDialog({
                 error={errors.fund}
                 hint={isWithdrawal ? undefined : t('pages.transactions.fundHelp')}
               >
-                <Select
-                  value={formData.savings_fund_id_fk || 'none'}
+                <FundSelect
+                  id="fund"
+                  funds={funds}
+                  value={formData.savings_fund_id_fk}
+                  placeholder={t('pages.transactions.selectFund')}
+                  allowNone={!isWithdrawal}
+                  allowNew={!isWithdrawal}
                   onValueChange={value => {
-                    setFormData(prev => ({ ...prev, savings_fund_id_fk: value === 'none' ? '' : value }));
+                    setFormData(prev => ({ ...prev, savings_fund_id_fk: value }));
                     clearError('fund');
                   }}
-                >
-                  <SelectTrigger id="fund" {...fieldAria('fund', errors.fund)}>
-                    <SelectValue placeholder={t('pages.transactions.selectFund')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t('common.none')}</SelectItem>
-                    {activeFunds.map(fund => (
-                      <SelectItem key={fund.savings_funds_id_pk} value={fund.savings_funds_id_pk}>
-                        {fund.fund_name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  {...fieldAria('fund', errors.fund)}
+                />
               </Field>
             )}
 

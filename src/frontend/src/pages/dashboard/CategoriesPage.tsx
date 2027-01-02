@@ -24,18 +24,12 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { TextTabs } from '@/components/data/TextTabs';
 import { useUser } from '@/contexts/user-context';
 import type { DashboardTranslationKey } from '@/lib/i18n';
 
@@ -431,39 +425,26 @@ export default function CategoriesPage() {
               />
             </Field>
             <Field htmlFor="category-type" label={t('common.type')}>
-              <Select
-                value={formData.type}
-                disabled={editingSystem}
-                onValueChange={(value) => setFormData({ ...formData, type: value })}
-              >
-                <SelectTrigger id="category-type">
-                  <SelectValue placeholder={t('common.selectType')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {CATEGORY_TYPES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {categoryTypeLabel(t.value)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {editingSystem ? (
+                <p id="category-type" className="text-[0.9375rem] text-muted-foreground">{categoryTypeLabel(formData.type)}</p>
+              ) : (
+                <TextTabs
+                  label={t('common.type')}
+                  value={formData.type}
+                  options={CATEGORY_TYPES.map((type) => ({ value: type.value, label: categoryTypeLabel(type.value) }))}
+                  onChange={(type) => setFormData({ ...formData, type })}
+                  className="border-b border-border"
+                />
+              )}
             </Field>
             <Field htmlFor="spending-type" label={t('pages.categories.spendingType')}>
-              <Select
+              <TextTabs
+                label={t('pages.categories.spendingType')}
                 value={formData.spending_type}
-                onValueChange={(value) => setFormData({ ...formData, spending_type: value })}
-              >
-                <SelectTrigger id="spending-type">
-                  <SelectValue placeholder={t('common.selectSpendingType')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {SPENDING_TYPES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {spendingTypeLabel(t.value)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={SPENDING_TYPES.map((type) => ({ value: type.value, label: spendingTypeLabel(type.value) }))}
+                onChange={(spending_type) => setFormData({ ...formData, spending_type })}
+                className="border-b border-border"
+              />
             </Field>
           </div>
           <DialogFooter>

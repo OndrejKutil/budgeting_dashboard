@@ -20,7 +20,7 @@ import type { Account, Category, SavingsFund, Transaction } from '@/lib/api/type
 import { formatMoney, formatMoneyShort } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { IMPORT_PATH } from '@/components/layout/nav-config';
-import { groupByDay, localDateKey, merchantUrl, transactionTitle, typeColor } from './helpers';
+import { PAGE_SIZES, groupByDay, localDateKey, merchantUrl, transactionTitle, typeColor } from './helpers';
 
 interface TransactionListProps {
   transactions: Transaction[];
@@ -35,6 +35,10 @@ interface TransactionListProps {
   rangeStart: number;
   rangeEnd: number;
   hasNextPage: boolean;
+  /** Matching transactions across all pages, once known. */
+  total: number | undefined;
+  pageSize: number;
+  onPageSize: (size: number) => void;
   onAdd: () => void;
   /** Offer "Import from your bank" in the empty state (flag on, no filters narrowing the list). */
   showImportLink?: boolean;
@@ -385,6 +389,9 @@ export function TransactionList({
   rangeStart,
   rangeEnd,
   hasNextPage,
+  total,
+  pageSize,
+  onPageSize,
   onAdd,
   showImportLink,
   onEdit,
@@ -581,10 +588,27 @@ export function TransactionList({
       </div>
 
       {/* Pagination */}
-      <div className="flex items-center justify-between gap-3 pt-5">
-        <p className="text-[0.8125rem] text-muted-foreground">
-          {t('pages.transactions.showing')} <span className="text-foreground tabular-nums">{rangeStart}</span>&ndash;
-          <span className="text-foreground tabular-nums">{rangeEnd}</span> {t('pages.transactions.showingSuffix')}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-5">
+        <div role="group" aria-label={t('pages.transactions.perPage')} className="flex items-center text-sm text-muted-foreground">
+          <span className="mr-2 text-[0.8125rem]">{t('pages.transactions.perPage')}</span>
+          {PAGE_SIZES.map((size) => (
+            <button
+              key={size}
+              type="button"
+              aria-pressed={size === pageSize}
+              onClick={() => onPageSize(size)}
+              className={cn(
+                'min-h-11 min-w-11 rounded-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                size === pageSize ? 'text-foreground' : 'hover:text-foreground',
+              )}
+            >
+              <span className={cn('border-b-2 pb-[0.1875rem]', size === pageSize ? 'border-primary' : 'border-transparent')}>{size}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-[0.8125rem] tabular-nums text-muted-foreground">
+          <span className="text-foreground">{rangeStart}&ndash;{rangeEnd}</span>
+          {total !== undefined && ` ${t('pages.transactions.rangeOf', { total })}`}
         </p>
         <div className="flex gap-2">
           <Button

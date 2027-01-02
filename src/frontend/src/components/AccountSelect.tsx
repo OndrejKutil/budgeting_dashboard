@@ -11,49 +11,23 @@
  * usually "which one has the money / which one did this come out of".
  *
  * Headers only appear when they earn their keep: with no groups and no foreign accounts
- * the list renders flat, exactly as it did before.
+ * the list renders flat. "New account" at the bottom creates one without leaving the form.
  */
 
-import * as SelectPrimitive from '@radix-ui/react-select';
-import { Check } from 'lucide-react';
+import { useState } from 'react';
+import { Command as CommandPrimitive } from 'cmdk';
+import { Check, Plus } from 'lucide-react';
 
+import { CategoryIcon } from '@/components/CategoryIcon';
+import { CreateAccountDialog } from '@/components/CreateAccountDialog';
+import { FieldTrigger, Panel, PanelAction, PanelList, groupClass, pickedClass, rowClass } from '@/components/pickers/parts';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Picker } from '@/components/ui/picker';
 import { useUser } from '@/contexts/user-context';
 import { accountLabel, useAccountSections } from '@/hooks/use-account-sections';
 import type { Account } from '@/lib/api/types';
 import { formatMoney } from '@/lib/currency';
 import { cn } from '@/lib/utils';
-
-const SECTION_LABEL =
-  'px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50';
-
-/**
- * Rows here are built from the Radix primitive rather than the shared SelectItem, which
- * reserves `pl-8` on the left for its tick. That indent would push every account name off
- * the line its own section header sits on, and with a balance riding the right edge there
- * is a free slot there anyway — so the tick moves right and names stay flush left. The
- * `pr-8` that buys is what keeps the balance clear of the tick on the selected row.
- */
-const ROW =
-  'relative flex w-full cursor-default select-none items-center justify-between gap-4 rounded-sm py-1.5 pl-2 pr-8 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50';
-
-function Tick() {
-  return (
-    <span className="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
-      <SelectPrimitive.ItemIndicator>
-        <Check className="h-4 w-4" />
-      </SelectPrimitive.ItemIndicator>
-    </span>
-  );
-}
 
 /** The muted balance that trails an account in a picker, blurred under privacy mode. */
 export function AccountBalance({ account }: { account: Account }) {
@@ -71,8 +45,6 @@ interface AccountSelectProps {
   onValueChange: (value: string) => void;
   accounts: Account[];
   placeholder: string;
-  /** Extra entry pinned above every section, e.g. "All accounts" on a filter bar. */
-  allOption?: { value: string; label: string };
   excludeIds?: string[];
   includeInactive?: boolean;
   id?: string;
@@ -87,7 +59,6 @@ export function AccountSelect({
   onValueChange,
   accounts,
   placeholder,
-  allOption,
   excludeIds,
   includeInactive,
   id,
@@ -96,71 +67,103 @@ export function AccountSelect({
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
 }: AccountSelectProps) {
+  const { t } = useUser();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
   const sections = useAccountSections(accounts, {
     excludeIds,
     includeInactive,
     keepIds: value ? [value] : [],
   });
 
-  // With everything in one bucket the headers are noise — render the plain list instead.
+  // With everything in one bucket the headers are noise.
   const showLabels = sections.length > 1;
-
+  const count = sections.reduce((sum, section) => sum + section.items.length, 0);
+  const needle = query.trim().toLocaleLowerCase();
   const selected = accounts.find(a => a.accounts_id_pk === value);
-  const triggerLabel =
-    allOption && value === allOption.value
-      ? allOption.label
-      : selected
-        ? accountLabel(selected)
-        : null;
 
-  // No currency code next to the balance — the flag already says which currency it is.
-  const renderItem = (acc: Account) => (
-    <SelectPrimitive.Item
-      key={acc.accounts_id_pk}
-      value={acc.accounts_id_pk}
-      // Without this Radix types ahead on the flag emoji instead of the account name.
-      textValue={acc.account_name}
-      className={ROW}
-    >
-      {/* min-w-0 so a long name truncates instead of shoving the balance off the row. */}
-      <SelectPrimitive.ItemText className="min-w-0 truncate">
-        {accountLabel(acc)}
-      </SelectPrimitive.ItemText>
-      <AccountBalance account={acc} />
-      <Tick />
-    </SelectPrimitive.Item>
-  );
+  const renderItem = (acc: Account) => {
+    const picked = acc.accounts_id_pk === value;
+    return (
+      <CommandPrimitive.Item
+        key={acc.accounts_id_pk}
+        value={acc.accounts_id_pk}
+        onSelect={() => {
+          onValueChange(acc.accounts_id_pk);
+          setOpen(false);
+        }}
+        aria-current={picked || undefined}
+        className={cn(rowClass, picked && pickedClass)}
+      >
+        <CategoryIcon category={{ icon: 'wallet' }} size={2.25} />
+        <span className="min-w-0 flex-1 truncate">{accountLabel(acc)}</span>
+        <AccountBalance account={acc} />
+        <Check className={cn('h-4 w-4 shrink-0 text-primary', !picked && 'invisible')} aria-hidden="true" />
+      </CommandPrimitive.Item>
+    );
+  };
 
   return (
-    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger id={id} className={className} aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy}>
-        <SelectValue placeholder={placeholder}>{triggerLabel}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {allOption && (
-          <SelectPrimitive.Item value={allOption.value} className={ROW}>
-            <SelectPrimitive.ItemText>{allOption.label}</SelectPrimitive.ItemText>
-            <Tick />
-          </SelectPrimitive.Item>
-        )}
-        {sections.map((section, i) =>
-          showLabels ? (
-            <SelectGroup key={section.key}>
-              <SelectLabel
-                className={cn(
-                  SECTION_LABEL,
-                  (i > 0 || allOption) && 'mt-1 border-t border-border/40 pt-2',
-                )}
-              >
-                {section.label}
-              </SelectLabel>
-              {section.items.map(renderItem)}
-            </SelectGroup>
-          ) : (
-            section.items.map(renderItem)
-          ),
-        )}
-      </SelectContent>
-    </Select>
+    <>
+      <Picker
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) setQuery('');
+        }}
+        title={t('common.account')}
+        trigger={
+          <FieldTrigger
+            id={id}
+            open={open}
+            placeholder={placeholder}
+            className={className}
+            disabled={disabled}
+            aria-invalid={ariaInvalid}
+            aria-describedby={ariaDescribedBy}
+          >
+            {selected ? accountLabel(selected) : null}
+          </FieldTrigger>
+        }
+      >
+        <Panel
+          label={t('common.account')}
+          start={value || undefined}
+          search={count > 7 ? { value: query, onChange: setQuery, placeholder: t('pages.transactions.pickerSearch') } : undefined}
+        >
+          <PanelList>
+            {sections.map(section => {
+              const items = section.items.filter(a => a.account_name.toLocaleLowerCase().includes(needle));
+              if (!items.length) return null;
+              return (
+                <CommandPrimitive.Group key={section.key} heading={showLabels ? section.label : undefined} className={groupClass}>
+                  {items.map(renderItem)}
+                </CommandPrimitive.Group>
+              );
+            })}
+            <PanelAction
+              icon={<Plus className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />}
+              onSelect={() => {
+                setOpen(false);
+                setCreating(true);
+              }}
+            >
+              {t('pages.transactions.pickerNewAccount')}
+            </PanelAction>
+          </PanelList>
+        </Panel>
+      </Picker>
+      {creating && (
+        <CreateAccountDialog
+          open
+          onOpenChange={setCreating}
+          onCreated={(accountId) => {
+            setCreating(false);
+            if (accountId) onValueChange(accountId);
+          }}
+        />
+      )}
+    </>
   );
 }

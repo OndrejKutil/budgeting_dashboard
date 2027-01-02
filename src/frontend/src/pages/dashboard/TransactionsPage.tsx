@@ -32,7 +32,8 @@ import { usePayback } from './transactions/use-payback';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
   DESCRIPTION_INDEX_KEY,
-  ITEMS_PER_PAGE,
+  storePageSize,
+  storedPageSize,
   NO_FUND_PAYMENT,
   PartialTransferError,
   forgetTransactionFilters,
@@ -111,7 +112,13 @@ export default function TransactionsPage() {
   });
 
   // Derived state
-  const offset = (page - 1) * ITEMS_PER_PAGE;
+  const [pageSize, setPageSize] = useState(storedPageSize);
+  const offset = (page - 1) * pageSize;
+  const changePageSize = (size: number) => {
+    storePageSize(size);
+    setPageSize(size);
+    setPage(1);
+  };
 
   // Queries
   const { data: categories = [] } = useQuery({
@@ -209,6 +216,7 @@ export default function TransactionsPage() {
   } = useQuery({
     queryKey: ['transactions', {
       page,
+      pageSize,
       search: debouncedSearch,
       category: categoryFilter,
       account: accountFilter,
@@ -225,7 +233,7 @@ export default function TransactionsPage() {
       day: dayFilter,
     }],
     queryFn: () => transactionsApi.getAll({
-      limit: ITEMS_PER_PAGE,
+      limit: pageSize,
       offset,
       ...commonFilterParams,
     }),
@@ -238,7 +246,9 @@ export default function TransactionsPage() {
   const transactions = (transactionsData?.data || []).filter((transaction) => !deletedIds.has(transaction.id_pk));
   const rangeStart = transactions.length === 0 ? 0 : offset + 1;
   const rangeEnd = transactions.length === 0 ? 0 : offset + transactions.length;
-  const hasNextPage = transactions.length === ITEMS_PER_PAGE;
+  // The summary's count also knows when a full page is the last one.
+  const total = summaryData?.count;
+  const hasNextPage = total === undefined ? transactions.length === pageSize : offset + pageSize < total;
 
   // Day totals for the dates on this page, over ALL matching transactions on those dates -- a day
   // split across two pages still shows its whole total. The page's own filters already hold, so
@@ -863,6 +873,9 @@ export default function TransactionsPage() {
         rangeStart={rangeStart}
         rangeEnd={rangeEnd}
         hasNextPage={hasNextPage}
+        total={total}
+        pageSize={pageSize}
+        onPageSize={changePageSize}
         onAdd={openNew}
         showImportLink={!anyFilterActive}
         onEdit={openEditModal}

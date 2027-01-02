@@ -35,10 +35,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
-    version: '3.12.2',
+    version: '3.13.0',
     date: '2027-01-02',
     title: 'Quicker to add and find',
     changes: [
+      { kind: 'new', text: 'Create a category, account or savings fund right from the form you are filling in.' },
+      { kind: 'improved', text: 'Categories are picked from icons with a search, and accounts, funds and filters open the same way, with balances and search. Short choices are all visible at once.' },
+      { kind: 'improved', text: 'Show 20, 50 or 100 transactions on a page.' },
       { kind: 'improved', text: 'A new transaction takes its sign from the category: spending, saving and investing start as minus, income as plus. The ± button still flips it.' },
       { kind: 'improved', text: 'The add form opens with the cursor in the amount.' },
       { kind: 'improved', text: 'Searching transactions looks through all years, and the year filter has an “All years” choice.' },

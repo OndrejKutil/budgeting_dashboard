@@ -15,13 +15,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -36,6 +29,9 @@ import { isApproximate, isFlexible, occurrenceWindow, recurringStatus } from '@/
 import { useRecurringNotifications } from '@/hooks/use-recurring-notifications';
 import { useFeatureFlag } from '@/hooks/use-feature-flag';
 import { DatePicker } from '@/components/DatePicker';
+import { TextTabs } from '@/components/data/TextTabs';
+import { CategorySelect } from '@/components/pickers/CategorySelect';
+import { FundSelect } from '@/components/pickers/FundSelect';
 import {
   Plus,
   Repeat,
@@ -701,16 +697,16 @@ export default function RecurringPage() {
 
             {showMatchingFields && (
               <Field htmlFor="recurring-amount-mode" label={t('pages.recurring.matching.amountMode')} hint={t('pages.recurring.matching.amountModeHint')}>
-                <Select
+                <TextTabs
+                  label={t('pages.recurring.matching.amountMode')}
                   value={form.amount_mode}
-                  onValueChange={v => setForm(f => ({ ...f, amount_mode: v as RecurringAmountMode }))}
-                >
-                  <SelectTrigger id="recurring-amount-mode"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="exact">{t('pages.recurring.matching.amountExact')}</SelectItem>
-                    <SelectItem value="approximate">{t('pages.recurring.matching.amountApproximate')}</SelectItem>
-                  </SelectContent>
-                </Select>
+                  options={[
+                    { value: 'exact', label: t('pages.recurring.matching.amountExact') },
+                    { value: 'approximate', label: t('pages.recurring.matching.amountApproximate') },
+                  ]}
+                  onChange={v => setForm(f => ({ ...f, amount_mode: v as RecurringAmountMode }))}
+                  className="border-b border-border"
+                />
               </Field>
             )}
 
@@ -728,26 +724,25 @@ export default function RecurringPage() {
 
             {/* Category */}
             <Field htmlFor="recurring-category" label={t('common.category')} error={formErrors.category}>
-              <Select value={form.category_id_fk} onValueChange={v => { setForm(f => ({ ...f, category_id_fk: v })); clearFormError('category'); }}>
-                <SelectTrigger id="recurring-category" {...fieldAria('recurring-category', formErrors.category)}><SelectValue placeholder={t('pages.transactions.selectCategory')} /></SelectTrigger>
-                <SelectContent>
-                  {categories.filter(c => c.is_active !== false).map(c => (
-                    <SelectItem key={c.categories_id_pk} value={String(c.categories_id_pk)}>{c.category_name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <CategorySelect
+                id="recurring-category"
+                categories={categories}
+                value={form.category_id_fk}
+                placeholder={t('pages.transactions.selectCategory')}
+                onValueChange={v => { setForm(f => ({ ...f, category_id_fk: v })); clearFormError('category'); }}
+                {...fieldAria('recurring-category', formErrors.category)}
+              />
             </Field>
 
             {/* Cadence */}
             <Field htmlFor="recurring-cadence" label={t('pages.recurring.cadence')}>
-              <Select value={form.cadence} onValueChange={v => setForm(f => ({ ...f, cadence: v }))}>
-                <SelectTrigger id="recurring-cadence"><SelectValue placeholder={t('pages.recurring.selectCadence')} /></SelectTrigger>
-                <SelectContent>
-                  {['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'].map(c => (
-                    <SelectItem key={c} value={c}>{cadenceLabel(c)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <TextTabs
+                label={t('pages.recurring.cadence')}
+                value={form.cadence}
+                options={['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'].map(c => ({ value: c, label: cadenceLabel(c) }))}
+                onChange={v => setForm(f => ({ ...f, cadence: v }))}
+                className="border-b border-border"
+              />
             </Field>
 
             {/* Next Date */}
@@ -768,17 +763,17 @@ export default function RecurringPage() {
             {showMatchingFields && (
               <div className="flex gap-4">
                 <Field htmlFor="recurring-date-mode" label={t('pages.recurring.matching.dateMode')} className="min-w-0 flex-1">
-                  <Select
+                  <TextTabs
+                    label={t('pages.recurring.matching.dateMode')}
                     value={form.date_mode}
-                    onValueChange={v => setForm(f => ({ ...f, date_mode: v as RecurringDateMode }))}
-                  >
-                    <SelectTrigger id="recurring-date-mode"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="exact">{t('pages.recurring.matching.dateExact')}</SelectItem>
-                      <SelectItem value="window">{t('pages.recurring.matching.dateWindow')}</SelectItem>
-                      <SelectItem value="month">{t('pages.recurring.matching.dateMonth')}</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    options={[
+                      { value: 'exact', label: t('pages.recurring.matching.dateExact') },
+                      { value: 'window', label: t('pages.recurring.matching.dateWindow') },
+                      { value: 'month', label: t('pages.recurring.matching.dateMonth') },
+                    ]}
+                    onChange={v => setForm(f => ({ ...f, date_mode: v as RecurringDateMode }))}
+                    className="border-b border-border"
+                  />
                 </Field>
                 {form.date_mode === 'window' && (
                   <Field htmlFor="recurring-window-days" label={t('pages.recurring.matching.windowDays')} className="w-32 shrink-0">
@@ -797,15 +792,15 @@ export default function RecurringPage() {
 
             {/* Savings Fund */}
             <Field htmlFor="recurring-fund" label={t('pages.transactions.savingsFundOptional')}>
-              <Select value={form.savings_fund_id_fk || 'none'} onValueChange={v => setForm(f => ({ ...f, savings_fund_id_fk: v === 'none' ? '' : v }))}>
-                <SelectTrigger id="recurring-fund"><SelectValue placeholder={t('pages.transactions.selectFund')} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{t('common.none')}</SelectItem>
-                  {funds.filter(f => f.fund_is_active !== false).map(f => (
-                    <SelectItem key={f.savings_funds_id_pk} value={f.savings_funds_id_pk}>{f.fund_name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <FundSelect
+                id="recurring-fund"
+                funds={funds}
+                value={form.savings_fund_id_fk}
+                placeholder={t('pages.transactions.selectFund')}
+                allowNone
+                allowNew
+                onValueChange={v => setForm(f => ({ ...f, savings_fund_id_fk: v }))}
+              />
             </Field>
 
             {/* Notes */}
