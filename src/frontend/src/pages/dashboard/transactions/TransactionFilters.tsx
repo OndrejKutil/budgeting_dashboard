@@ -11,6 +11,7 @@ import { MultiSelect, type MultiSelectGroup } from '@/components/MultiSelect';
 import { accountLabel, useAccountSections } from '@/hooks/use-account-sections';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useUser } from '@/contexts/user-context';
+import { TagManager } from '@/components/pickers/TagManager';
 import type { Account, Category, Merchant, SavingsFund, Tag } from '@/lib/api/types';
 import { cn } from '@/lib/utils';
 import {
@@ -348,6 +349,16 @@ export function TransactionFilters(props: TransactionFiltersProps) {
             ariaLabel={t('pages.transactions.tags')}
             groups={tagOptionGroups}
             selected={parseFilter(tagFilter)}
+            manage={{
+              label: t('pages.transactions.manageTags'),
+              render: back => (
+                <TagManager
+                  tags={[...tags].sort((a, b) => a.tag_name.localeCompare(b.tag_name))}
+                  onBack={back}
+                  onDeleted={id => setTagFilter(serializeFilter(parseFilter(tagFilter).filter(v => v !== String(id))))}
+                />
+              ),
+            }}
             onChange={values => setTagFilter(serializeFilter(values))}
             allLabel={t('pages.transactions.allTags')}
           />

@@ -1,58 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Command as CommandPrimitive } from 'cmdk';
 import { Check, Plus, X } from 'lucide-react';
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
-import { cn } from '@/lib/utils';
-import { notify } from '@/lib/notify';
+
+import { Panel, PanelAction, PanelList, pickedClass, rowClass } from '@/components/pickers/parts';
+import { TagManager } from '@/components/pickers/TagManager';
+import { Button } from '@/components/ui/button';
+import { Picker } from '@/components/ui/picker';
+import { useUser } from '@/contexts/user-context';
 import { tagsApi } from '@/lib/api/endpoints';
 import type { Tag } from '@/lib/api/types';
-import { useUser } from '@/contexts/user-context';
+import { notify } from '@/lib/notify';
+import { isTouchScreen } from '@/lib/touch';
+import { cn } from '@/lib/utils';
 
-/**
- * How much of the layout viewport the on-screen keyboard (or pinch zoom) currently hides, from the
- * top and from the bottom. iOS doesn't shrink the layout viewport for the keyboard -- only the
- * visual viewport -- so without this the popover is placed as if the keyboard weren't there and
- * ends up underneath it. Both are 0 on desktop.
- */
-function useHiddenViewportInsets(active: boolean) {
-  const [insets, setInsets] = useState({ top: 0, bottom: 0 });
-
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!active || !vv) return;
-
-    const update = () => {
-      const top = Math.max(0, Math.round(vv.offsetTop));
-      const bottom = Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height));
-      setInsets((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
-    };
-
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
-    };
-  }, [active]);
-
-  return insets;
-}
-
-/** Keeps focus (and so the on-screen keyboard) on the search input when a suggestion is tapped. */
+/** Keeps focus (and so the on-screen keyboard) on the search input when a row is tapped. */
 const keepInputFocus = (e: MouseEvent) => e.preventDefault();
-
-/** Touch screens get taller suggestion rows; desktop (fine pointer) keeps the compact ones. */
-const itemClass = '[@media(pointer:coarse)]:py-2.5';
+const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
 
 interface TagMultiSelectProps {
   id?: string;
@@ -92,27 +57,9 @@ export function TagMultiSelect({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const insets = useHiddenViewportInsets(open);
-
-  // The popover is positioned against the field, clamped to the part of the screen the keyboard
-  // doesn't cover. On a phone the tag field is near the bottom of the sheet, so once the keyboard
-  // is up the field itself is under it; anchoring to the keyboard's top edge keeps the search
-  // input and suggestions visible right above it. Without a keyboard this is the field's own rect.
-  const anchorRef = useRef({
-    get contextElement() {
-      return fieldRef.current ?? undefined;
-    },
-    getBoundingClientRect() {
-      const rect = fieldRef.current?.getBoundingClientRect() ?? new DOMRect();
-      const vv = window.visualViewport;
-      if (!vv) return rect;
-      const visibleBottom = vv.offsetTop + vv.height;
-      const top = Math.min(rect.top, visibleBottom);
-      const bottom = Math.min(rect.bottom, visibleBottom);
-      return new DOMRect(rect.left, top, rect.width, bottom - top);
-    },
-  });
+  const [managing, setManaging] = useState(false);
+  /** Set on the way back from managing, so the search takes the focus again. */
+  const [returned, setReturned] = useState(false);
 
   const tagMap = useMemo(() => {
     const map: Record<number, Tag> = {};
@@ -179,16 +126,35 @@ export function TagMultiSelect({
   const handleKeyDown = (e: KeyboardEvent) => {
     // The return key on a phone keyboard with nothing typed means "done", not "toggle whichever
     // tag happens to be highlighted". Desktop keeps cmdk's Enter-selects-highlighted behaviour.
-    if (
-      e.key === 'Enter' &&
-      !query &&
-      !e.nativeEvent.isComposing &&
-      window.matchMedia('(pointer: coarse)').matches
-    ) {
+    if (e.key === 'Enter' && !query && !e.nativeEvent.isComposing && isTouchScreen()) {
       e.preventDefault();
       setOpen(false);
     }
   };
+
+  const needle = fold(query);
+  const shownTags = sortedTags.filter((tag) => fold(tag.tag_name).includes(needle));
+  const shownPending = pendingNames.filter((name) => fold(name).includes(needle));
+  // Tags can't be managed while new ones are still only names: a deleted one could stay picked
+  // on another row of the batch.
+  const canManage = !onPendingNamesChange;
+
+  const row = (key: string, name: string, ticked: boolean, onSelect: () => void) => (
+    <CommandPrimitive.Item
+      key={key}
+      value={key}
+      aria-checked={ticked}
+      onMouseDown={keepInputFocus}
+      onSelect={() => {
+        onSelect();
+        setSearch('');
+      }}
+      className={cn(rowClass, 'min-h-12 px-3', ticked && pickedClass)}
+    >
+      <span className="min-w-0 flex-1 break-words leading-snug">{name}</span>
+      <Check className={cn('h-4 w-4 shrink-0 text-primary', !ticked && 'opacity-0')} aria-hidden="true" />
+    </CommandPrimitive.Item>
+  );
 
   // Selected tags are chips *next to* the combobox button, not children of it: a remove
   // button nested inside another button is invalid HTML and unreachable by keyboard.
@@ -200,54 +166,55 @@ export function TagMultiSelect({
     "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2 [@media(pointer:coarse)]:after:content-['']",
   );
 
+  const change = (next: boolean) => {
+    setOpen(next);
+    setSearch('');
+    setManaging(false);
+    setReturned(false);
+  };
+
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setSearch('');
-      }}
+    <div
+      className={cn(
+        'flex min-h-[42px] flex-wrap items-center gap-1.5 border-b border-foreground/50 py-1 transition-colors hover:border-foreground/70 dark:border-foreground/40 focus-within:border-primary focus-within:shadow-[0_1px_0_0_hsl(var(--primary))]',
+        className,
+      )}
     >
-      <PopoverAnchor virtualRef={anchorRef} />
-      <div
-        ref={fieldRef}
-        className={cn(
-          'flex min-h-[42px] flex-wrap items-center gap-1.5 border-b border-foreground/50 py-1 transition-colors hover:border-foreground/70 dark:border-foreground/40 focus-within:border-primary focus-within:shadow-[0_1px_0_0_hsl(var(--primary))]',
-          className,
-        )}
-      >
-        {selectedTags.map((tag) => (
-          <span key={tag.tags_id_pk} className={chipClass}>
-            <span className="truncate">{tag.tag_name}</span>
-            <button
-              type="button"
-              aria-label={t('pages.transactions.removeTag', { name: tag.tag_name })}
-              className={removeClass}
-              onClick={() => onChange(value.filter((v) => v !== tag.tags_id_pk))}
-            >
-              <X aria-hidden="true" className="h-3 w-3" />
-            </button>
-          </span>
-        ))}
-        {pendingNames.map((name) => (
-          <span key={`pending-${name}`} className={cn(chipClass, 'border border-dashed border-primary/60 bg-transparent')}>
-            <span className="truncate">{name}</span>
-            {pendingLabel && <span className="text-[10px] text-primary">{pendingLabel}</span>}
-            <button
-              type="button"
-              aria-label={t('pages.transactions.removeTag', { name })}
-              className={removeClass}
-              onClick={() => onPendingNamesChange?.(pendingNames.filter((p) => p !== name))}
-            >
-              <X aria-hidden="true" className="h-3 w-3" />
-            </button>
-          </span>
-        ))}
-        <PopoverTrigger asChild>
+      {selectedTags.map((tag) => (
+        <span key={tag.tags_id_pk} className={chipClass}>
+          <span className="truncate">{tag.tag_name}</span>
+          <button
+            type="button"
+            aria-label={t('pages.transactions.removeTag', { name: tag.tag_name })}
+            className={removeClass}
+            onClick={() => onChange(value.filter((v) => v !== tag.tags_id_pk))}
+          >
+            <X aria-hidden="true" className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+      {pendingNames.map((name) => (
+        <span key={`pending-${name}`} className={cn(chipClass, 'border border-dashed border-primary/60 bg-transparent')}>
+          <span className="truncate">{name}</span>
+          {pendingLabel && <span className="text-[10px] text-primary">{pendingLabel}</span>}
+          <button
+            type="button"
+            aria-label={t('pages.transactions.removeTag', { name })}
+            className={removeClass}
+            onClick={() => onPendingNamesChange?.(pendingNames.filter((p) => p !== name))}
+          >
+            <X aria-hidden="true" className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+      <Picker
+        open={open}
+        onOpenChange={change}
+        title={t('pages.transactions.tags')}
+        trigger={
           <button
             id={id}
             type="button"
-            role="combobox"
             className="flex h-8 min-w-[6rem] flex-1 items-center gap-1 rounded-sm text-left text-base text-muted-foreground transition-colors hover:text-foreground dark:text-muted-foreground/80 focus-visible:outline-none md:text-[15px]"
           >
             {hasSelection ? (
@@ -259,72 +226,58 @@ export function TagMultiSelect({
               <span>{placeholder ?? t('pages.transactions.addTags')}</span>
             )}
           </button>
-        </PopoverTrigger>
-      </div>
-      <PopoverContent
-        className="group w-[min(24rem,calc(100vw-2rem))] p-0"
-        align="start"
-        collisionPadding={{ top: insets.top, bottom: insets.bottom }}
-        // Portalled outside the dialog, whose scroll lock would otherwise swallow wheel and touch
-        // scrolling of the suggestion list.
-        onWheel={(e) => e.stopPropagation()}
-        onTouchMove={(e) => e.stopPropagation()}
+        }
       >
-        {/* When the popover opens above the field on a touch screen, the input goes at its bottom,
-            next to the field and the keyboard, so it doesn't jump around as the list filters. */}
-        <Command
-          onKeyDown={handleKeyDown}
-          className="[@media(pointer:coarse)]:group-data-[side=top]:flex-col-reverse [@media(pointer:coarse)]:group-data-[side=top]:[&_[cmdk-input-wrapper]]:border-b-0 [@media(pointer:coarse)]:group-data-[side=top]:[&_[cmdk-input-wrapper]]:border-t"
-        >
-          <CommandInput
-            placeholder={t('pages.transactions.searchOrCreateTag')}
-            value={search}
-            onValueChange={setSearch}
-            autoCapitalize="none"
-            className="text-base md:text-sm"
+        {managing ? (
+          <TagManager
+            tags={sortedTags}
+            onBack={() => {
+              setManaging(false);
+              setReturned(true);
+            }}
+            onDeleted={(tagId) => onChange(value.filter((v) => v !== tagId))}
           />
-          <CommandList className="max-h-[min(18.75rem,calc(var(--radix-popover-content-available-height)-2.875rem))] overscroll-contain">
-            {!canCreate && <CommandEmpty>{t('pages.transactions.noTagsFound')}</CommandEmpty>}
-            <CommandGroup>
-              {sortedTags.map((tag) => (
-                <CommandItem
-                  key={tag.tags_id_pk}
-                  value={tag.tag_name}
-                  className={itemClass}
-                  onMouseDown={keepInputFocus}
-                  onSelect={() => {
-                    toggle(tag.tags_id_pk);
-                    setSearch('');
-                  }}
-                >
-                  <Check
-                    className={cn('mr-2 h-4 w-4', value.includes(tag.tags_id_pk) ? 'opacity-100' : 'opacity-0')}
-                  />
-                  {tag.tag_name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {/* Always rendered after the matches (forceMount skips cmdk's filtering), so Enter still
-                picks the best existing match first and creates the tag when nothing matches. */}
+        ) : (
+          <Panel
+            label={t('pages.transactions.tags')}
+            search={{ value: search, onChange: setSearch, placeholder: t('pages.transactions.searchOrCreateTag') }}
+            refocus={returned}
+            onKeyDown={handleKeyDown}
+          >
+            <PanelList className="h-[18rem] shrink">
+              {shownTags.length === 0 && shownPending.length === 0 && (
+                <p className="px-3 py-3 text-sm text-muted-foreground">
+                  {t(query ? 'pages.transactions.pickerNothing' : 'pages.transactions.noTagsYet')}
+                </p>
+              )}
+              {shownTags.map((tag) =>
+                row(String(tag.tags_id_pk), tag.tag_name, value.includes(tag.tags_id_pk), () => toggle(tag.tags_id_pk)),
+              )}
+              {shownPending.map((name) =>
+                row(`pending-${name}`, name, true, () => onPendingNamesChange?.(pendingNames.filter((p) => p !== name))),
+              )}
+            </PanelList>
             {canCreate && (
-              <CommandGroup forceMount>
-                <CommandItem
-                  forceMount
-                  value={`create-tag:${query}`}
-                  className={itemClass}
-                  onMouseDown={keepInputFocus}
-                  onSelect={() => createTag(query)}
-                >
-                  <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
-                  <span className="truncate">
-                    {t('pages.transactions.createTag')} "<span className="font-medium">{query}</span>"
-                  </span>
-                </CommandItem>
-              </CommandGroup>
+              <PanelAction value="create-tag" icon={<Plus className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />} onSelect={() => createTag(query)}>
+                {t('pages.transactions.pickerCreateNamed', { name: query })}
+              </PanelAction>
             )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border pt-2">
+              {canManage ? (
+                <PanelAction value="manage-tags" onSelect={() => setManaging(true)}>
+                  {t('pages.transactions.manageTags')}
+                </PanelAction>
+              ) : (
+                <span />
+              )}
+              {/* Enter is the list's key; keep it off the list so it presses this button. */}
+              <Button type="button" onClick={() => change(false)} onKeyDown={(e) => e.stopPropagation()} className="h-11 rounded-full px-6">
+                {t('pages.transactions.pickerDone')}
+              </Button>
+            </div>
+          </Panel>
+        )}
+      </Picker>
+    </div>
   );
 }

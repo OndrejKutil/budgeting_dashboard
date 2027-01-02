@@ -81,6 +81,8 @@ export interface ProfileData {
 export interface Tag {
     tags_id_pk: number;
     tag_name: string;
+    /** Only the tag list fills it. */
+    transaction_count?: number | null;
 }
 
 /** What one person owes the user for one transaction. */

@@ -4,12 +4,12 @@
  * sibling; both open through `Picker`.
  */
 
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode, type KeyboardEvent, type Ref } from 'react';
 import { Command as CommandPrimitive } from 'cmdk';
 import { ChevronDown, Search } from 'lucide-react';
 
 import { fieldLine } from '@/components/ui/field-line';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { isTouchScreen } from '@/lib/touch';
 import { cn } from '@/lib/utils';
 
 interface FieldTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -48,12 +48,16 @@ interface PanelProps {
   start?: string;
   /** Present when the list can be searched. */
   search?: { value: string; onChange: (value: string) => void; placeholder: string };
+  /** Take the focus when shown again inside an already open picker (not on touch screens). */
+  refocus?: boolean;
+  onKeyDown?: (event: KeyboardEvent) => void;
 }
 
-export function Panel({ label, children, start, search }: PanelProps) {
-  const isMobile = useIsMobile();
-  // `data-cell` is what Picker focuses on opening. A phone gets the panel, not the search, so the
-  // keyboard doesn't cover the choices before you ask for it.
+export function Panel({ label, children, start, search, refocus, onKeyDown }: PanelProps) {
+  // `data-cell` is what Picker focuses on opening. A touch screen gets the panel, not the search, so
+  // the keyboard doesn't cover the choices before you ask for it. Not `useIsMobile`: it is still
+  // false on the first render, which is when the focus is given.
+  const touch = isTouchScreen();
   const focusHere = { 'data-cell': '', tabIndex: 0 } as const;
 
   return (
@@ -62,7 +66,8 @@ export function Panel({ label, children, start, search }: PanelProps) {
       shouldFilter={false}
       loop
       defaultValue={start}
-      {...(!search || isMobile ? focusHere : {})}
+      onKeyDown={onKeyDown}
+      {...(!search || touch ? focusHere : {})}
       // The panel is outside the dialog it belongs to, whose scroll lock would swallow scrolling.
       onWheel={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
@@ -76,7 +81,8 @@ export function Panel({ label, children, start, search }: PanelProps) {
             onValueChange={search.onChange}
             placeholder={search.placeholder}
             className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground md:text-sm"
-            {...(isMobile ? {} : focusHere)}
+            {...(touch ? {} : focusHere)}
+            autoFocus={refocus && !touch}
           />
         </label>
       )}
@@ -98,12 +104,28 @@ export const rowClass =
 export const pickedClass = 'bg-primary/[0.12] data-[selected=true]:bg-primary/[0.18]';
 
 /** "New account" and friends, reached with the arrows like any row. */
-export function PanelAction({ icon, children, onSelect }: { icon: ReactNode; children: ReactNode; onSelect: () => void }) {
+export function PanelAction({
+  icon,
+  children,
+  onSelect,
+  value = 'panel-action',
+  className,
+}: {
+  icon?: ReactNode;
+  children: ReactNode;
+  onSelect: () => void;
+  /** Distinct per action when a panel has two. */
+  value?: string;
+  className?: string;
+}) {
   return (
     <CommandPrimitive.Item
-      value="panel-action"
+      value={value}
       onSelect={onSelect}
-      className="flex min-h-11 shrink-0 cursor-pointer select-none items-center gap-2.5 rounded-2xl px-2 text-[0.9375rem] text-primary data-[selected=true]:bg-foreground/[0.08]"
+      className={cn(
+        'flex min-h-11 shrink-0 cursor-pointer select-none items-center gap-2.5 rounded-2xl px-2 text-[0.9375rem] text-primary data-[selected=true]:bg-foreground/[0.08]',
+        className,
+      )}
     >
       {icon}
       <span className="min-w-0 truncate">{children}</span>

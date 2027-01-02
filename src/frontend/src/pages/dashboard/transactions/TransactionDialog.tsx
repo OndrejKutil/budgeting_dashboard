@@ -73,7 +73,6 @@ interface TransactionDialogProps {
   accountMap: Record<string, Account>;
   funds: SavingsFund[];
   tags: Tag[];
-  onManageTags: () => void;
   /** Whether others can owe a part of what is being entered. */
   canShare: boolean;
   sharedParts: SharedPartDraft[] | null;
@@ -111,7 +110,6 @@ export function TransactionDialog({
   accountMap,
   funds,
   tags,
-  onManageTags,
   canShare,
   sharedParts,
   setSharedParts,
@@ -624,17 +622,6 @@ export function TransactionDialog({
               <Field
                 htmlFor="tags"
                 label={t('pages.transactions.tags')}
-                labelAction={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={onManageTags}
-                  >
-                    {t('pages.transactions.manageTags')}
-                  </Button>
-                }
               >
                 <TagMultiSelect
                   id="tags"

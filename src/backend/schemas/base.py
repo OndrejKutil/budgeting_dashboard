@@ -14,6 +14,7 @@ class TagData(BaseModel):
     """Schema for a transaction tag"""
     tags_id_pk: int = Field(..., description="Tag ID")
     tag_name: str = Field(..., description="Tag name")
+    transaction_count: int | None = Field(None, description="Transactions carrying the tag; only GET /tags fills it")
 
 
 class SharedPart(BaseModel):

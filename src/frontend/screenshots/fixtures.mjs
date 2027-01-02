@@ -60,7 +60,7 @@ const FUNDS_DEF = [
 
 const TAGS = [
   [1, 'work'], [2, 'travel'], [3, 'gift'], [4, 'kids'],
-].map(([id, name]) => ({ tags_id_pk: id, tag_name: name }));
+].map(([id, name]) => ({ tags_id_pk: id, tag_name: name, transaction_count: 3 * id }));
 
 const NOTES = {
   5: ['Albert', 'Lidl', 'Billa', 'Farmers market', 'Tesco'],

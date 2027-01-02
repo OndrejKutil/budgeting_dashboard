@@ -29,7 +29,6 @@ import { draftsFrom, partsPayload, partsProblem, type SharedPartDraft } from './
 import { TransactionDialog } from './transactions/TransactionDialog';
 import { useOneOff } from './transactions/use-one-off';
 import { usePayback } from './transactions/use-payback';
-import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
   DESCRIPTION_INDEX_KEY,
   storePageSize,
@@ -98,7 +97,6 @@ export default function TransactionsPage() {
   const debouncedMin = useDebounce(minAmount, 500);
   const debouncedMax = useDebounce(maxAmount, 500);
 
-  const [isManageTagsOpen, setIsManageTagsOpen] = useState(false);
 
   const clearFilters = () => {
     forgetTransactionFilters();
@@ -913,7 +911,6 @@ export default function TransactionsPage() {
         accountMap={accountMap}
         funds={funds}
         tags={tags}
-        onManageTags={() => setIsManageTagsOpen(true)}
         canShare={canShare}
         sharedParts={sharedParts}
         setSharedParts={setSharedParts}
@@ -923,12 +920,6 @@ export default function TransactionsPage() {
         oneOff={oneOff}
       />
 
-      <ManageTagsDialog
-        open={isManageTagsOpen}
-        onOpenChange={setIsManageTagsOpen}
-        tags={tags}
-        onTagDeleted={tagId => setFormData(prev => ({ ...prev, tags: prev.tags.filter(id => id !== tagId) }))}
-      />
 
     </div>
   );

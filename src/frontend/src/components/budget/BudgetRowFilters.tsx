@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, PiggyBank, Plus, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { focusPanelOnTouch } from '@/lib/touch';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
 import { useUser } from '@/contexts/user-context';
 import { cn } from '@/lib/utils';
@@ -98,7 +99,7 @@ export function BudgetRowFilters({ group, categoryIds, tagIds, fundIds, categori
                     </button>
                 </PopoverTrigger>
             </div>
-            <PopoverContent className="w-64 p-0" align="start">
+            <PopoverContent className="w-64 p-0" align="start" onOpenAutoFocus={focusPanelOnTouch}>
                 <Command>
                     <CommandInput placeholder={t('pages.budgetMaker.searchFilters')} />
                     <CommandList>
