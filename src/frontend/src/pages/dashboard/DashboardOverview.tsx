@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { forgetTransactionFilters, transactionTitle, transactionsUrl } from '@/pages/dashboard/transactions/helpers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -18,7 +18,9 @@ import { SeriesLineChart } from '@/components/data/SeriesLineChart';
 import { usePrivacyMode } from '@/contexts/privacy-context';
 import { useUser } from '@/contexts/user-context';
 import { accountsApi, analyticsApi, categoriesApi, summaryApi, transactionsApi } from '@/lib/api/endpoints';
-import type { SummaryData } from '@/lib/api/types';
+import type { SummaryData, Transaction } from '@/lib/api/types';
+import { TRANSACTIONS_PATH } from '@/components/layout/nav-config';
+import type { OpenEditState } from '@/hooks/use-recurring-notifications';
 import { formatMoney, formatMoneyParts, formatMoneyWhole } from '@/lib/currency';
 import { useAvailableYears } from '@/hooks/use-available-years';
 import { useOpenAddTransaction } from '@/hooks/use-add-transaction';
@@ -94,6 +96,11 @@ export default function DashboardOverview() {
   const { isPrivacyMode } = usePrivacyMode();
   const queryClient = useQueryClient();
   const openAddTransaction = useOpenAddTransaction();
+  const navigate = useNavigate();
+  const openTransaction = (transaction: Transaction) => {
+    const state: OpenEditState = { editTransaction: transaction };
+    navigate(TRANSACTIONS_PATH, { state });
+  };
   const { month, year, setPeriod } = useUrlPeriod();
   const years = useAvailableYears({ include: year });
 
@@ -475,6 +482,7 @@ export default function DashboardOverview() {
                 return (
                   <RowListItem
                     key={transaction.id_pk}
+                    onSelect={() => openTransaction(transaction)}
                     className={index >= LATEST_COUNT_COMPACT ? 'max-lg:hidden' : undefined}
                     primary={title || category || date}
                     secondary={

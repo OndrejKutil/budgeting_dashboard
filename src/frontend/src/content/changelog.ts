@@ -35,6 +35,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '3.12.2',
+    date: '2027-01-02',
+    title: 'Quicker to add and find',
+    changes: [
+      { kind: 'improved', text: 'A new transaction takes its sign from the category: spending, saving and investing start as minus, income as plus. The ± button still flips it.' },
+      { kind: 'improved', text: 'The add form opens with the cursor in the amount.' },
+      { kind: 'improved', text: 'Searching transactions looks through all years, and the year filter has an “All years” choice.' },
+      { kind: 'improved', text: 'Press a transaction on Overview to open it, or an account to see its transactions.' },
+    ],
+  },
+  {
     version: '3.12.1',
     date: '2026-12-30',
     title: 'How it works, explained with pictures',
