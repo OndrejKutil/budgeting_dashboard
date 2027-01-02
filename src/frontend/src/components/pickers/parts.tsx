@@ -9,7 +9,7 @@ import { Command as CommandPrimitive } from 'cmdk';
 import { ChevronDown, Search } from 'lucide-react';
 
 import { fieldLine } from '@/components/ui/field-line';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { isTouchScreen } from '@/lib/touch';
 import { cn } from '@/lib/utils';
 
 interface FieldTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -51,9 +51,10 @@ interface PanelProps {
 }
 
 export function Panel({ label, children, start, search }: PanelProps) {
-  const isMobile = useIsMobile();
-  // `data-cell` is what Picker focuses on opening. A phone gets the panel, not the search, so the
-  // keyboard doesn't cover the choices before you ask for it.
+  // `data-cell` is what Picker focuses on opening. A touch screen gets the panel, not the search, so
+  // the keyboard doesn't cover the choices before you ask for it. Not `useIsMobile`: it is still
+  // false on the first render, which is when the focus is given.
+  const touch = isTouchScreen();
   const focusHere = { 'data-cell': '', tabIndex: 0 } as const;
 
   return (
@@ -62,7 +63,7 @@ export function Panel({ label, children, start, search }: PanelProps) {
       shouldFilter={false}
       loop
       defaultValue={start}
-      {...(!search || isMobile ? focusHere : {})}
+      {...(!search || touch ? focusHere : {})}
       // The panel is outside the dialog it belongs to, whose scroll lock would swallow scrolling.
       onWheel={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
@@ -76,7 +77,7 @@ export function Panel({ label, children, start, search }: PanelProps) {
             onValueChange={search.onChange}
             placeholder={search.placeholder}
             className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground md:text-sm"
-            {...(isMobile ? {} : focusHere)}
+            {...(touch ? {} : focusHere)}
           />
         </label>
       )}

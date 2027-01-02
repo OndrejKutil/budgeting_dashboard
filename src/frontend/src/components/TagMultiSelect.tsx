@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Plus, X } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { focusPanelOnTouch } from '@/lib/touch';
 import {
   Command,
   CommandEmpty,
@@ -264,6 +265,7 @@ export function TagMultiSelect({
       <PopoverContent
         className="group w-[min(24rem,calc(100vw-2rem))] p-0"
         align="start"
+        onOpenAutoFocus={focusPanelOnTouch}
         collisionPadding={{ top: insets.top, bottom: insets.bottom }}
         // Portalled outside the dialog, whose scroll lock would otherwise swallow wheel and touch
         // scrolling of the suggestion list.
