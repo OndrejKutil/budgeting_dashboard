@@ -6,18 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FormAlert } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AccountSelect } from '@/components/AccountSelect';
 import { DatePicker } from '@/components/DatePicker';
+import { CategorySelect } from '@/components/pickers/CategorySelect';
+import { FundSelect } from '@/components/pickers/FundSelect';
 import { TagMultiSelect } from '@/components/TagMultiSelect';
 import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
@@ -25,6 +18,7 @@ import type { Account, Category, PaybackSuggestion, SavingsFund, Tag, Transactio
 import { transactionsApi } from '@/lib/api/endpoints/transactions';
 import { shift } from '@/lib/calendar';
 import { formatMoneyShort } from '@/lib/currency';
+import { categoryIsNegative, choosesSign, withSign } from '@/lib/amount-sign';
 import { toLocalDateString } from '@/lib/dates';
 import { suggestFor } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
@@ -33,8 +27,6 @@ import { OneOffSection } from './OneOffSection';
 import { PayFromFund } from './PayFromFund';
 import type { OneOffMarking } from './use-one-off';
 import {
-  CATEGORY_TYPE_LABEL_KEY,
-  CATEGORY_TYPE_ORDER,
   DECIMAL_INPUT_PATTERN,
   DESCRIPTION_INDEX_KEY,
   currencySymbol,
@@ -144,9 +136,21 @@ export function TransactionDialog({
   // What the suggestion put in each field. A field is only (re)filled while it is empty or still
   // holds the suggestion's own value -- anything you chose yourself is never overwritten.
   const [filled, setFilled] = useState<{ category?: string; account?: string; from?: string }>({});
+  // A new entry takes its sign from the category until you choose one yourself. An edited or copied
+  // row already has the sign you gave it.
+  const signChosen = useRef(false);
+  const amountRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (open) setFilled({});
+    if (!open) return;
+    setFilled({});
+    signChosen.current = false;
   }, [open]);
+  const followsCategory = !selectedTransaction && !isCopy && mode === 'standard';
+  const signedFor = (value: string, categoryId: string) => {
+    if (!followsCategory || signChosen.current) return value;
+    const type = categories.find((c) => c.categories_id_pk.toString() === categoryId)?.type;
+    return withSign(value, categoryIsNegative(type));
+  };
 
   // The merchant suggests the category and account; a withdrawal has no merchant, so its note does.
   const applyDescription = (field: 'merchant' | 'notes', text: string) => {
@@ -174,6 +178,8 @@ export function TransactionDialog({
     } else if (prev.account_id_fk && prev.account_id_fk === filled.account) {
       next.account_id_fk = '';
     }
+
+    if (nextFilled.category) next.amount = signedFor(next.amount, nextFilled.category);
 
     if (suggestion && (nextFilled.category || nextFilled.account)) {
       nextFilled.from = suggestion.entry.text;
@@ -262,6 +268,13 @@ export function TransactionDialog({
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent
         className="sm:max-w-[28.75rem]"
+        onOpenAutoFocus={event => {
+          // A new entry starts at the amount. Editing keeps the dialog's own focus, so a phone
+          // doesn't throw the keyboard over the row you came to look at.
+          if (selectedTransaction) return;
+          event.preventDefault();
+          amountRef.current?.focus();
+        }}
         onEscapeKeyDown={event => {
           // Escape with the description list open closes the list, not the dialog.
           if (document.activeElement?.getAttribute('aria-expanded') === 'true') event.preventDefault();
@@ -348,7 +361,10 @@ export function TransactionDialog({
                       size="icon"
                       aria-label={amountSignActionLabel}
                       aria-pressed={isAmountNegative}
-                      onClick={() => setFormData(prev => ({ ...prev, amount: toggleAmountSign(prev.amount) }))}
+                      onClick={() => {
+                        signChosen.current = true;
+                        setFormData(prev => ({ ...prev, amount: toggleAmountSign(prev.amount) }));
+                      }}
                       className={cn(
                         'h-10 w-10 shrink-0 text-lg font-medium tabular-nums',
                         isAmountNegative && 'border-destructive/60 text-destructive hover:text-destructive',
@@ -362,6 +378,7 @@ export function TransactionDialog({
                   </TooltipContent>
                 </Tooltip>
                 <Input
+                  ref={amountRef}
                   id="amount"
                   type="text"
                   inputMode="decimal"
@@ -371,7 +388,9 @@ export function TransactionDialog({
                   placeholder={formatNumber(0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   value={formData.amount}
                   onChange={e => {
-                    setFormData(prev => ({ ...prev, amount: e.target.value }));
+                    const typed = e.target.value;
+                    if (choosesSign(formData.amount, typed)) signChosen.current = true;
+                    setFormData(prev => ({ ...prev, amount: signedFor(typed, prev.category_id_fk) }));
                     // Another purchase amount means another suggested withdrawal.
                     setFundPayment(prev => ({ ...prev, amount: null }));
                     clearError('amount');
@@ -528,45 +547,18 @@ export function TransactionDialog({
                   ? t('pages.transactions.suggestedFrom', { merchant: filled.from })
                   : undefined}
               >
-                <Select
+                <CategorySelect
+                  id="category"
+                  categories={categories}
                   value={formData.category_id_fk}
+                  placeholder={t('pages.transactions.selectCategory')}
                   onValueChange={value => {
-                    setFormData(prev => ({ ...prev, category_id_fk: value }));
+                    setFormData(prev => ({ ...prev, category_id_fk: value, amount: signedFor(prev.amount, value) }));
                     setFilled(prev => ({ ...prev, category: undefined }));
                     clearError('category');
                   }}
-                >
-                  <SelectTrigger id="category" {...fieldAria('category', errors.category)}>
-                    <SelectValue placeholder={t('pages.transactions.selectCategory')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CATEGORY_TYPE_ORDER
-                      .map(type => ({
-                        type,
-                        cats: categories
-                          .filter(c => c.is_active !== false && c.type === type)
-                          .sort((a, b) => a.category_name.localeCompare(b.category_name)),
-                      }))
-                      .filter(g => g.cats.length > 0)
-                      .map((g, i) => (
-                        <SelectGroup key={g.type}>
-                          <SelectLabel
-                            className={cn(
-                              'pb-1 pl-2 pr-2 text-xs font-normal text-muted-foreground',
-                              i > 0 && 'mt-1 border-t border-border pt-2',
-                            )}
-                          >
-                            {t(CATEGORY_TYPE_LABEL_KEY[g.type])}
-                          </SelectLabel>
-                          {g.cats.map(cat => (
-                            <SelectItem key={cat.categories_id_pk} value={cat.categories_id_pk.toString()}>
-                              {cat.category_name}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      ))}
-                  </SelectContent>
-                </Select>
+                  {...fieldAria('category', errors.category)}
+                />
               </Field>
             )}
 
@@ -577,25 +569,19 @@ export function TransactionDialog({
                 error={errors.fund}
                 hint={isWithdrawal ? undefined : t('pages.transactions.fundHelp')}
               >
-                <Select
-                  value={formData.savings_fund_id_fk || 'none'}
+                <FundSelect
+                  id="fund"
+                  funds={funds}
+                  value={formData.savings_fund_id_fk}
+                  placeholder={t('pages.transactions.selectFund')}
+                  allowNone={!isWithdrawal}
+                  allowNew={!isWithdrawal}
                   onValueChange={value => {
-                    setFormData(prev => ({ ...prev, savings_fund_id_fk: value === 'none' ? '' : value }));
+                    setFormData(prev => ({ ...prev, savings_fund_id_fk: value }));
                     clearError('fund');
                   }}
-                >
-                  <SelectTrigger id="fund" {...fieldAria('fund', errors.fund)}>
-                    <SelectValue placeholder={t('pages.transactions.selectFund')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t('common.none')}</SelectItem>
-                    {activeFunds.map(fund => (
-                      <SelectItem key={fund.savings_funds_id_pk} value={fund.savings_funds_id_pk}>
-                        {fund.fund_name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  {...fieldAria('fund', errors.fund)}
+                />
               </Field>
             )}
 

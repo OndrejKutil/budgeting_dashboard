@@ -1,27 +1,17 @@
 /**
- * A checkbox dropdown for filters that accept more than one value.
- *
- * Radix's Select is single-value by construction, so the filter bar's pickers are built
- * on DropdownMenu instead — but styled as a Select trigger, because visually they are
- * still one row of identical filter controls and swapping half of them for a different
- * shape would read as an inconsistency rather than a feature.
+ * The picker for filters that accept more than one value: a panel like the other pickers, with a
+ * search, ticks and a Clear at the bottom.
  *
  * Empty selection means "no filter", which is why the trigger says "All accounts" rather
  * than "0 selected": nothing picked is the unfiltered state, not an empty result.
  */
 
-import { ChevronDown } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Command as CommandPrimitive } from 'cmdk';
 
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Panel, PanelList, groupClass, rowClass } from '@/components/pickers/parts';
+import { Picker } from '@/components/ui/picker';
 import { useUser } from '@/contexts/user-context';
 import { fieldLine } from '@/components/ui/field-line';
 import { cn } from '@/lib/utils';
@@ -83,6 +73,8 @@ export function MultiSelect({
   ariaLabel,
 }: MultiSelectProps) {
   const { t } = useUser();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
 
   const options = groups.flatMap(group => group.options);
   const chosen = new Set(selected);
@@ -104,75 +96,114 @@ export function MultiSelect({
         ? (onlyPick ? (onlyPick.triggerLabel ?? onlyPick.label) : allLabel)
         : t('common.countSelected', { count: selected.length });
 
+  const needle = query.trim().toLocaleLowerCase();
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        id={id}
-        aria-label={ariaLabel ? `${ariaLabel}: ${triggerLabel}` : undefined}
-        className={cn(
-          variant === 'quiet' ? TRIGGER_QUIET : TRIGGER_FIELD,
-          variant === 'quiet' && selected.length > 0 && 'text-foreground',
-          className,
-        )}
-      >
-        {/* The quiet variant draws its amber underline as a border: text-decoration does not
-            reach into an inline-flex trigger, and a border is not clipped by `truncate`. */}
-        <span
-          className={cn(
-            'truncate',
-            variant === 'field' && selected.length === 0 && 'text-muted-foreground dark:text-muted-foreground/80',
-            // Mirrored space above the underline keeps the text centred on the chevron and the row.
-            variant === 'quiet' && 'max-w-[12rem] border-y-2 border-t-transparent py-[3px]',
-            variant === 'quiet' && (selected.length > 0 ? 'border-b-primary' : 'border-b-transparent'),
-          )}
-        >
-          {triggerLabel}
-        </span>
-        <ChevronDown className={cn('shrink-0 opacity-60', variant === 'quiet' ? 'h-3.5 w-3.5' : 'h-4 w-4')} aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="max-h-80 min-w-56 overflow-y-auto"
-      >
-        {quickActions?.map(action => (
-          <DropdownMenuItem key={action.key} onSelect={action.onSelect}>
-            {action.label}
-          </DropdownMenuItem>
-        ))}
-        {quickActions && quickActions.length > 0 && <DropdownMenuSeparator />}
-        <DropdownMenuItem
-          disabled={selected.length === 0}
-          onSelect={() => onChange([])}
-          className="text-muted-foreground"
-        >
-          {allLabel}
-        </DropdownMenuItem>
-        {groups.map(group => (
-          <div key={group.key}>
-            {group.label && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="px-2 py-1 text-xs text-muted-foreground">
-                  {group.label}
-                </DropdownMenuLabel>
-              </>
+    <Picker
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setQuery('');
+      }}
+      title={ariaLabel ?? allLabel}
+      trigger={
+          <button
+            type="button"
+            id={id}
+            aria-label={ariaLabel ? `${ariaLabel}: ${triggerLabel}` : undefined}
+            className={cn(
+              variant === 'quiet' ? TRIGGER_QUIET : TRIGGER_FIELD,
+              variant === 'quiet' && selected.length > 0 && 'text-foreground',
+              className,
             )}
-            {group.options.map(option => (
-              <DropdownMenuCheckboxItem
-                key={option.value}
-                checked={chosen.has(option.value)}
-                // Without this the menu closes on every tick, which defeats multi-select.
-                onSelect={event => event.preventDefault()}
-                onCheckedChange={() => toggle(option.value)}
-                className="gap-4 pr-3"
+          >
+            {/* The quiet variant draws its amber underline as a border: text-decoration does not
+                reach into an inline-flex trigger, and a border is not clipped by `truncate`. */}
+            <span
+              className={cn(
+                'truncate',
+                variant === 'field' && selected.length === 0 && 'text-muted-foreground dark:text-muted-foreground/80',
+                // Mirrored space above the underline keeps the text centred on the chevron and the row.
+                variant === 'quiet' && 'max-w-[12rem] border-y-2 border-t-transparent py-[3px]',
+                variant === 'quiet' && (selected.length > 0 ? 'border-b-primary' : 'border-b-transparent'),
+              )}
+            >
+              {triggerLabel}
+            </span>
+            <ChevronDown className={cn('shrink-0 opacity-60', variant === 'quiet' ? 'h-3.5 w-3.5' : 'h-4 w-4')} aria-hidden="true" />
+          </button>
+      }
+    >
+      <Panel
+        label={ariaLabel ?? allLabel}
+        search={options.length > 6 ? { value: query, onChange: setQuery, placeholder: t('pages.transactions.pickerSearch') } : undefined}
+      >
+        {!needle && quickActions && (
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {quickActions.map(action => (
+              <button
+                key={action.key}
+                type="button"
+                onClick={() => {
+                  action.onSelect();
+                  setOpen(false);
+                }}
+                className="min-h-10 rounded-full border border-border px-3.5 text-sm transition-colors hover:bg-foreground/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                {option.hint}
-              </DropdownMenuCheckboxItem>
+                {action.label}
+              </button>
             ))}
           </div>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        )}
+        <PanelList>
+          {groups.map(group => {
+            const shown = group.options.filter(option => `${option.label} ${group.label ?? ''}`.toLocaleLowerCase().includes(needle));
+            if (!shown.length) return null;
+            return (
+              <CommandPrimitive.Group key={group.key} heading={group.label} className={groupClass}>
+                {shown.map(option => {
+                  const ticked = chosen.has(option.value);
+                  return (
+                    <CommandPrimitive.Item
+                      key={option.value}
+                      value={option.value}
+                      // Stays open, so several can be ticked.
+                      onSelect={() => toggle(option.value)}
+                      aria-checked={ticked}
+                      className={cn(rowClass, 'min-h-11')}
+                    >
+                      <span
+                        className={cn(
+                          'grid h-[1.125rem] w-[1.125rem] shrink-0 place-items-center rounded-md border',
+                          ticked ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/35',
+                        )}
+                        aria-hidden="true"
+                      >
+                        {ticked && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                      {option.hint}
+                    </CommandPrimitive.Item>
+                  );
+                })}
+              </CommandPrimitive.Group>
+            );
+          })}
+        </PanelList>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-2 pt-1 text-sm">
+          <span className="text-muted-foreground">
+            {selected.length ? t('pages.transactions.pickerPicked', { count: selected.length }) : allLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            disabled={selected.length === 0}
+            className="min-h-11 rounded-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+          >
+            {t('pages.transactions.pickerClear')}
+          </button>
+        </div>
+      </Panel>
+    </Picker>
   );
 }

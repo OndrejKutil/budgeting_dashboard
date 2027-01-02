@@ -17,6 +17,7 @@ import { notify } from '@/lib/notify';
 import { useUser } from '@/contexts/user-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { canonicalMerchant } from '@/lib/merchant';
+import { toLocalDateString } from '@/lib/dates';
 import { invalidateTransactionData } from '@/lib/query-invalidation';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { TransactionFilters } from './transactions/TransactionFilters';
@@ -31,7 +32,8 @@ import { usePayback } from './transactions/use-payback';
 import { ManageTagsDialog } from './transactions/ManageTagsDialog';
 import {
   DESCRIPTION_INDEX_KEY,
-  ITEMS_PER_PAGE,
+  storePageSize,
+  storedPageSize,
   NO_FUND_PAYMENT,
   PartialTransferError,
   forgetTransactionFilters,
@@ -110,7 +112,13 @@ export default function TransactionsPage() {
   });
 
   // Derived state
-  const offset = (page - 1) * ITEMS_PER_PAGE;
+  const [pageSize, setPageSize] = useState(storedPageSize);
+  const offset = (page - 1) * pageSize;
+  const changePageSize = (size: number) => {
+    storePageSize(size);
+    setPageSize(size);
+    setPage(1);
+  };
 
   // Queries
   const { data: categories = [] } = useQuery({
@@ -154,7 +162,10 @@ export default function TransactionsPage() {
   const availableYears = useAvailableYears({ future: 1 });
   const years = useMemo(() => availableYears.map(String), [availableYears]);
 
-  const selectedMonths = parseMonths(monthFilter, yearFilter);
+  const currentYear = new Date().getFullYear().toString();
+  const selectedMonths = parseMonths(monthFilter, yearFilter === 'all' ? currentYear : yearFilter);
+  // A search looks through everything, unless you narrowed the dates yourself.
+  const allYears = yearFilter === 'all' || (Boolean(debouncedSearch) && yearFilter === currentYear);
 
   // Shared filter params (used by both the list query and the summary query).
   // The multi-value filters travel as the same comma-joined string they are stored as;
@@ -175,8 +186,8 @@ export default function TransactionsPage() {
     // single range expresses — so when any are picked they are the whole date filter and
     // the year bounds drop out. The Year select only scopes the unfiltered case.
     // An import usually spans more than the selected year, so it replaces the date filter too.
-    start_date: dayFilter || (selectedMonths.length || importBatchId ? undefined : `${yearFilter}-01-01`),
-    end_date: dayFilter || (selectedMonths.length || importBatchId ? undefined : `${yearFilter}-12-31`),
+    start_date: dayFilter || (selectedMonths.length || importBatchId || allYears ? undefined : `${yearFilter}-01-01`),
+    end_date: dayFilter || (selectedMonths.length || importBatchId || allYears ? undefined : `${yearFilter}-12-31`),
     months: selectedMonths.length && !importBatchId && !dayFilter ? selectedMonths.join(',') : undefined,
   };
 
@@ -205,6 +216,7 @@ export default function TransactionsPage() {
   } = useQuery({
     queryKey: ['transactions', {
       page,
+      pageSize,
       search: debouncedSearch,
       category: categoryFilter,
       account: accountFilter,
@@ -221,7 +233,7 @@ export default function TransactionsPage() {
       day: dayFilter,
     }],
     queryFn: () => transactionsApi.getAll({
-      limit: ITEMS_PER_PAGE,
+      limit: pageSize,
       offset,
       ...commonFilterParams,
     }),
@@ -234,7 +246,9 @@ export default function TransactionsPage() {
   const transactions = (transactionsData?.data || []).filter((transaction) => !deletedIds.has(transaction.id_pk));
   const rangeStart = transactions.length === 0 ? 0 : offset + 1;
   const rangeEnd = transactions.length === 0 ? 0 : offset + transactions.length;
-  const hasNextPage = transactions.length === ITEMS_PER_PAGE;
+  // The summary's count also knows when a full page is the last one.
+  const total = summaryData?.count;
+  const hasNextPage = total === undefined ? transactions.length === pageSize : offset + pageSize < total;
 
   // Day totals for the dates on this page, over ALL matching transactions on those dates -- a day
   // split across two pages still shows its whole total. The page's own filters already hold, so
@@ -261,16 +275,6 @@ export default function TransactionsPage() {
   };
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-
-  // The mobile dock's Add button and the global `N` shortcut navigate here with
-  // `{ openAdd: true }` location state; consume it once so a reload doesn't reopen the dialog.
-  useEffect(() => {
-    const state = location.state as OpenAddState | null;
-    if (!state?.openAdd) return;
-    setIsCreateModalOpen(true);
-    // Clear only the history state: navigating here would race useUrlState restoring saved filters.
-    window.history.replaceState({ ...(window.history.state as object | null), usr: null }, '');
-  }, [location]);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   // Set when the edit dialog was opened from an auto-post notification: saving the edit also
   // dismisses that notification (the user has reviewed it).
@@ -286,7 +290,7 @@ export default function TransactionsPage() {
   // Form state
   const [formData, setFormData] = useState<TransactionFormData>({
     amount: '',
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalDateString(new Date()),
     merchant: '',
     notes: '',
     category_id_fk: '',
@@ -295,6 +299,22 @@ export default function TransactionsPage() {
     tags: [],
     is_one_off: false,
   });
+
+  // Today is read when the form opens: the page may have been open since yesterday.
+  const openNew = () => {
+    setFormData(prev => ({ ...prev, date: toLocalDateString(new Date()) }));
+    setIsCreateModalOpen(true);
+  };
+
+  // The mobile dock's Add button and the global `N` shortcut navigate here with
+  // `{ openAdd: true }` location state; consume it once so a reload doesn't reopen the dialog.
+  useEffect(() => {
+    const state = location.state as OpenAddState | null;
+    if (!state?.openAdd) return;
+    openNew();
+    // Clear only the history state: navigating here would race useUrlState restoring saved filters.
+    window.history.replaceState({ ...(window.history.state as object | null), usr: null }, '');
+  }, [location]);
 
   const [fundPayment, setFundPayment] = useState<FundPayment>(NO_FUND_PAYMENT);
   // Who owes a part of the expense; null while that switch is off.
@@ -696,7 +716,7 @@ export default function TransactionsPage() {
     setSharedParts(null);
     setFormData({
       amount: '',
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateString(new Date()),
       merchant: '',
       notes: '',
       category_id_fk: '',
@@ -759,7 +779,7 @@ export default function TransactionsPage() {
           )}
           {/* The mobile dock carries Add below the desktop breakpoint. */}
           <Button
-            onClick={() => setIsCreateModalOpen(true)}
+            onClick={openNew}
             aria-keyshortcuts="n"
             className="hidden h-11 px-[1.125rem] lg:inline-flex"
           >
@@ -853,7 +873,10 @@ export default function TransactionsPage() {
         rangeStart={rangeStart}
         rangeEnd={rangeEnd}
         hasNextPage={hasNextPage}
-        onAdd={() => setIsCreateModalOpen(true)}
+        total={total}
+        pageSize={pageSize}
+        onPageSize={changePageSize}
+        onAdd={openNew}
         showImportLink={!anyFilterActive}
         onEdit={openEditModal}
         onCopy={openCopyModal}

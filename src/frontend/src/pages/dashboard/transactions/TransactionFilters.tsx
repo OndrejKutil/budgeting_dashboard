@@ -242,6 +242,7 @@ export function TransactionFilters(props: TransactionFiltersProps) {
         <Select value={yearFilter} onValueChange={setYearFilter} disabled={selectedMonths.length > 0}>
           <SelectTrigger id="filter-year"><SelectValue placeholder={t('common.year')} /></SelectTrigger>
           <SelectContent>
+            <SelectItem value="all">{t('pages.transactions.allYears')}</SelectItem>
             {years.map(y => <SelectItem key={y} value={y}>{y}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -309,7 +310,9 @@ export function TransactionFilters(props: TransactionFiltersProps) {
             selected={selectedMonths}
             onChange={values => setMonthFilter(serializeFilter(values))}
             allLabel={t('pages.transactions.allMonths')}
-            idleLabel={t('pages.transactions.allOfYear', { year: yearFilter })}
+            idleLabel={yearFilter === 'all' || (searchQuery && yearFilter === new Date().getFullYear().toString())
+              ? t('pages.transactions.allYears')
+              : t('pages.transactions.allOfYear', { year: yearFilter })}
             quickActions={datePresets}
           />
           <MultiSelect

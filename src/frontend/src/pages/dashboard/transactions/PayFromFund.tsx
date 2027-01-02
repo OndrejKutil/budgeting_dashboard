@@ -1,10 +1,10 @@
 import { AlertCircle, PiggyBank } from 'lucide-react';
 
 import { interpolate } from '@/components/data/interpolate';
+import { FundSelect } from '@/components/pickers/FundSelect';
 import { SensitiveValue } from '@/components/privacy/SensitiveValue';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUser } from '@/contexts/user-context';
 import { fieldAria, type FormErrors } from '@/hooks/use-form-errors';
 import type { Account, SavingsFund } from '@/lib/api/types';
@@ -61,22 +61,17 @@ export function PayFromFund({ payment, onChange, funds, purchase, account, error
     >
       <div className="flex items-start gap-5">
         <Field htmlFor="pay-fund" label={t('pages.transactions.fund')} error={errors.payFund} className="min-w-0 flex-[1.4]">
-          <Select
+          <FundSelect
+            id="pay-fund"
+            funds={funds}
             value={payment.fundId}
+            placeholder={t('pages.transactions.selectFund')}
             onValueChange={(fundId) => {
               onChange({ ...payment, fundId, amount: null });
               clearError('payFund', 'payAmount');
             }}
-          >
-            <SelectTrigger id="pay-fund" {...fieldAria('pay-fund', errors.payFund)}>
-              <SelectValue placeholder={t('pages.transactions.selectFund')} />
-            </SelectTrigger>
-            <SelectContent>
-              {funds.map((f) => (
-                <SelectItem key={f.savings_funds_id_pk} value={f.savings_funds_id_pk}>{f.fund_name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            {...fieldAria('pay-fund', errors.payFund)}
+          />
         </Field>
         <Field htmlFor="pay-amount" label={t('pages.transactions.withdraw')} className="min-w-0 flex-1">
           <div className="relative">

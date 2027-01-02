@@ -1,4 +1,5 @@
 import { MoreHorizontal, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -12,6 +13,7 @@ import type { Account } from '@/lib/api/types';
 import { formatMoney } from '@/lib/currency';
 import { isOptimistic } from '@/lib/optimistic';
 import { cn } from '@/lib/utils';
+import { forgetTransactionFilters, transactionsUrl } from '@/pages/dashboard/transactions/helpers';
 import { FlowText } from './FlowText';
 import { isFiniteNumber } from './helpers';
 import { MoneyFigure } from './MoneyFigure';
@@ -44,13 +46,24 @@ export function AccountRow({ account, typeLabel, onEdit, onDelete, onActivate }:
   return (
     <li
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 border-b border-border py-4',
+        'relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 border-b border-border py-4',
         'lg:grid-cols-[minmax(8rem,1fr)_minmax(0,6.25rem)_minmax(min-content,13.125rem)_minmax(min-content,14.375rem)_2rem] lg:gap-x-6 lg:pl-[1.375rem]',
         (inactive || pending) && 'opacity-60',
       )}
     >
       <div className="order-1 min-w-0">
-        <div className="truncate text-base">{account.account_name}</div>
+        <div className="truncate text-base">
+          {pending ? account.account_name : (
+            // Stretched over the row, so a press anywhere on it opens the account's transactions.
+            <Link
+              to={transactionsUrl({ account: account.accounts_id_pk, year: 'all' })}
+              onClick={forgetTransactionFilters}
+              className="after:absolute after:inset-0 hover:underline focus-visible:underline focus-visible:outline-none"
+            >
+              {account.account_name}
+            </Link>
+          )}
+        </div>
         <div className="truncate text-[0.8125rem] text-muted-foreground">
           {typeLabel}
           {inactive && ` · ${t('states.inactive')}`}
@@ -80,7 +93,7 @@ export function AccountRow({ account, typeLabel, onEdit, onDelete, onActivate }:
             size="icon"
             disabled={pending}
             aria-label={`${t('common.actions')}: ${account.account_name}`}
-            className="order-3 -mr-2 h-8 w-8 text-muted-foreground lg:order-5 lg:mr-0"
+            className="relative z-10 order-3 -mr-2 h-8 w-8 text-muted-foreground lg:order-5 lg:mr-0"
           >
             <MoreHorizontal className="h-4 w-4" />
           </Button>

@@ -1,7 +1,18 @@
 import type { DashboardTranslationKey } from '@/lib/i18n';
 import { MERCHANTS_PATH } from '@/components/layout/nav-config';
 
-export const ITEMS_PER_PAGE: number = 20;
+export const PAGE_SIZES = [20, 50, 100] as const;
+const PAGE_SIZE_KEY = 'budget-dashboard:transactions-per-page';
+
+/** How many transactions a page shows, as last picked on this device. */
+export function storedPageSize(): number {
+  const stored = Number(localStorage.getItem(PAGE_SIZE_KEY));
+  return (PAGE_SIZES as readonly number[]).includes(stored) ? stored : PAGE_SIZES[0];
+}
+
+export function storePageSize(size: number): void {
+  localStorage.setItem(PAGE_SIZE_KEY, String(size));
+}
 export const DECIMAL_INPUT_PATTERN = "-?[0-9]*([.,][0-9]*)?";
 
 // Categories are grouped by type in both the form picker and the filter, so the ordering

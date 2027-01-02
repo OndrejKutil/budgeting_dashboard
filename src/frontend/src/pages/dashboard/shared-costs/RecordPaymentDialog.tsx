@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FormAlert } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { CategorySelect } from '@/components/pickers/CategorySelect';
 import { useUser } from '@/contexts/user-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { fieldAria, useFormErrors } from '@/hooks/use-form-errors';
@@ -230,19 +230,15 @@ function PaymentForm({ balance, onClose }: { balance: SharedBalance; onClose: ()
                     />
                   </Field>
                   <Field htmlFor="payment-category" label={t('common.category')} error={errors.category}>
-                    <Select value={categoryId} onValueChange={(id) => { setCategoryId(id); clear('category'); }}>
-                      <SelectTrigger id="payment-category" {...fieldAria('payment-category', errors.category)}>
-                        <SelectValue placeholder={t('pages.transactions.selectCategory')} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories
-                          .filter((c) => c.type === 'expense' && c.is_active !== false)
-                          .sort((a, b) => a.category_name.localeCompare(b.category_name))
-                          .map((c) => (
-                            <SelectItem key={c.categories_id_pk} value={String(c.categories_id_pk)}>{c.category_name}</SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                    <CategorySelect
+                      id="payment-category"
+                      categories={categories}
+                      types={['expense']}
+                      value={categoryId}
+                      placeholder={t('pages.transactions.selectCategory')}
+                      onValueChange={(id) => { setCategoryId(id); clear('category'); }}
+                      {...fieldAria('payment-category', errors.category)}
+                    />
                   </Field>
                 </div>
               )}
